@@ -83,7 +83,7 @@ BEFORE=s7 node tools/views.mjs s8        # pictures of every view, and one sheet
 CAMS=tools/eyes.json SET=eyes SIZE=1200x800 BEFORE=old node tools/bench.mjs new e006 e018
 ```
 
-`npm test` checks the format of the tiles, and every area that is compiled in `data/city/tiles`.
+`npm test` checks the format of the tiles, and every area that is compiled in `data/city/tiles`. `node tools/street-audit.ts` measures the painted lines of the tiles against the Japanese standards for road markings.
 
 ## Running it
 
