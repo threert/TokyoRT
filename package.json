@@ -1,29 +1,15 @@
 {
   "name": "tokyort",
   "private": true,
-  "license": "MIT",
   "type": "module",
-  "description": "All of Shinjuku, streamed by level of detail around a flying camera, path-traced in real time with ThreeRT.",
+  "license": "MIT",
+  "description": "Tokyo from survey data, streamed as virtual geometry and lit by hybrid ray tracing, on ThreeRT.",
   "scripts": {
     "setup": "sh tools/setup.sh",
-    "demo": "sh tools/demo.sh",
     "typecheck": "tsc -p .",
-    "trees": "tsx tools/tokyo/trees.ts"
+    "play": "sh tools/play.sh"
   },
   "dependencies": {
-    "@threert/gameplay": "file:engine/packages/gameplay",
-    "@threert/scene": "file:engine/packages/scene",
-    "earcut": "^3.2.4",
-    "pngjs": "^7.0.0",
-    "polygon-clipping": "^0.15.7",
-    "sharp": "^0.35.5"
-  },
-  "devDependencies": {
-    "@dgreenheck/ez-tree": "https://codeload.github.com/dgreenheck/ez-tree/tar.gz/dcf309bd86bd521083d9c70f01f2de45fdc7c457",
-    "@types/node": "^24.0.0",
-    "@types/three": "0.185.0",
-    "three": "0.187.0",
-    "tsx": "4.21.0",
-    "typescript": "^5.9.3"
+    "opentype.js": "^1.3.4"
   }
 }

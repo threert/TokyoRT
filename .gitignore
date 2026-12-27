@@ -1,4 +1,20 @@
-node_modules/
-out/
-assets/
 .DS_Store
+node_modules/
+*.tmp.*
+# Survey data, and what is made of it: see README.md.
+/data/
+/cache/
+/out/
+/city*/
+/core/
+/dev*/
+/bench*/
+/probe/
+/street/
+/*shelf/
+/kitnew/
+# Of the release "assets-1" (tools/setup.sh).
+/fonts/
+/models/*.glb
+# What is of this machine alone.
+/local/

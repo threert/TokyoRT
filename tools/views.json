@@ -1,0 +1,8 @@
+{
+  "guard": {"note": "the reference: Shibuya, under the JR bridge", "eye": [13, 3341, 1.5], "look": [80, 3343.5, 8.2], "fov": 29, "sun": [-0.6, 0.26], "cells": [0, 50, 3, 53]},
+  "ogado": {"note": "another railway bridge, Shinjuku", "eye": [-8, -432, 1.6], "look": [-75, -419, 7.5], "fov": 38, "sun": [-0.6, 0.26], "cells": [-4, -8, -1, -7]},
+  "ginza": {"note": "a main street of shops", "eye": [5931.3, 1949.7, 1.6], "look": [5978, 1898, 7], "fov": 45, "sun": [-0.9, 0.5], "cells": [92, 28, 95, 31]},
+  "golden": {"note": "a quarter of small bars", "eye": [386, -499.2, 1.6], "look": [406, -493.8, 3.2], "fov": 50, "sun": [-0.4, 0.75], "cells": [6, -8, 7, -7]},
+  "lane": {"note": "a lane of houses", "eye": [1668, -615, 1.6], "look": [1639, -622.8, 2.6], "fov": 50, "sun": [1.9, 0.6], "cells": [24, -10, 27, -9]},
+  "towers": {"note": "office towers, Nishi-Shinjuku", "eye": [-616, -59.5, 1.6], "look": [-659, -84.5, 13], "fov": 50, "sun": [-0.9, 0.5], "cells": [-12, -4, -9, -1]}
+}

@@ -1,0 +1,33 @@
+{
+  "light": {"hour": 16.7, "cover": 0.18, "mist": 3},
+  "cameras": {
+    "crossing": {"note": "the scramble crossing, from the station's side", "eye": [24, 3357, 1.6], "look": [-14, 3318, 7], "fov": 58},
+    "jr": {"note": "the reference picture: under the JR bridge", "eye": [13, 3341, 1.5], "look": [80, 3343.5, 8.2], "fov": 29, "reach": 420, "light": {"sun": [-0.6, 0.26]}},
+    "hachiko": {"note": "the square before the station", "eye": [20.5, 3370, 1.7], "look": [52, 3388, 3], "fov": 58},
+    "centergai": {"note": "the lane of shops, far into it", "eye": [-14, 3322, 1.6], "look": [-52, 3284, 5], "fov": 55},
+    "d109": {"note": "where two streets part", "eye": [-75.2, 3347.4, 1.6], "look": [-126, 3331, 9], "fov": 58},
+    "dogenzaka": {"note": "up the slope", "eye": [-171, 3358, 1.6], "look": [-197, 3373, 5], "fov": 55},
+    "southlane": {"note": "a narrow lane of small signs", "eye": [-202, 3385, 1.6], "look": [-192, 3413, 4], "fov": 55},
+    "tower": {"note": "a tall building by the station", "eye": [6, 3330, 1.6], "look": [95, 3405, 38], "fov": 60, "reach": 330},
+    "houses": {"set": "control", "note": "a lane of houses", "eye": [1668, -615, 1.6], "look": [1639, -622.8, 2.6], "fov": 50},
+    "offices": {"set": "control", "note": "office towers, Nishi-Shinjuku", "eye": [-616, -59.5, 1.6], "look": [-659, -84.5, 13], "fov": 50, "reach": 300},
+    "hill": {"set": "control", "note": "a street on a slope", "eye": [1098.2, 1794.9, 1.6], "look": [1110.2, 1780.9, 2], "fov": 62},
+    "river": {"set": "control", "note": "beside the water", "eye": [5526.6, 767, 1.6], "look": [5526.6, 722, 0], "fov": 62},
+    "mark1": {"set": "marks", "trace": "loose edge", "note": "marked by hand 2026-12-26: the foot of a corner, two pipes and nothing else", "eye": [-188.7, 3411.3, 5.6], "look": [-191.7, 3426.6, 2.2], "fov": 24, "reach": 60, "light": {"hour": 13}},
+    "mark2": {"set": "marks", "trace": "bare edge loose", "note": "marked: the top of a corner, a plain band and no edge", "eye": [-188.7, 3411.3, 5.6], "look": [-193.2, 3426.6, 11.5], "fov": 28, "reach": 60, "light": {"hour": 13}},
+    "mark3": {"set": "marks", "trace": "copy edge bare", "note": "marked: the narrow side of an office, piers and strips of glass, all alike", "eye": [-94.4, 3335.7, 9], "look": [-54, 3350, 16], "fov": 30, "reach": 70, "light": {"hour": 13}},
+    "mark4": {"set": "marks", "trace": "glass", "note": "marked: a narrow front that is one sheet of glass", "eye": [-94.4, 3335.7, 9], "look": [-78.4, 3350.5, 9.5], "fov": 26, "reach": 60, "light": {"hour": 13}},
+    "front1": {"set": "fronts", "note": "across Dogenzaka", "eye": [-181, 3368, 9], "look": [-196, 3342, 11], "fov": 70},
+    "front2": {"set": "fronts", "note": "the other side of it", "eye": [-183, 3361, 9], "look": [-168, 3388, 13], "fov": 80},
+    "front3": {"set": "fronts", "note": "in Center-gai", "eye": [-62, 3274, 7], "look": [-78, 3262, 8], "fov": 75},
+    "front4": {"set": "fronts", "note": "across the street of the lane", "eye": [-75, 3347, 9], "look": [-92, 3312, 13], "fov": 80},
+    "front5": {"set": "fronts", "note": "from over the crossing", "eye": [10, 3345, 12], "look": [-30, 3300, 14], "fov": 60},
+    "front6": {"set": "fronts", "note": "a street behind", "eye": [-200, 3400, 8], "look": [-170, 3400, 9], "fov": 75},
+    "mid1": {"set": "mid", "eye": [-219.1, 3375.2, 1.6], "look": [-208, 3391.8, 3.6], "fov": 58, "reach": 130, "light": {"hour": 13}},
+    "mid2": {"set": "mid", "eye": [-23.7, 3350.8, 1.6], "look": [-41.3, 3341.3, 3.6], "fov": 58, "reach": 130, "light": {"hour": 13}},
+    "mid3": {"set": "mid", "eye": [11, 3389.7, 1.6], "look": [9.2, 3369.8, 3.6], "fov": 58, "reach": 130},
+    "mid4": {"set": "mid", "eye": [-70.5, 3320.7, 1.6], "look": [-90.5, 3321, 3.6], "fov": 58, "reach": 130},
+    "mid5": {"set": "mid", "eye": [42.2, 2968.9, 1.6], "look": [22.9, 2963.7, 5], "fov": 58, "reach": 130, "light": {"hour": 13}},
+    "mid6": {"set": "mid", "eye": [154.8, 3263.3, 1.6], "look": [174.7, 3264.9, 5], "fov": 58, "reach": 130, "light": {"hour": 13}}
+  }
+}

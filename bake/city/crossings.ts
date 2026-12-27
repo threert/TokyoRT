@@ -1,0 +1,38 @@
+// Which crossings have lights. The map marks them at some of a crossing's nodes only, and leaves out some crossings of
+// main roads: those get lights as well, and a post at the kerb of every road that comes in.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ISLAND, WALK, type City, type Prop } from "./data.ts";
+
+export type Edge = { a: number; b: number; one: number; lanes: number; wide: number; speed: number; pts: number[] };
+const DRIVE = new Set(["primary", "secondary", "tertiary", "trunk", "primary_link", "secondary_link", "tertiary_link", "trunk_link", "unclassified", "residential"]), WIDE = new Set(["primary", "secondary", "tertiary", "trunk", "primary_link", "secondary_link", "trunk_link", "motorway", "motorway_link"]);
+type Arm = { to: number; length: number; wide: boolean; lanes: number; h: number };
+
+/** Needs the raster. */
+export function crossings(city: City): { nodes: number[][]; edges: Edge[]; lit: number[]; posts: Prop[] } {
+  const roads = JSON.parse(readFileSync(join(city.dir, "roads.json"), "utf8")), nodes: number[][] = roads.nodes;
+  const edges: Edge[] = roads.edges.filter((e: any) => DRIVE.has(e.highway) && !e.tunnel && !e.layer).map((e: any) => ({ a: e.a, b: e.b, one: e.oneway, lanes: e.lanes || 1, wide: WIDE.has(e.highway) ? 1 : 0, speed: e.maxspeed || 30, pts: e.pts.map((v: number) => Math.round(v * 100) / 100) }));
+  const arms = new Map<number, Arm[]>(), arm = (a: number, l: Arm) => { const q = arms.get(a); if (q) q.push(l); else arms.set(a, [l]); }, length = (p: number[]) => { let s = 0; for (let i = 3; i < p.length; i += 3) s += Math.hypot(p[i] - p[i - 3], p[i + 2] - p[i - 1]); return s; };
+  for (const e of edges) { const p = e.pts, n = p.length, s = length(p), o = { length: s, wide: !!e.wide, lanes: e.lanes }; arm(e.a, { ...o, to: e.b, h: Math.atan2(p[5] - p[2], p[3] - p[0]) }); arm(e.b, { ...o, to: e.a, h: Math.atan2(p[n - 4] - p[n - 1], p[n - 6] - p[n - 3]) }); }
+  const old: [number, number][] = []; for (const t of city.manifest.tiles) for (const p of city.tile(t.x, t.z)!.props) if (p.kind === 4) old.push([p.x, p.z]);
+  const lit = new Set<number>(roads.signals);
+  for (const [i, l] of arms) {
+    const w = l.filter(a => a.wide); if (l.length < 3 || lit.has(i) || !w.length) continue; const [x, , z] = nodes[i], n = old.filter(([a, b]) => Math.hypot(a - x, b - z) < 26).length;
+    if (n >= 2 || (w.length > 2 && w.reduce((s, a) => s + a.lanes, 0) >= 8 && w.some(a => w.some(b => Math.abs(Math.sin(a.h - b.h)) > 0.6)))) lit.add(i);
+  }
+  // Whatever else of a crossing lies between has them too.
+  for (const s of [...lit]) { const open: [number, number][] = [[s, 0]], seen = new Set([s]); for (const [i, d] of open) for (const a of arms.get(i) ?? []) if (a.wide && d + a.length < 26 && !seen.has(a.to)) { seen.add(a.to); if (arms.get(a.to)!.length > 2) lit.add(a.to); open.push([a.to, d + a.length]); } }
+  const posts: Prop[] = [];
+  for (const e of edges) if (e.wide) for (const dir of e.one ? [1] : [1, -1]) {
+    const to = dir > 0 ? e.b : e.a, from = dir > 0 ? e.a : e.b, p = e.pts, n = p.length, s = length(p); if (!lit.has(to) || s < 10 || (lit.has(from) && s < 45)) continue;
+    const [x1, z1, x0, z0] = dir > 0 ? [p[n - 3], p[n - 1], p[n - 6], p[n - 4]] : [p[0], p[2], p[3], p[5]], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.5) continue; const dx = (x1 - x0) / L, dz = (z1 - z0) / L;
+    // From the stop line to the left, up to the pavement.
+    let best: [number, number] | undefined; for (const back of [9, 11, 7, 13]) { for (let o = 2; o < 16 && !best; o += 0.4) { const x = x1 - dx * back + dz * o, z = z1 - dz * back - dx * o, k = city.kindAt(x, z); if ((k === WALK || (k === ISLAND && o > 4)) && !city.buildingAt(x, z)) best = [x + dz * 0.35, z - dx * 0.35]; } if (best) break; }
+    if (!best || old.concat(posts.map(q => [q.x, q.z])).some(([x, z]) => Math.hypot(x - best![0], z - best![1]) < 15)) continue;
+    posts.push({ kind: 4, variant: 0, rot: Math.atan2(-dz, dx), x: best[0], z: best[1], scale: 1 });
+  }
+  return { nodes, edges, lit: [...lit], posts };
+}
+const known = new WeakMap<City, Prop[]>();
+/** The posts that the map leaves out. */
+export function missingPosts(city: City): Prop[] { if (city.posts) return city.posts; let p = known.get(city); if (!p) known.set(city, p = crossings(city).posts); return p; }

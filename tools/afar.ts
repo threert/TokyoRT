@@ -1,0 +1,13 @@
+// node tools/afar.ts x z [x z …]: whose triangles the far meshes of cells are made of, and those that rays meet there; with other rules for thin things: "keeps,most" in RULES.
+import { readFileSync, readdirSync } from "node:fs"; import { deserialize } from "node:v8"; import { createDecoded, cutMesh, decodeStep } from "../engine/packages/three/src/virtual/index.ts";
+import { Builder } from "../bake/city/build.ts"; import { compose, parts } from "../bake/city/cell-worker.ts"; import { City } from "../bake/city/data.ts"; import { reduced, shadowing } from "../bake/city/far.ts";
+const dir = process.env.DIR ?? "bench", city = new City(process.env.TILES ?? "data/city/tiles/centre", deserialize(readFileSync(`cache/${readdirSync("cache").find(n => n.startsWith("city-"))!}`))), kit = await parts(dir), a = process.argv.slice(2).map(Number), count = new Map<string, number>(); let own = 0;
+for (let i = 0; i < a.length; i += 2) { const b = new Builder(a[i] * 64, a[i + 1] * 64); compose(b, city, a[i], a[i + 1], kit.far); own += b.idx.length / 3; for (const p of b.placed) count.set(p.piece, (count.get(p.piece) ?? 0) + 1); }
+const index = JSON.parse(readFileSync(`${dir}/kit.json`, "utf8")), bin = readFileSync(`${dir}/kit.bin`), cells = a.length / 2, rules = (process.env.RULES ?? "0.6,110").split(" ").map(r => r.split(",").map(Number)), rows: [string, number, number[]][] = [];
+for (const [name, n] of count) {
+  const now = kit.far.get(name)!.index.length / 3; if (/^leaf|^(win\.|door\.|vent\.|shop\.(pane|shutter))/.test(name) || now * n < 60) { rows.push([name, n, [now, now, ...rules.map(() => now)]]); continue; }
+  const r = index.meshes.find((m: any) => m.name === name), d = createDecoded(r, r.steps.length); r.steps.forEach((s: any, k: number) => decodeStep(r, k, new Uint8Array(bin.subarray(r.offset + s.offset, r.offset + s.offset + s.bytes)), d)); const m = cutMesh(d, 0.002);
+  rows.push([name, n, [now, reduced(m, 0.05).index.length / 3, ...rules.map(([keeps, most]) => shadowing(m, { keeps, most }).index.length / 3)]]);
+}
+rows.sort((p, q) => q[1] * q[2][0] - p[1] * p[2][0]); console.log(`own ${(own / cells / 1000).toFixed(1)}k a cell`); console.log(["part", "a cell", "now", "5 cm", ...rules.map(r => r.join())].map(v => v.padStart(14)).join(""));
+for (const [n, c, t] of rows.slice(0, 40)) console.log([n, (c / cells).toFixed(1), ...t.map(v => (v * c / cells / 1000).toFixed(1) + "k")].map(v => v.padStart(14)).join("")); console.log(["all", "", ...rows[0][2].map((_, k) => (rows.reduce((s, r) => s + r[1] * r[2][k], 0) / cells / 1000).toFixed(1) + "k")].map(v => v.padStart(14)).join(""));
