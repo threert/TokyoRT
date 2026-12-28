@@ -13,7 +13,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 #app { position: fixed; right: max(20px, env(safe-area-inset-right)); top: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--accent); color: #17130c; box-shadow: 0 4px 18px #0007 }
 #app img { filter: brightness(0) } #app b { font-weight: 640 } #app small { font-size: 12px; font-weight: 550; opacity: .72 }
 #app:hover, #app[aria-expanded=true] { filter: brightness(1.08) }
-#native { right: max(20px, env(safe-area-inset-right)); top: 62px; z-index: 3; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; padding: 0 0 18px; touch-action: pan-y }
+#native { background: #0d1117f2; right: max(20px, env(safe-area-inset-right)); top: 62px; z-index: 4; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; padding: 0 0 18px; touch-action: pan-y }
 #native > :not(figure) { margin-inline: 18px } #native h2 { font-size: 17px; font-weight: 640; margin-top: 14px } #native p { opacity: .84; margin-top: 6px }
 #native figure { position: relative } #native figure img { display: block; width: 100%; height: auto } #native figcaption { position: absolute; left: 12px; bottom: 10px; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 10px; background: #0c1016c4 }
 .ways { margin-top: 14px } .ways .dk { --dk-accent: var(--accent); font-size: 13px } .ways .dk-btn { min-height: 38px; padding: 6px 15px; border-radius: 20px } .ways .dk-note { opacity: .7 }

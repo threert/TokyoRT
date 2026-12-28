@@ -139,7 +139,7 @@ html:has(dialog[open]) { overflow: hidden }
 }
 @media (max-width: 670px) {
   .mast { height: 67px }
-  nav a:nth-child(n+2) { display: none }
+  nav a:not(.get) { display: none }
   .brand { font-size: 17px; gap: 7px }
   .brand img { width: 23px }
   h1, :lang(zh-Hans) h1 { margin: 12px 0 18px; font-size: clamp(42px, 12vw, 71px) }
