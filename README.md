@@ -46,7 +46,7 @@ npm run play
 | On a MacBook Pro with M5 | Time | Fetched | Disk |
 |---|---|---|---|
 | `setup` | 5 min | the engine and its history, 0.2 GB of models | 1.8 GB |
-| `data` | 4 min | 1.9 GB | 1.8 GB |
+| `data` | 4 min | 0.5 GB, compressed | 1.8 GB |
 | `bake` | 9 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
 
 A Windows laptop with a Core Ultra 9 285H and an RTX 5070 takes 6, 4 and some 20 minutes. The first start there takes over half a minute, while the driver compiles the shaders; later ones take 9 seconds.
@@ -65,7 +65,7 @@ The memory goes with the threads: `THREADS=3 npm run bake` takes less of it and 
 
 5 GB of it is there whatever is baked: the area from afar, the shared parts, the signs. A cell adds 50 to 60 MB and 4 s on the M5: half an hour for `street`, some four hours for `all`.
 
-`npm run data -- centre` fetches the middle 50 km² instead: 10 GB, and 32 GB of memory to compile them. It goes into a city of its own: `npm run bake -- centre street --city=city-centre`, then `npm run play -- city-centre`. `bake/source/ring.ts` compiles the squares around the middle, which make up the 251 km² and are only seen from afar. `tools/areas.ts` has the areas and parts; add your own there.
+`npm run data -- centre` fetches the middle 50 km² instead: 1.2 GB of survey data that take 10 GB on disk, and 32 GB of memory to compile them. It goes into a city of its own: `npm run bake -- centre street --city=city-centre`, then `npm run play -- city-centre`. `bake/source/ring.ts` compiles the squares around the middle, which make up the 251 km² and are only seen from afar. `tools/areas.ts` has the areas and parts; add your own there.
 
 ### What differs from the film
 
