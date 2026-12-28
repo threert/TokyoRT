@@ -28,7 +28,8 @@ async function check() {
   for (const page of ["/", "/play/"]) for (const p of own(await ask(page, 200), page)) await ask(p, p.endsWith(".mp4") ? 206 : 200, p.endsWith(".mp4") ? { range: "bytes=1000-1999" } : {}, r => !p.endsWith(".mp4") || r.headers.get("content-length") === "1000");
   await ask("/nowhere", 404); await ask(`${CITY}/nowhere.bin`, 404);
   for (const f of ["world.json", "layers-a-small.bc7", "layers-b-small.bc7", "signs-small.bc7", "terrain.bin", "packed.json", "start.json", "kit.json", "net.json", "layers.json", "signs.json", "movers.json"]) await ask(`${CITY}/${f}`, 200);
-  for (const f of ["start", "near", "far", "side", "afar", "whole", "index", "kit", "movers"]) await ask(`${CITY}/${f}.z`, 206, { range: "bytes=65536-66559" }, r => r.headers.get("content-length") === "1024" && /immutable/.test(r.headers.get("cache-control") ?? ""));
+  /* A city may read what has not changed from where an earlier one has it. */ const { files } = JSON.parse(await (await fetch(new URL(`${CITY}/packed.json`, SITE))).text()) as { files: Record<string, { in?: string }> };
+  for (const f of ["start", "near", "far", "side", "afar", "whole", "index", "kit", "movers"]) await ask(new URL(`${files[f]?.in ? `${files[f].in}/` : ""}${f}.z`, new URL(`${CITY}/`, SITE)).pathname, 206, { range: "bytes=65536-66559" }, r => r.headers.get("content-length") === "1024" && /immutable/.test(r.headers.get("cache-control") ?? ""));
   if (bad) { console.error(`${bad} of these are wrong`); process.exitCode = 1; }
 }
 const what = process.argv[2]; if (what === "build" || what === "deploy" || what === "package") await make(); if (what === "package" || what === "deploy") pack();
