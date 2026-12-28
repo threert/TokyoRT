@@ -6,7 +6,7 @@
   "description": "251 km² of Tokyo from survey data. Stand at the crossing in Shibuya, walk the streets, or rise until the whole city is in sight. The city streams as you go: there is no loading screen on the way.",
   "root": "web",
   "entry": "web/threert/start.ts",
-  "html": "web/dist/threert.html",
+  "html": "web/threert/page.html",
   "renderer": "hybrid",
   "hybrid": {
     "quality": "high",

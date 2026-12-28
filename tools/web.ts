@@ -1,11 +1,12 @@
-// The site at tokyo.threert.app.   node tools/web.ts build | package | deploy | check
+// The site at tokyo.threert.app.   node tools/web.ts build | package | page | deploy | check
 //   build    web/dist: the landing page (web/site), and the program for a browser (web/play and src) under /play/.
 //   package  web/dist/threert/v1: the program for the ThreeRT app (threert.json, engine/docs/PROJECTS.md). Its page is that of
 //            the browser without what only a browser needs; the city it reads from the site.
 //   deploy   does both, and publishes it with the Worker (web/worker.ts). The city itself is in the bucket: tools/web-pack.ts,
 //            web-deflate.ts and web-start.ts make its files.
+//   page     web/threert/page.html, after a change of web/play/index.html or play.css (package does it too).
 //   check    asks the site for everything that a visit needs.
-import { spawnSync } from "node:child_process"; import { createHash } from "node:crypto"; import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; import { createRequire } from "node:module"; import { join } from "node:path"; import { CITY } from "../src/site.ts";
+import { spawnSync } from "node:child_process"; import { createHash } from "node:crypto"; import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; import { createRequire } from "node:module"; import { join } from "node:path"; import { CITY } from "../src/site.ts"; import { PAGE, page } from "./page.ts";
 const root = join(import.meta.dirname, ".."), web = join(root, "web"), dist = join(web, "dist"), SITE = process.env.SITE ?? "https://tokyo.threert.app", { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string; bytes: number }> } }> };
 
 async function make() {
@@ -18,9 +19,8 @@ async function make() {
   console.log(`web/dist: program ${(readdirSync(join(dist, "play/assets")).reduce((a, f) => a + readFileSync(join(dist, "play/assets", f)).length, 0) / 1e6).toFixed(2)} MB`);
 }
 function pack() {
-  const css = readFileSync(join(web, "play/play.css"), "utf8"), page = readFileSync(join(web, "play/index.html"), "utf8").replace(/\s*<!--browser-->[^]*?<!--\/browser-->/g, "").replace('<link rel="stylesheet" href="play.css">', () => `<style>\n${css}</style>`), out = join(dist, "threert/v1");
-  if (/<script|href="\//.test(page)) throw new Error("the page for the app asks for something of the site"); writeFileSync(join(dist, "threert.html"), page.replace("url(/media/shibuya-1280.webp) center / cover ", ""));
-  const r = spawnSync("node", [join(root, "engine/cli/threert.ts"), "package", "--project", root, "--out", out], { cwd: root, stdio: "inherit" }); rmSync(join(dist, "threert.html")); if (r.status) throw new Error("threert package failed");
+  const out = join(dist, "threert/v1"); writeFileSync(PAGE, page());
+  const r = spawnSync("node", [join(root, "engine/cli/threert.ts"), "package", "--project", root, "--out", out], { cwd: root, stdio: "inherit" }); if (r.status) throw new Error("threert package failed");
 }
 async function check() {
   let bad = 0; const ask = async (path: string, want: number, headers: Record<string, string> = {}, test?: (r: Response) => boolean) => { const r = await fetch(SITE + path, { headers, redirect: "manual" }), good = r.status === want && (test?.(r) ?? true); if (!good) bad++; console.log(`${good ? "ok " : "BAD"} ${r.status} ${path} ${r.headers.get("content-type") ?? ""} ${r.headers.get("content-range") ?? r.headers.get("content-length") ?? ""}`); const text = r.headers.get("content-type")?.startsWith("text/html") ? await r.text() : (await r.body?.cancel(), ""); return text; };
@@ -36,6 +36,6 @@ async function check() {
   }
   if (bad) { console.error(`${bad} of these are wrong`); process.exitCode = 1; }
 }
-const what = process.argv[2]; if (what === "build" || what === "deploy" || what === "package") await make(); if (what === "package" || what === "deploy") pack();
+const what = process.argv[2]; if (what === "page") writeFileSync(PAGE, page()); if (what === "build" || what === "deploy" || what === "package") await make(); if (what === "package" || what === "deploy") pack();
 if (what === "deploy") process.exitCode = spawnSync("npx", ["--yes", "wrangler@4", "deploy", "--config", join(web, "wrangler.jsonc")], { cwd: root, stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
-else if (what === "check") await check(); else if (what !== "build" && what !== "package") { console.error("node tools/web.ts build | package | deploy | check"); process.exitCode = 2; }
+else if (what === "check") await check(); else if (what !== "build" && what !== "package" && what !== "page") { console.error("node tools/web.ts build | package | deploy | check"); process.exitCode = 2; }

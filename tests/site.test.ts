@@ -1,14 +1,14 @@
 // What the site gives out: parts of packed files, to browsers in ranges and to clients as gzip.
-import assert from "node:assert/strict"; import test from "node:test"; import { constants, crc32, deflateRawSync, gunzipSync, inflateRawSync } from "node:zlib";
-import { joined } from "../src/crc.ts"; import { ranges, type Get } from "../src/packed.ts"; import worker, { rangeOf, type Bucket } from "../web/worker.ts";
+import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; import test from "node:test"; import { constants, crc32, deflateRawSync, gunzipSync, inflateRawSync } from "node:zlib";
+import { joined } from "../src/crc.ts"; import { ranges, type Get } from "../src/packed.ts"; import { PAGE, page } from "../tools/page.ts"; import worker, { rangeOf, type Bucket } from "../web/worker.ts";
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (Math.sin(i * 0.013 * seed) * 60 + (i * seed) % 7) & 255);
-const lengths = Array.from({ length: 70 }, (_, i) => 1 + (i * 7919) % 4000), plain = bytes(lengths.reduce((a, b) => a + b, 0), 3), PAGE = 16;
+const lengths = Array.from({ length: 70 }, (_, i) => 1 + (i * 7919) % 4000), plain = bytes(lengths.reduce((a, b) => a + b, 0), 3), GROUP = 16;
 /** A file as tools/web-deflate.ts makes it. */
 function pack() {
   const out: Buffer[] = [], table = new Uint32Array(lengths.length * 3), starts: [number, number][] = []; let at = 0, packed = 0;
-  lengths.forEach((n, i) => { const p = plain.subarray(at, at + n), b = deflateRawSync(p, { finishFlush: constants.Z_FULL_FLUSH }); if (i % PAGE === 0) starts.push([at, packed]); table.set([n, b.length, crc32(p)], i * 3); out.push(b); at += n; packed += b.length; });
-  return { z: new Uint8Array(Buffer.concat(out)), table: new Uint8Array(table.buffer), files: { far: { bytes: plain.length, pieces: lengths.length, page: PAGE, starts } } };
+  lengths.forEach((n, i) => { const p = plain.subarray(at, at + n), b = deflateRawSync(p, { finishFlush: constants.Z_FULL_FLUSH }); if (i % GROUP === 0) starts.push([at, packed]); table.set([n, b.length, crc32(p)], i * 3); out.push(b); at += n; packed += b.length; });
+  return { z: new Uint8Array(Buffer.concat(out)), table: new Uint8Array(table.buffer), files: { far: { bytes: plain.length, pieces: lengths.length, page: GROUP, starts } } };
 }
 const { z, table, files } = pack(), store: Record<string, Uint8Array> = { "city/3/far.z": z, "city/3/far-table.bin": table }, cut = (b: Uint8Array) => new Response(new Uint8Array(b)).body!;
 const CITY: Bucket = { head: async k => store[k] ? { size: store[k].length, httpEtag: '"a"' } : null, get: async (k, o) => { const b = store[k]; if (!b) return null; const { offset = 0, length = b.length } = o?.range ?? {}; if (offset >= b.length) throw new Error("the range is not in the file"); return { size: b.length, httpEtag: '"a"', body: cut(b.subarray(offset, offset + length)) }; } };
@@ -31,3 +31,4 @@ test("the files of the package come as they are: no redirect, nothing put into t
   for (const f of ["index.html", "game.js"]) { const r = await get(`/threert/v1/${f}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control")!, /no-transform/); }
   assert.deepEqual(asked, ["/threert/v1/", "/threert/v1/game.js"]);
 });
+test("the page for the app is made from that for a browser", () => assert.equal(readFileSync(PAGE, "utf8").replaceAll("\r\n", "\n"), page(), "run: node tools/web.ts page"));

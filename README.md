@@ -38,22 +38,30 @@ It takes [Node 24](https://nodejs.org) or newer, git and [Rust](https://rustup.r
 ```sh
 git clone https://github.com/threert/TokyoRT && cd TokyoRT
 npm run setup     # the engine (a submodule), its packages, car models and fonts, the client for this machine
-npm run data      # survey data of Shibuya and Harajuku, fetched and compiled: @DATA@
-npm run bake      # that area from afar, and 16 cells in full detail at the railway bridge: @BAKE@
+npm run data      # survey data of Shibuya and Harajuku, fetched and compiled
+npm run bake      # that area from afar, and 16 cells in full detail at the railway bridge
 npm run play
 ```
 
-A command that is stopped, or that fails for want of a network, goes on where it was when it is run again.
+| On a MacBook Pro with M5 | Time | Fetched | Disk |
+|---|---|---|---|
+| `setup` | 5 min | the engine and its history, 0.2 GB of models | 1.8 GB |
+| `data` | 4 min | 1.9 GB | 1.8 GB |
+| `bake` | 11 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
+
+The memory goes with the threads: `THREADS=3 npm run bake` takes less of it and more time. A command that is stopped, or that fails for want of a network, goes on where it was when it is run again.
 
 ### More of the city
 
 `npm run bake -- <area> <part>` adds to what is there. A part is a name, or cells of 64 m from the first to the last, `x0,z0,x1,z1`, counted from Shinjuku station to the east and the south.
 
-| | Cells | Detailed | On disk | |
+| | Cells | Detailed | `city/` | |
 |---|---|---|---|---|
-| `npm run bake` | 16 | 0.07 km² | @S16@ | the bridge at Shibuya, where the program starts |
-| `npm run bake -- shibuya street` | 400 | 1.6 km² | about 25 GB | Shibuya to Harajuku, as in the film |
-| `npm run bake -- shibuya all` | @CELLS@ | @KM@ | about @ALL@ GB | all of the 12 squares |
+| `npm run bake` | 16 | 0.07 km² | 6 GB | the bridge at Shibuya, where the program starts |
+| `npm run bake -- shibuya street` | 400 | 1.6 km² | about 27 GB | Shibuya to Harajuku, as in the film |
+| `npm run bake -- shibuya all` | 3,186 | 13 km² | about 180 GB | all of the 12 squares |
+
+5 GB of it is there whatever is baked: the area from afar, the shared parts, the signs. A cell adds 50 to 60 MB and 4 s on the M5: half an hour for `street`, some four hours for `all`.
 
 `npm run data -- centre` fetches the middle 50 km² instead: 10 GB, and 32 GB of memory to compile them. It goes into a city of its own: `npm run bake -- centre street --city=city-centre`, then `npm run play -- city-centre`. `bake/source/ring.ts` compiles the squares around the middle, which make up the 251 km² and are only seen from afar. `tools/areas.ts` has the areas and parts; add your own there.
 
