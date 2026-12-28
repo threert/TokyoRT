@@ -1,10 +1,11 @@
-# Status, 27 December 2026
+# Status, 28 December 2026
 
 ## What there is
 
 - The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather, traffic and people.
 - The newest rules have been baked for one route (Shibuya along Meiji-dōri, about 900 m, 400 cells) and for the 24 views of `tools/eyes.json`. The bake of the whole city is older than they are.
-- What is seen from afar (`afar.bin`) is of 25 December, before the list of materials changed: some distant buildings come out in a wrong material, for example a glass tower in red brick. Baked again (`bake/afar.ts`), they are right. This has to be done for the whole city.
+- What is seen from afar was baked again on 28 December for all 251 km²: its walls are drawn from numbers, with windows, balconies and rooms that are lit at night. Beyond the 400 detailed cells the streets are those of the blocks: houses, road markings, trees and lines, but no shops, signs or parts to walk up to.
+- The districts were baked with an option of the mesh builder, `blend`, that the pinned engine does not have yet: baked again without it they are about ten times as large at their coarsest. With it, lines between materials open where a mesh is coarse; `src/sky.ts` shows the colour of a street behind them.
 
 ## Measured
 
@@ -18,6 +19,8 @@ On a laptop RTX 5070 with 8 GB, 1080p output with DLSS, along that route:
 | Start until the street is ready | 17 to 19 s, at times 23 to 25 (25 s is the limit after which it starts regardless) |
 | Error of the geometry in the street | 1.6 to 1.9 pixels, wanted is 1 |
 | Graphics memory | 6.8 GB at its highest |
+
+In a browser a visit reads 133 MB before the city appears, 11 s on a line of 100 Mbit/s (Chrome, 1280 × 720).
 
 Steering by hand, sharp turns and long distances have not been measured.
 

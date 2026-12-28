@@ -2,9 +2,10 @@
 // balconies and parapets, walls that the shader opens windows in, the ground by the outlines of the map, the trees that stand there
 // with fewer and larger leaves. A job is a square of 512 m: its sixteen blocks, and one mesh for all of them from most of a kilometre on,
 // in which a tree is a tuft.
-import type { MeshData } from "@threert/three/virtual";
+import { closeSync, openSync, readSync } from "node:fs";
+import { createDecoded, cutMesh, decodeStep, type MeshData, type MeshRecord } from "@threert/three/virtual";
 import { buildVirtualMesh, ready, type Built } from "@threert/three/virtual/build";
-import { CALM, EMISSIVE, POSTERS, SIGN, TUFT, layer } from "../layers.ts";
+import { CALM, EMISSIVE, FACADE, POSTERS, SIGN, TUFT, layer } from "../layers.ts";
 import { Builder, concat, look, placedMesh, type Look, type V3 } from "./build.ts";
 import { distant } from "./building.ts";
 import { City, Dice, type Shared, type Sign } from "./data.ts";
@@ -20,11 +21,15 @@ import { write } from "./text.ts";
 
 export const BLOCK = 128, QUARTER = 512, DISTRICT = 2048;
 export type Afar = { built: Built; /** The crowns of its trees: a crowd, simplified in its own way. */ leaves?: Built; rays: Shell };
-export type AfarJob = { x: number; z: number } | { x: number; z: number; parts: Placed[] };
-export type AfarResult = { blocks: ({ x: number; z: number } & Afar)[]; whole?: Afar; /** What a district is made of. */ slim?: MeshData; triangles: number };
-export type Placed = { x: number; z: number; mesh: MeshData };
+/** A quarter, or a district made of the quarters in `bin`. */
+export type AfarJob = { x: number; z: number } | { x: number; z: number; bin: string; quarters: { x: number; z: number; mesh: MeshRecord }[] };
+export type AfarResult = { blocks: ({ x: number; z: number } & Afar)[]; whole?: Afar; triangles: number };
+type Placed = { x: number; z: number; mesh: MeshData };
 /** What `paint` is of a wall are numbers, and one is as good as another. */
 const WEIGHTS = { normal: 0.3, surf: 0.8, paint: 0.02 };
+/** From six metres of error on, no line between two materials is kept: else a district never gets simpler than its streets, and the beginning
+ *  of all of them is read at the start. A builder that does not know `blend` leaves it out. */
+const COARSE = { weights: WEIGHTS, blend: 6 };
 /** What a crown is from most of a kilometre on. */
 const LEAF: Record<string, [number, number, number]> = { zelkova: [86, 92, 48], ginkgo: [150, 124, 46], mast: [58, 82, 40], camphor: [74, 92, 46], oak: [58, 82, 40], cherry: [92, 88, 46] };
 /** Leaves of a crown along a street, and in a park, where they stand by the hundred. */
@@ -34,6 +39,24 @@ const STANDS = new Set([1, 2, 3, 4, 6, 9]), STANDING = /^(road\.(pole|light|sign
 
 /** Meshes at places, as one. */
 const joined = (parts: Placed[]) => concat(parts.map(({ x, z, mesh }) => { const position = mesh.position.slice(); for (let i = 0; i < position.length; i += 3) { position[i] += x; position[i + 2] += z; } return { ...mesh, position }; }));
+
+/** One set of numbers for all walls that touch, that of the largest. The simplifier takes two walls with numbers of their own for two
+ *  materials, and never moves the line between those: a house of four could not become a box, nor a box nothing. From two kilometres
+ *  nobody counts the bays, and the shader sees by itself which way a wall runs. */
+function alike(m: MeshData): MeshData {
+  const n = m.position.length / 3, P = m.position, surf = m.surf!.slice(), paint = m.paint!.slice(), uv = m.uv!.slice(), up = Uint32Array.from({ length: n }, (_, i) => i), find = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, wall = (i: number) => surf[i * 4 + 3] === FACADE;
+  const at = new Map<string, number>(); for (let i = 0; i < n; i++) if (wall(i)) { const k = `${P[i * 3]},${P[i * 3 + 1]},${P[i * 3 + 2]}`, o = at.get(k); if (o === undefined) at.set(k, i); else up[find(i)] = find(o); }
+  const sizes = new Map<number, Map<string, { area: number; of: number }>>(), T = m.index, faces = (f: (a: number, b: number, c: number) => void) => { for (let t = 0; t < T.length; t += 3) if (wall(T[t]) && wall(T[t + 1]) && wall(T[t + 2])) f(T[t], T[t + 1], T[t + 2]); };
+  faces((a, b, c) => { up[find(b)] = find(a); up[find(c)] = find(a); });
+  faces((a, b, c) => { const u = [0, 1, 2].map(k => P[b * 3 + k] - P[a * 3 + k]), v = [0, 1, 2].map(k => P[c * 3 + k] - P[a * 3 + k]), area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]), key = `${uv[a * 2]},${uv[a * 2 + 1]},${paint.subarray(a * 4, a * 4 + 4)},${surf.subarray(a * 4, a * 4 + 3)}`, root = find(a); let s = sizes.get(root); if (!s) sizes.set(root, s = new Map()); const e = s.get(key); if (e) e.area += area; else s.set(key, { area, of: a }); });
+  const best = new Map([...sizes].map(([root, s]) => [root, [...s.values()].reduce((a, b) => b.area > a.area ? b : a).of]));
+  for (let i = 0; i < n; i++) if (wall(i)) { const o = best.get(find(i)); if (o === undefined) continue; for (let c = 0; c < 4; c++) { surf[i * 4 + c] = m.surf![o * 4 + c]; paint[i * 4 + c] = m.paint![o * 4 + c]; } for (const c of [0, 1]) uv[i * 2 + c] = m.uv![o * 2 + c]; }
+  return { ...m, surf, paint, uv };
+}
+/** A mesh that was baked, as it is with some error. */
+function cutOf(f: number, r: MeshRecord, error: number): MeshData {
+  const d = createDecoded(r, r.steps.length); r.steps.forEach((s, k) => { const b = new Uint8Array(s.bytes); readSync(f, b, 0, s.bytes, r.offset + s.offset); decodeStep(r, k, b, d); }); return cutMesh(d, error);
+}
 
 /** A lit case with its letters on it, or a picture. One that stands out from the wall has both on either side. */
 function sign(b: Builder, s: Sign) {
@@ -89,7 +112,7 @@ export default async (data: { tiles: string; shared: Shared; mean: number[][]; /
   const signs = (m: MeshData, x: number, z: number, size: number, fat: number) => { const b = new Builder(x, z); landmarks(b, city, x, z, size, true, fat); return b.idx.length ? concat([m, b.mesh()]) : m; };
   return (job: AfarJob): AfarResult => {
     const { x, z } = job;
-    if ("parts" in job) { const m = reduced(joined(job.parts), 1.5, 0.8); return { blocks: [], whole: { built: buildVirtualMesh(signs(m, x * DISTRICT, z * DISTRICT, DISTRICT, 1.7), { name: `d_${x}_${z}`, error: 2.2, weights: WEIGHTS }), rays: shell(reduced(m, 4, 0.8), data.mean) }, triangles: m.index.length / 3 }; }
+    if ("bin" in job) { const f = openSync(job.bin, "r"), m = reduced(alike(joined(job.quarters.map(q => ({ x: q.x * QUARTER - x * DISTRICT, z: q.z * QUARTER - z * DISTRICT, mesh: cutOf(f, q.mesh, 1.5) })))), 1.5, 0.8); closeSync(f); return { blocks: [], whole: { built: buildVirtualMesh(signs(m, x * DISTRICT, z * DISTRICT, DISTRICT, 1.7), { name: `d_${x}_${z}`, error: 2.2, ...COARSE }), rays: shell(reduced(m, 4, 0.8), data.mean) }, triangles: m.index.length / 3 }; }
     const N = QUARTER / BLOCK, parts: Placed[] = [], blocks: AfarResult["blocks"] = []; let triangles = 0;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const X = x * N + i, Z = z * N + j; if (!city.tile(Math.floor(X * BLOCK / 256), Math.floor(Z * BLOCK / 256))) continue;
@@ -98,6 +121,6 @@ export default async (data: { tiles: string; shared: Shared; mean: number[][]; /
     }
     if (!parts.length) return { blocks, triangles };
     const all = reduced(joined(parts), 0.5, 0.4), slim = reduced(all, 1.5, 0.8);
-    return { blocks, whole: { built: buildVirtualMesh(signs(all, x * QUARTER, z * QUARTER, QUARTER, 0.9), { name: `q_${x}_${z}`, error: 0.6, weights: WEIGHTS }), rays: shell(slim, data.mean) }, slim, triangles };
+    return { blocks, whole: { built: buildVirtualMesh(signs(all, x * QUARTER, z * QUARTER, QUARTER, 0.9), { name: `q_${x}_${z}`, error: 0.6, ...COARSE }), rays: shell(slim, data.mean) }, triangles };
   };
 };

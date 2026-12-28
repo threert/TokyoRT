@@ -1,4 +1,4 @@
-// node tools/web-deflate.ts <city> <out> [--threads 8] name …: the large files of a baked city (near far side afar index kit; movers
+// node tools/web-deflate.ts <city> <out> [--threads 8] name …: the large files of a baked city (near far side afar whole index kit; movers
 // comes from <out>, where tools/web-pack.ts puts it) as a site gives them: a third of the size, and still read in parts.
 //
 // <out>/<name>.z is raw deflate, flushed before every place at which a read may begin: a step of a mesh, a shell, a list.
@@ -22,12 +22,12 @@ if (!isMainThread) {
 } else await main();
 
 async function main() {
-  const args = process.argv.slice(2), t = args.indexOf("--threads"), threads = t < 0 ? 8 : +args.splice(t, 2)[1], [city, out, ...names] = args; if (!names.length) throw new Error("node tools/web-deflate.ts <city> <out> [--threads 8] near far side afar index kit movers");
+  const args = process.argv.slice(2), t = args.indexOf("--threads"), threads = t < 0 ? 8 : +args.splice(t, 2)[1], [city, out, ...names] = args; if (!names.length) throw new Error("node tools/web-deflate.ts <city> <out> [--threads 8] near far side afar whole index kit movers");
   const json = (path: string) => { const b = readFileSync(path); return JSON.parse((b[0] === 0x7b ? b : brotliDecompressSync(b)).toString()); }, world = json(join(city, "world.json"));
   /** Where a read may begin, by file. */
-  const cuts: Record<string, Set<number>> = Object.fromEntries(["near", "far", "side", "afar", "index", "kit", "movers"].map(n => [n, new Set<number>()]));
+  const cuts: Record<string, Set<number>> = Object.fromEntries(["near", "far", "side", "afar", "whole", "index", "kit", "movers"].map(n => [n, new Set<number>()]));
   const mesh = (file: string, m?: { offset: number; steps: number[] | { offset: number }[] }) => { if (!m) return; if (typeof m.steps[0] === "number") { const s = m.steps as number[]; for (let i = 5; i < s.length; i += 7) cuts[file].add(m.offset + s[i]); } else for (const s of m.steps as { offset: number }[]) cuts[file].add(m.offset + s.offset); };
-  for (const l of [world.districts, world.quarters]) for (const s of l) { mesh("afar", s.mesh); if (s.rays.bytes) cuts.afar.add(s.rays.offset); }
+  for (const [l, file] of [[world.districts, "whole"], [world.quarters, "afar"]] as const) for (const s of l) { mesh(file, s.mesh); if (s.rays.bytes) cuts[file].add(s.rays.offset); }
   const index = openSync(join(city, "index.bin"), "r");
   for (const q of world.quarters) if (q.at) {
     cuts.index.add(q.at[0]); const b = Buffer.alloc(q.at[1]); readSync(index, b, 0, q.at[1], q.at[0]); const list = JSON.parse(b.toString());

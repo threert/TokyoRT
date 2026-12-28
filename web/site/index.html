@@ -50,7 +50,7 @@
           </div>
           <p class="note app"><span data-zh="免费的 ThreeRT 应用对同一座城市做光线追踪。">The free ThreeRT app ray traces the same city.</span> <a href="https://threert.dev/download/" data-zh="下载 ThreeRT">Get ThreeRT</a></p>
           <p class="warn miss"><span data-zh="没有打开？">Didn’t open?</span> <a href="https://threert.dev/download/" data-zh="安装 ThreeRT 后重试">Install ThreeRT and try again.</a></p>
-          <p class="note" data-zh="网页需 WebGPU。开始前约下载 65 MB，之后边走边加载。">In the browser: WebGPU, about 65 MB before it starts, then more as you go.</p>
+          <p class="note" data-zh="网页需 WebGPU。开始前约下载 130 MB，之后边走边加载。">In the browser: WebGPU, about 130 MB before it starts, then more as you go.</p>
           <p class="note touch" data-zh="建议在电脑上体验，手机内存可能不够。">Best on a computer: a phone may run out of memory.</p>
           <p class="warn no-gpu" data-zh="此浏览器没有启用 WebGPU。请换用新版 Chrome、Edge 或 Safari，或在 ThreeRT 中打开。">WebGPU is unavailable here. Use a current Chrome, Edge or Safari, or open the city in ThreeRT.</p>
         </div>
@@ -62,11 +62,11 @@
           <p class="overline" data-zh="虚拟几何 · 流式加载">Virtual geometry, streamed</p>
           <h2 data-zh="只读取看得见的">Only what you can see</h2>
         </div>
-        <p data-zh="城市共 34 GB，网页版压缩到 15 GB，分块读取。每个网格按它在屏幕上的误差选择精度，细节到几毫米，远处一栋楼只剩几个三角形。">The city is 34 GB, packed to 15 for the browser, and read in parts. Each mesh is drawn with the detail its size on the screen calls for: millimetres at your feet, a few triangles for a house on the horizon.</p>
+        <p data-zh="城市共 72 GB，网页版压缩到 28 GB，分块读取。每个网格按它在屏幕上的误差选择精度，细节到几毫米，远处一栋楼只剩几个三角形。">The city is 72 GB, packed to 28 for the browser, and read in parts. Each mesh is drawn with the detail its size on the screen calls for: millimetres at your feet, a few triangles for a house on the horizon.</p>
       </div>
       <ol class="scales">
         <li><b>64 m</b><span data-zh="近处的单元：墙、地面、房间，以及窗、管线、路牌等零件。目前覆盖涩谷到原宿的 1.6 平方公里">Cells close by: walls, ground, rooms, and parts such as windows, pipes and road signs. So far for 1.6 km², from Shibuya to Harajuku</span></li>
-        <li><b>128 m</b><span data-zh="街区：从几百米外看是一个网格">Blocks, one mesh each from a few hundred metres</span></li>
+        <li><b>128 m</b><span data-zh="街区：全部 251 平方公里都有。每面墙只存层数、开间、窗型等几个数，窗户、阳台和房间由着色器画出">Blocks, for all 251 km². A wall is a few numbers, such as its storeys, bays and kind of window; the shader draws windows, balconies and rooms from them</span></li>
         <li><b>512 m</b><span data-zh="片区：到两三公里外">Quarters, out to some kilometres</span></li>
         <li><b>2 km</b><span data-zh="分区：直到地平线">Districts, to the horizon</span></li>
       </ol>

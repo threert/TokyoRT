@@ -129,7 +129,7 @@ export class CityStream {
   private readonly ahead = new THREE.Vector3(); private readonly last = new THREE.Vector3(NaN);
 
   private readonly store: VirtualStore; readonly world: World;
-  private readonly reads: Record<"near" | "far" | "side" | "afar" | "index", ReadRange>;
+  private readonly reads: Record<"near" | "far" | "side" | "afar" | "whole" | "index", ReadRange>;
   private readonly materials: CityMaterials;
 
   private constructor(renderer: THREE.WebGPURenderer, store: VirtualStore, world: World, reads: CityStream["reads"], materials: CityMaterials, o: CityOptions) {
@@ -145,10 +145,10 @@ export class CityStream {
 
   static async load(renderer: THREE.WebGPURenderer, store: VirtualStore, { base, open: read, pack }: Shelf, materials: CityMaterials, o: CityOptions = {}): Promise<CityStream> {
     const [world, kit] = await Promise.all([fetch(`${base}/world.json`).then(r => r.json()) as Promise<World>, pack("kit")]);
-    const c = new CityStream(renderer, store, world, { near: read("near"), far: read("far"), side: read("side"), afar: read("afar"), index: read("index") }, materials, o);
+    const c = new CityStream(renderer, store, world, { near: read("near"), far: read("far"), side: read("side"), afar: read("afar"), whole: read("whole"), index: read("index") }, materials, o);
     c.prepare(await c.stock(kit));
     const n = world.district / world.quarter, by = new Map<string, Square>();
-    for (const k of world.districts) { const d = new Square(3, world.district, k); by.set(`${k.x}_${k.z}`, d); c.districts.push(d); d.part = c.stand(c.tiles, d.record, c.reads.afar, d.origin, () => c.shown(d), c.coarse, d.level); }
+    for (const k of world.districts) { const d = new Square(3, world.district, k); by.set(`${k.x}_${k.z}`, d); c.districts.push(d); d.part = c.stand(c.tiles, d.record, c.reads.whole, d.origin, () => c.shown(d), c.coarse, d.level); }
     for (const k of world.quarters) { const q = new Square(2, world.quarter, k); c.quarters.set(`${k.x}_${k.z}`, q); by.get(`${Math.floor(k.x / n)}_${Math.floor(k.z / n)}`)?.children.push(q); }
     for (const d of c.districts) for (const q of d.children) q.parent = d;
     return c;
@@ -420,7 +420,7 @@ export class CityStream {
   }
   private async shroud(q: Square) {
     q.asked = true; this.shrouds++;
-    try { const g = await this.shell(this.reads.afar, q.shell!); if (!q.asked || q.rays || !this.live.includes(q)) { g.dispose(); if (!q.rays) q.asked = false; } else q.rays = this.trace(g, q.origin); }
+    try { const g = await this.shell(q.level === 3 ? this.reads.whole : this.reads.afar, q.shell!); if (!q.asked || q.rays || !this.live.includes(q)) { g.dispose(); if (!q.rays) q.asked = false; } else q.rays = this.trace(g, q.origin); }
     catch { q.asked = false; } finally { this.shrouds--; }
   }
   private trace(geometry: THREE.BufferGeometry, origin: THREE.Vector3, matrix = new THREE.Matrix4().setPosition(origin)): Shade {

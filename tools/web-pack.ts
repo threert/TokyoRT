@@ -1,5 +1,5 @@
 // node tools/web-pack.ts <city> <out> [--without tesla,crown]: what a browser needs of a baked city besides the large files,
-// which it reads in ranges as they are (index, near, far, side, afar, kit). What it reads whole becomes small: pictures of half the
+// which it reads in ranges as they are (index, near, far, side, afar, whole, kit). What it reads whole becomes small: pictures of half the
 // size as BC7, and of a quarter plain for devices without that; everything as Brotli, which the site sends as it is stored.
 // Vehicles whose model may not be passed on are left out, with their picture. Writes <out>/<name>, and list.json: size and type of each.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

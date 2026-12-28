@@ -14,7 +14,7 @@ What a survey knows comes in as data: the shape of a building, the way of a stre
 |---|---|---|
 | Textures, pictures | `bake/textures.ts`, `bake/signs.ts` | scanned relief at true scale; posters, goods, notices |
 | Parts | `bake/kit.ts` | 206 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
-| From afar | `bake/afar.ts` | blocks of 128 m, quarters of 512 m and districts of 2 km, over all 251 km² |
+| From afar | `bake/afar.ts` | blocks of 128 m, quarters of 512 m and districts of 2 km, over all 251 km². A wall is a few numbers (`bake/wall-code.ts`): its storeys and bays, the kind of windows, what is on the ground floor. The shader (`src/facade.ts`) draws windows, balconies and lit rooms from them. The districts have a file of their own, `whole.bin`: every visit reads its beginning |
 | Life | `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts` | lanes, crossings and pavements; traffic and lamps seen from the air; screens |
 | Cells | `bake/city.ts` | cells of 64 m: walls, ground, rooms, where the parts stand, what rays meet. The middle 50 km² have 12,607 of them; the city of the film and of the website has 400, 1.6 km² from Shibuya to Harajuku |
 | Index | `bake/world.ts` | what there is, at any time: a bake can go on while the city is used |
@@ -120,11 +120,11 @@ A gamepad works too.
 | Resolution | DLSS or the engine's own upscaler | the engine's temporal filter; `src/pace.ts` lowers the resolution until 60 frames a second hold |
 | Materials | from the pipeline cache | compiled aside; what is not ready is left out until it is (`src/compile.ts`) |
 
-A visit begins with about 160 MB. What is needed after that comes as one moves.
+A visit begins with about 130 MB. What is needed after that comes as one moves.
 
 ```sh
 node tools/web-pack.ts city web-city                                      # what is read whole: smaller pictures, Brotli
-node tools/web-deflate.ts city web-city near far side afar index kit movers   # what is read in parts: packed to about 40 %
+node tools/web-deflate.ts city web-city near far side afar whole index kit movers   # what is read in parts: packed to about 40 %
 node tools/web-start.ts city web-city reads.json                          # what every visit reads first, in one stream
 node tools/web.ts build                                                   # web/dist: landing page (web/site), program (web/play and src)
 node tools/web.ts deploy && node tools/web.ts check                       # Cloudflare: web/worker.ts serves the city from a bucket

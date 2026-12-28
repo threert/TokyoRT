@@ -13,7 +13,7 @@
     // The city, and the film in byte ranges.
     "run_worker_first": ["/city/*", "/film/*"]
   },
-  // The baked city, 15 GB as it is packed there, put there once: npx wrangler r2 bucket create tokyort
+  // The baked city, 28 GB as it is packed there, put there once: npx wrangler r2 bucket create tokyort
   "r2_buckets": [{ "binding": "CITY", "bucket_name": "tokyort" }],
   // As for edinburgh.threert.app: the custom domain has the DNS record and the certificate, and the route wins over the
   // *.threert.app/* of the platform.

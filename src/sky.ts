@@ -2,8 +2,8 @@
 // that drift, take the sun's colour and cover it, stars, and the glow of the city's lamps. It is the background, and as an
 // equirectangular picture what lights the scene and what rays meet that leave the city.
 import * as THREE from "three/webgpu";
-import { Fn, abs, acos, asin, atan, clamp, dot, exp, float, floor, fract, length, max, min, mix, normalize, positionWorldDirection, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
-import { AWAY, world } from "./material.ts";
+import { Fn, abs, acos, asin, atan, cameraPosition, clamp, dot, exp, float, floor, fract, length, max, min, mix, normalize, positionWorldDirection, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import { AWAY, airlight, world } from "./material.ts";
 
 type N = any;
 const RAYLEIGH = [5.8e-6, 13.5e-6, 33.1e-6], HR = 8000, HM = 1200, R0 = 6360e3, R1 = 6420e3, G = 0.7, EXPOSURE = 20;
@@ -94,7 +94,9 @@ export class Sky {
     })();
     this.target = new THREE.RenderTarget(width, width / 2, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false }); const t = this.environment = this.target.texture; t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
     const m = new THREE.NodeMaterial(), a: N = (uv() as N).x.sub(0.5).mul(2 * Math.PI), e: N = (uv() as N).y.sub(0.5).mul(Math.PI); /* Walls in the shade and in the sun, taken together, are a quarter as bright as the sky behind them. */ const over: N = smoothstep(0.15, 0.7, e.sin()), houses: N = mix(float(1), over.mul(0.79).add(0.21), step(0, e).mul(this.skyline as N)); m.fragmentNode = vec4(radiance(vec3(e.cos().mul(a.cos()), e.sin(), e.cos().mul(a.sin())), false).mul(houses), 1); this.quad = new THREE.QuadMesh(m);
-    scene.environment = t; (scene as N).backgroundNode = vec4(radiance(positionWorldDirection, true), 1);
+    // From high over the city the lines between far roofs and streets are not all closed: there one sees streets, not a hole.
+    const down: N = normalize(positionWorldDirection as N).toVar(), up: N = cameraPosition.y.sub(25), street: N = vec3(0.12, 0.12, 0.115).div(Math.PI).mul((world.sunlight as N).mul(max((world.toSun as N).y, 0)).add(world.skylight)), way: N = up.div(max(down.y.negate(), 1e-3)), floorOf: N = mix(airlight(down), street, exp(way.mul(world.thick).negate()));
+    scene.environment = t; (scene as N).backgroundNode = vec4((mix as N)(radiance(positionWorldDirection, true), floorOf, smoothstep(0.03, 0.09, down.y.negate()).mul(smoothstep(90, 220, up))), 1);
   }
 
   /** The air for a place of the sun: light scattered on the way to the eye, by molecules and by dust. */
