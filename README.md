@@ -2,9 +2,9 @@
 
 ![Four street views of Shibuya, rendered in real time](docs/img/streets.jpg)
 
-**[Walk through it in your browser](https://tokyo.threert.app)** · [the film, 1:52](https://tokyo.threert.app/#film)
-
 251 km² of Tokyo and 720,000 buildings from survey data, streamed as virtual geometry and drawn by three.js r188 with ThreeRT's hybrid ray tracing. Stand under the railway bridge at Shibuya, press `G`, and rise until the whole city is in sight: no loading screens, and no levels of detail that switch.
+
+**To see it, build it on your own machine**: neither the survey data nor the baked city is in this repository. [Set up](#setting-up) the engine, fetch the [survey data](#survey-data), [bake](#baking) as much of the city as you want, and [run it](#running-it).
 
 ## How it is made
 
@@ -107,9 +107,9 @@ npm run play          # city/, or: npm run play -- street
 
 A gamepad works too.
 
-## The website
+## In a browser
 
-[tokyo.threert.app](https://tokyo.threert.app) runs the same program in a browser with WebGPU. `src/town.ts` asks what the device can do and gives up what it cannot:
+The same program runs in a browser with WebGPU. `src/town.ts` asks what the device can do and gives up what it cannot:
 
 | | ThreeRT | Browser |
 |---|---|---|
