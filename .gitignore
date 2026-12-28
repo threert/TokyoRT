@@ -13,7 +13,7 @@ node_modules/
 /street/
 /*shelf/
 /kitnew/
-# Of the release "assets-1" (tools/setup.sh).
+# Of the release "assets-1" (tools/setup.ts).
 /fonts/
 /models/*.glb
 # The site as it is built: tools/web.ts.

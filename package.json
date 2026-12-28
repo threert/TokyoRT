@@ -5,10 +5,12 @@
   "license": "MIT",
   "description": "Tokyo from survey data, streamed as virtual geometry and lit by hybrid ray tracing, on ThreeRT.",
   "scripts": {
-    "setup": "sh tools/setup.sh",
-    "typecheck": "tsc -p .",
-    "test": "node --test tests/*.test.ts",
-    "play": "sh tools/play.sh"
+    "setup": "node tools/setup.ts",
+    "data": "node tools/data.ts",
+    "bake": "node tools/bake.ts",
+    "play": "node tools/play.ts",
+    "typecheck": "node node_modules/typescript/bin/tsc -p .",
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
     "@threert/demo-kit": "https://codeload.github.com/threert/demo-kit/tar.gz/cdfb76f4a59601278746a04a8aa55942bc4581d6",

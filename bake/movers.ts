@@ -1,6 +1,6 @@
-// node bake/movers.ts <out> [model-y.glb] [sedan.glb] <walker.glb> …: whatever moves in the streets. Cars without their wheels and
+// node bake/movers.ts <out> [model-y.glb] [sedan.glb] [walker.glb …]: whatever moves in the streets. Cars without their wheels and
 // wheels that turn; people, each step of whose walk is a virtual mesh of its own, so that a crowd is instances like
-// everything else; what they carry. Writes movers.bin, movers.json, and the people's pictures as arrays: folk-a.bin, folk-b.bin.
+// everything else; what they carry. Without walkers there are cars alone. Writes movers.bin, movers.json, and the people's pictures as arrays: folk-a.bin, folk-b.bin.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packMeshes } from "../engine/packages/three/src/virtual/pack.ts";
@@ -13,7 +13,7 @@ import { SEDAN, TESLA, sedanPicture } from "./people/tesla.ts";
 
 const [out, ...files] = process.argv.slice(2).filter(a => a !== "--pictures"), t0 = performance.now(), car = files.find(f => /model-y/.test(f)), crown = files.find(f => /sedan/.test(f)), walkers = files.filter(f => f !== car && f !== crown);
 mkdirSync(out, { recursive: true });
-if (!walkers.length) throw new Error("no walkers: tools/refit.ts makes the cars alone");
+if (!walkers.length) console.log("No walkers were given: the streets will have cars and no people.");
 if (process.argv.includes("--pictures")) {
   // Only those: the poses stay as they are.
   const index = JSON.parse(readFileSync(join(out, "movers.json"), "utf8")), p = await Promise.all([...walkers.map(f => cloth(f, index.user.size)), ...(crown ? [sedanPicture(crown, index.user.size)] : [])]); index.user.people.forEach((o: any, i: number) => { o.mean = p[i].mean; }); if (crown) index.user.paint = p[p.length - 1].mean[0]; writeFileSync(join(out, "movers.json"), JSON.stringify(index)); writeFileSync(join(out, "folk-a.bin"), Buffer.concat(p.map(q => q.a))); writeFileSync(join(out, "folk-b.bin"), Buffer.concat(p.map(q => q.b))); console.log(p.map(q => q.mean)); process.exit(0);
@@ -26,6 +26,6 @@ await crew<Job, any>(new URL("movers-worker.ts", import.meta.url), jobs, (r, j, 
 const S = 1024, pictures = await Promise.all([...walkers.map(f => cloth(f, S)), ...(crown ? [sedanPicture(crown, S)] : [])]), people = walkers.map((f, i) => ({ ...rigs.get(f), mean: pictures[i].mean }));
 for (const p of people) p.holds = Object.fromEntries([...holds].filter(([k]) => k.startsWith(p.name + ".")).map(([k, v]) => [k.slice(p.name.length + 1), v]));
 const { index, parts } = packMeshes("movers.bin", built, { cars: { ...WHEELS, ...await round(), ...(car && { tesla: TESLA }), ...(crown && { crown: SEDAN }) }, paint: crown && pictures[pictures.length - 1].mean[0], sets: SETS, people, size: S });
-writeFileSync(join(out, "movers.json"), JSON.stringify(index)); writeFileSync(join(out, "movers.bin"), Buffer.concat(parts)); writeFileSync(join(out, "folk-a.bin"), Buffer.concat(pictures.map(p => p.a))); writeFileSync(join(out, "folk-b.bin"), Buffer.concat(pictures.map(p => p.b)));
+writeFileSync(join(out, "movers.json"), JSON.stringify(index)); writeFileSync(join(out, "movers.bin"), Buffer.concat(parts)); /* One blank picture if there is none: there is no texture without a layer. */ const none = Buffer.alloc(pictures.length ? 0 : S * S * 4); writeFileSync(join(out, "folk-a.bin"), Buffer.concat([none, ...pictures.map(p => p.a)])); writeFileSync(join(out, "folk-b.bin"), Buffer.concat([none, ...pictures.map(p => p.b)]));
 for (const r of built) if (!/\.(walk|stand|phone|umbrella|shelter)\./.test(r.record.name)) console.log(r.record.name.padEnd(16), (r.bytes.length / 1e6).toFixed(2), "MB", r.record.steps.map((s: any) => `${(s.error * 1000).toFixed(1)}mm:${s.triangles}`).join(" "));
 console.log(`${built.length} meshes, ${(parts.reduce((s, p) => s + p.length, 0) / 1e6).toFixed(1)} MB, ${((performance.now() - t0) / 1000).toFixed(1)} s`); console.log(people.map(p => `${p.name} ${p.height.toFixed(2)} m ${p.speed.toFixed(2)} m/s ${p.seconds.toFixed(2)} s mean ${p.mean.map((v: number) => v.toFixed(3))}`).join("\n"));

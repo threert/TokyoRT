@@ -65,10 +65,10 @@ export class Movers {
     if (any) { this.lenses.instanceMatrix.needsUpdate = true; this.lenses.instanceColor!.needsUpdate = true; }
   }
 
-  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people = 1000, reach = 120 } = {}): Promise<Movers> {
-    const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = await folkMaterial(base, info.size, info.people, info.paint);
+  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120 } = {}): Promise<Movers> {
+    const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = await folkMaterial(base, info.size, info.people, info.paint);
     // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.
-    cloth.userData.threeRTRoom = () => Math.ceil(people * 1.25); metal.userData.threeRTRoom = (clusters: number) => clusters > 1024 ? cars * 4 : people + cars * 5;
+    cloth.userData.threeRTRoom = () => Math.ceil(Math.max(16, people * 1.25)); metal.userData.threeRTRoom = (clusters: number) => clusters > 1024 ? cars * 4 : people + cars * 5;
     // A city may have been given without some of the vehicles.
     for (let i = KINDS.length - 1; i >= 0; i--) if (!pack.index.meshes.some(m => m.name === `body.${KINDS[i].piece}`)) KINDS.splice(i, 1);
     // The pictures of some show each garment by itself: those come in many colours, and so they are most of the crowd.
@@ -83,9 +83,9 @@ export class Movers {
     })]);
     [me.umbrella, me.phone, me.lamp] = await Promise.all([shape(pack, "umbrella"), shape(pack, "phone"), shape(pack, "cab.lamp")]); me.roofs = shade(await plain(pack, "umbrella", 0.022), 128);
     const tyre = new THREE.CylinderGeometry(1, 1, 1, 12).rotateX(Math.PI / 2), n = tyre.getAttribute("position").count; tyre.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.02), 3)); tyre.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * 2), 2)); me.tyres = shade(tyre, 512);
-    const room = Math.max(...me.dresses.flatMap(d => Object.values(d.fleet).flatMap(p => p.shapes.map(s => s.clusters)))); for (let i = 0; i < people; i++) { me.bodies.push(new Worn(me.folk, room)); me.goods.push(new Worn(me.metal)); me.tints.push({ of: NaN, rgb: [1, 1, 1], seed: 0, did: "", at: 0 }); }
+    const room = Math.max(0, ...me.dresses.flatMap(d => Object.values(d.fleet).flatMap(p => p.shapes.map(s => s.clusters)))); for (let i = 0; i < people; i++) { me.bodies.push(new Worn(me.folk, room)); me.goods.push(new Worn(me.metal)); me.tints.push({ of: NaN, rgb: [1, 1, 1], seed: 0, did: "", at: 0 }); }
     const suit = (b: VirtualBatch): Suit => ({ body: new Worn(b), wheels: [0, 1, 2, 3].map(() => new Worn(b)) }); for (let i = 0; i < cars; i++) me.rides.push({ plain: suit(me.metal), skin: suit(me.folk), lamp: new Worn(me.metal), born: -1, tint: [1, 1, 1], nod: 0, lean: 0, v: 0 }); for (const _ of me.trains.wagons) me.coaches.push(new Worn(me.metal));
-    me.metal.warm(me.shapes.filter(s => !/\.(walk|stand|phone|umbrella|shelter)\./.test(s.record.name)).map(s => s.clusters)); me.folk.warm([room, ...me.kinds.filter((_, i) => KINDS[i].skin).flatMap(k => [k.body.clusters, k.wheel.clusters])]); return me;
+    me.metal.warm(me.shapes.filter(s => !/\.(walk|stand|phone|umbrella|shelter)\./.test(s.record.name)).map(s => s.clusters)); me.folk.warm([...(room ? [room] : []), ...me.kinds.filter((_, i) => KINDS[i].skin).flatMap(k => [k.body.clusters, k.wheel.clusters])]); return me;
   }
 
   /** Where the camera looks, and the cosine of the angle from there to the corners of the picture and a little further. */

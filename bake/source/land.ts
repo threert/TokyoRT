@@ -1,11 +1,14 @@
 // node bake/source/land.ts <raw dir> <elevation|streets> south west north east [columns rows]: GSI elevation tiles, or
 // OpenStreetMap in the city compiler's files, asked for in small squares and merged (whole, a city is too much for one query).
+// node bake/source/land.ts <dir> horizon: heights and photographs of the land as far as Mt. Fuji, for bake/horizon.ts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { join } from "node:path";
 const [raw, what, s, w, n, e, cols = "4", rows = "3"] = process.argv.slice(2), south = +s, west = +w, north = +n, east = +e, pause = (ms: number) => new Promise(f => setTimeout(f, ms)), agent = { "User-Agent": "city-compiler/1.0" };
-if (what === "elevation") {
+if (what === "elevation" || what === "horizon") {
   const at = (lon: number, lat: number, z: number) => { const t = 2 ** z, p = lat * Math.PI / 180; return [Math.floor((lon + 180) / 360 * t), Math.floor((1 - Math.log(Math.tan(p) + 1 / Math.cos(p)) / Math.PI) / 2 * t)]; };
-  const jobs: [string, string][] = []; for (const [id, set, z] of [["dem5a", "dem5a_png", 15], ["dem10b", "dem_png", 14]] as const) { const [x0, y0] = at(west, north, z), [x1, y1] = at(east, south, z); mkdirSync(join(raw, "dem", id), { recursive: true });
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const f = join(raw, "dem", id, `${z}_${x}_${y}.png`); if (!existsSync(f)) jobs.push([`https://cyberjapandata.gsi.go.jp/xyz/${set}/${z}/${x}/${y}.png`, f]); } }
+  const jobs: [string, string][] = [], ask = (from: string, f: string) => { if (!existsSync(f)) jobs.push([`https://cyberjapandata.gsi.go.jp/xyz/${from}`, f]); };
+  if (what === "horizon") { mkdirSync(raw, { recursive: true }); for (let x = 905; x <= 912; x++) for (let y = 401; y <= 408; y++) { ask(`dem_png/10/${x}/${y}.png`, join(raw, `d_${x}_${y}.png`)); ask(`seamlessphoto/10/${x}/${y}.jpg`, join(raw, `p_${x}_${y}.jpg`)); } }
+  else for (const [id, set, z] of [["dem5a", "dem5a_png", 15], ["dem10b", "dem_png", 14]] as const) { const [x0, y0] = at(west, north, z), [x1, y1] = at(east, south, z); mkdirSync(join(raw, "dem", id), { recursive: true });
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) ask(`${set}/${z}/${x}/${y}.png`, join(raw, "dem", id, `${z}_${x}_${y}.png`)); }
   console.log(`${jobs.length} tiles`); let got = 0, gaps = 0;
   await Promise.all(Array.from({ length: 4 }, async () => { for (let j; (j = jobs.shift());) for (let i = 0; i < 4; i++) try { const q = await fetch(j[0], { headers: agent, signal: AbortSignal.timeout(60000) }); if (q.status === 404) { gaps++; break; } if (!q.ok) throw new Error(String(q.status)); writeFileSync(j[1], Buffer.from(await q.arrayBuffer())); got++; break; } catch (x) { if (i === 3) console.log(`failed ${j[0]} ${(x as Error).message}`); await pause(1500 * (i + 1)); } }));
   console.log(`done: ${got} tiles, ${gaps} not there (sea)`);

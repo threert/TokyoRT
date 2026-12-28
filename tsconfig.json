@@ -6,5 +6,5 @@
     "lib": ["es2023", "dom"],
     "allowJs": true
   },
-  "include": ["bake", "src", "tests", "tools/street-audit.ts", "tools/web*.ts", "web/worker.ts", "web/play", "engine/packages/three/src/virtual/addons.d.ts"]
+  "include": ["bake", "src", "tests", "tools/street-audit.ts", "tools/web*.ts", "tools/step.ts", "tools/areas.ts", "tools/link.ts", "tools/setup.ts", "tools/data.ts", "tools/bake.ts", "tools/play.ts", "web/worker.ts", "web/play", "engine/packages/three/src/virtual/addons.d.ts"]
 }
