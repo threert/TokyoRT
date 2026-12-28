@@ -1,4 +1,5 @@
 // Where things move: roads as directed lanes, signals, the ground's height, and a map of where people walk.
+import { hypot } from "./hypot.ts";
 export type Lane = { edge: number; /** Height of the road at each point, where it does not lie on the ground. */ up?: Float32Array; /** 1 along the points, -1 against them. */ dir: 1 | -1; from: number; to: number; length: number; lanes: number; one: boolean; wide: boolean; speed: number; /** x, z and metres from the start, three to a point. */ line: Float32Array; next: number[]; /** The junction whose lights it ends at, or -1. */ light: number };
 type Raw = { rails?: { name: string; pts: number[] }[]; nodes: number[][]; signals: number[]; edges: { a: number; b: number; one: number; lanes: number; wide: number; speed: number; pts: number[]; up?: number }[]; terrain: { x0: number; z0: number; step: number; w: number; h: number; min: number; max: number }; walk: { x0: number; z0: number; w: number; h: number }; tops: { x0: number; z0: number; w: number; h: number; step: number } };
 export type Junction = { x: number; z: number; /** Heading of the road that has green first. */ axis: number; shift: number; nodes: Set<number>; /** Everybody on foot goes at once, whichever way. */ all?: boolean };
@@ -18,10 +19,10 @@ export class Net {
     this.raw = raw; this.walk = new Uint8Array(walk); const cells = raw.terrain.w * raw.terrain.h; this.ground = terrain.byteLength === cells * 4 ? new Float32Array(terrain) : new Uint16Array(terrain);
     const near = raw.signals.map(i => ({ i, p: raw.nodes[i] })), owner = new Map<number, number>();
     // Lights less than 45 m apart are one junction's.
-    for (const { i, p } of near) { let j = this.junctions.findIndex(c => Math.hypot(c.x - p[0], c.z - p[2]) < 45); if (j < 0) j = this.junctions.push({ x: p[0], z: p[2], axis: 0, shift: (p[0] * 0.013 + p[2] * 0.021) % 1 * CYCLE, nodes: new Set() }) - 1; const c = this.junctions[j], n = c.nodes.size; c.x = (c.x * n + p[0]) / (n + 1); c.z = (c.z * n + p[2]) / (n + 1); c.nodes.add(i); owner.set(i, j); }
+    for (const { i, p } of near) { let j = this.junctions.findIndex(c => hypot(c.x - p[0], c.z - p[2]) < 45); if (j < 0) j = this.junctions.push({ x: p[0], z: p[2], axis: 0, shift: (p[0] * 0.013 + p[2] * 0.021) % 1 * CYCLE, nodes: new Set() }) - 1; const c = this.junctions[j], n = c.nodes.size; c.x = (c.x * n + p[0]) / (n + 1); c.z = (c.z * n + p[2]) / (n + 1); c.nodes.add(i); owner.set(i, j); }
     raw.edges.forEach((e, k) => {
       const n = e.pts.length / 3; for (const dir of e.one ? [1] as const : [1, -1] as const) {
-        const line = new Float32Array(n * 3), up = e.up ? new Float32Array(n) : undefined; let s = 0; for (let i = 0; i < n; i++) { const q = dir > 0 ? i : n - 1 - i; line[i * 3] = e.pts[q * 3]; line[i * 3 + 1] = e.pts[q * 3 + 2]; if (up) up[i] = e.pts[q * 3 + 1]; if (i) s += Math.hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 1] - line[i * 3 - 2]); line[i * 3 + 2] = s; }
+        const line = new Float32Array(n * 3), up = e.up ? new Float32Array(n) : undefined; let s = 0; for (let i = 0; i < n; i++) { const q = dir > 0 ? i : n - 1 - i; line[i * 3] = e.pts[q * 3]; line[i * 3 + 1] = e.pts[q * 3 + 2]; if (up) up[i] = e.pts[q * 3 + 1]; if (i) s += hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 1] - line[i * 3 - 2]); line[i * 3 + 2] = s; }
         const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a, j = owner.get(to) ?? -1; if (s < 0.5) continue;
         this.lanes.push({ up, edge: k, dir, from, to, length: s, lanes: Math.max(1, e.one ? e.lanes : Math.round(e.lanes / 2)), one: !!e.one, wide: !!e.wide, speed: Math.min(70, e.speed) / 3.6 * 0.8, line, next: [], light: j >= 0 && owner.get(from) !== j ? j : -1 });
       }
@@ -49,7 +50,7 @@ export class Net {
     const c = this.junctions[j], t = (this.time + c.shift) % CYCLE; if (c.all) return t >= 33 && t < 44 ? 2 : t >= 44 && t < 51 ? 1 : 0;
     const along = Math.abs(Math.cos(heading - c.axis)) > 0.7; return along ? t < 15 ? 2 : t < 22 ? 1 : 0 : t >= 29 && t < 39 ? 2 : t >= 39 && t < 45 ? 1 : 0;
   }
-  junctionAt(x: number, z: number, reach = 48): number { let best = -1, d = reach; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const l = this.grid.get(this.place3(x + a * 64, z + b * 64)); if (l) for (const i of l) { const c = this.junctions[i], e = Math.hypot(c.x - x, c.z - z); if (e < d) { d = e; best = i; } } } return best; }
+  junctionAt(x: number, z: number, reach = 48): number { let best = -1, d = reach; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const l = this.grid.get(this.place3(x + a * 64, z + b * 64)); if (l) for (const i of l) { const c = this.junctions[i], e = hypot(c.x - x, c.z - z); if (e < d) { d = e; best = i; } } } return best; }
   /** The road's height above the sea. */
   height(x: number, z: number): number {
     const t = this.raw.terrain, u = Math.min(t.w - 1.001, Math.max(0, (x - t.x0) / t.step)), v = Math.min(t.h - 1.001, Math.max(0, (z - t.z0) / t.step)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, k = j * t.w + i, q = this.ground, s = q instanceof Uint16Array ? (t.max - t.min) / 65535 : 1, o = q instanceof Uint16Array ? t.min : 0;
@@ -60,12 +61,12 @@ export class Net {
   /** Metres over the ground of what stands there. */
   top(x: number, z: number): number { const w = this.raw.tops, i = Math.floor((x - w.x0) / w.step), j = Math.floor((z - w.z0) / w.step); return i < 0 || j < 0 || i >= w.w || j >= w.h ? 0 : this.tops[j * w.w + i]; }
   /** Is a place in the light that comes from (x, y, z)? */
-  sees(x: number, y: number, z: number, dx: number, dy: number, dz: number, far = 260): boolean { const f = Math.hypot(dx, dz); if (f < 1e-3) return true; for (let d = 2; d < far; d += d < 40 ? 2 : 5) { const px = x + dx / f * d, pz = z + dz / f * d, t = this.top(px, pz); if (t && y + dy / f * d < this.height(px, pz) + t) return false; } return true; }
+  sees(x: number, y: number, z: number, dx: number, dy: number, dz: number, far = 260): boolean { const f = hypot(dx, dz); if (f < 1e-3) return true; for (let d = 2; d < far; d += d < 40 ? 2 : 5) { const px = x + dx / f * d, pz = z + dz / f * d, t = this.top(px, pz); if (t && y + dy / f * d < this.height(px, pz) + t) return false; } return true; }
   kind(x: number, z: number): number { const w = this.raw.walk, i = Math.floor(x - w.x0), j = Math.floor(z - w.z0); return i < 0 || j < 0 || i >= w.w || j >= w.h ? 0 : this.walk[j * w.w + i]; }
   /** A place on a lane: `lane` counts from the left kerb inwards. Writes x, z, the heading's cosine and sine, and the height of the road or NaN where it lies on the ground. */
   place(l: Lane, s: number, lane: number, out: Float32Array) {
     const p = l.line, n = p.length / 3; let i = 0; while (i + 2 < n && p[i * 3 + 5] < s) i++;
-    const x0 = p[i * 3], z0 = p[i * 3 + 1], dx = p[i * 3 + 3] - x0, dz = p[i * 3 + 4] - z0, L = Math.hypot(dx, dz) || 1, t = (s - p[i * 3 + 2]) / L, c = dx / L, d = dz / L;
+    const x0 = p[i * 3], z0 = p[i * 3 + 1], dx = p[i * 3 + 3] - x0, dz = p[i * 3 + 4] - z0, L = hypot(dx, dz) || 1, t = (s - p[i * 3 + 2]) / L, c = dx / L, d = dz / L;
     // Traffic keeps to the left. Metres to the right of the drawn line:
     const right = l.one ? (lane - (l.lanes - 1) / 2) * LANE : -(l.lanes - lane - 0.5) * LANE * (l.wide ? 1 : 0.75);
     out[0] = x0 + dx * t - d * right; out[1] = z0 + dz * t + c * right; out[2] = c; out[3] = d; out[4] = l.up ? l.up[i] + (l.up[i + 1] - l.up[i]) * Math.min(1, Math.max(0, t)) : NaN;
@@ -78,6 +79,6 @@ export class Near {
   clear() { this.cells.clear(); }
   private key(i: number, j: number) { return (i + 5000) * 10007 + j + 5000; }
   add(id: number, x: number, z: number) { const k = this.key(Math.floor(x / this.size), Math.floor(z / this.size)), l = this.cells.get(k); if (l) l.push(id); else this.cells.set(k, [id]); }
-  each(x: number, z: number, r: number, f: (id: number) => void) { const S = this.size; for (let j = Math.floor((z - r) / S); j <= Math.floor((z + r) / S); j++) for (let i = Math.floor((x - r) / S); i <= Math.floor((x + r) / S); i++) { const l = this.cells.get(this.key(i, j)); if (l) for (const id of l) f(id); } }
+  each(x: number, z: number, r: number, f: (id: number) => void) { const S = this.size; for (let j = Math.floor((z - r) / S); j <= Math.floor((z + r) / S); j++) for (let i = Math.floor((x - r) / S); i <= Math.floor((x + r) / S); i++) { const l = this.cells.get(this.key(i, j)); if (l) for (let k = 0; k < l.length; k++) f(l[k]); } }
 }
 export const random = (seed: number) => () => { let t = seed += 0x6d2b79f5; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };

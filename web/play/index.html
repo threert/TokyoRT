@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>TokyoRT · Play</title>
+  <meta name="description" content="Walk and fly through 251 km² of Tokyo in the browser, streamed as virtual geometry and drawn by three.js.">
+  <meta name="theme-color" content="#0b0e12">
+  <link rel="canonical" href="https://tokyo.threert.app/play/">
+  <meta property="og:title" content="TokyoRT · Play">
+  <meta property="og:image" content="https://tokyo.threert.app/card.jpg">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="play.css">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <a id="home" href="/" aria-label="TokyoRT home"><img src="/favicon.svg" alt="" width="22" height="22">TokyoRT</a>
+  <div id="stats" style="display: none"></div>
+  <div id="place"><b></b><span></span></div>
+  <div id="stick" aria-hidden="true"><i></i></div>
+  <nav id="bar" aria-label="Controls">
+    <button type="button" data-key="KeyG" title="Rise from the street until all of Tokyo is in sight (G)">Rise</button>
+    <button type="button" data-key="KeyV" title="A flight round the city (V)">Tour</button>
+    <button type="button" data-key="KeyF" title="Fly or walk (F)">Fly</button>
+    <button type="button" data-key="KeyN" title="The next time of day (N)">Time</button>
+    <button type="button" data-key="KeyR" title="The next weather (R)">Weather</button>
+    <button type="button" id="more" aria-expanded="false" aria-controls="help" title="Places and keys (K)">Places &amp; keys</button>
+  </nav>
+  <section id="help" class="panel" hidden>
+    <div id="places"></div>
+    <dl>
+      <dt>Click</dt><dd>look round with the mouse, Esc lets it go</dd>
+      <dt>WASD · Shift</dt><dd>walk · run</dd>
+      <dt>F · Q E · wheel</dt><dd>fly · down and up · speed</dd>
+      <dt>G · V</dt><dd>rise over the city · tour</dd>
+      <dt>C</dt><dd>follow the nearest car</dd>
+      <dt>1 – 9, 0</dt><dd>go to a place</dd>
+      <dt>N · T · [ ]</dt><dd>next time of day · let time run · set it</dd>
+      <dt>R · H</dt><dd>weather · numbers</dd>
+      <dt>Touch</dt><dd>left thumb walks, right thumb looks</dd>
+      <dt>Gamepad</dt><dd>sticks to walk and look, triggers to go down and up</dd>
+    </dl>
+  </section>
+  <div id="wait"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small></div>
+  <div id="sorry" class="panel" hidden><b></b><p></p><p><a href="/">Back to TokyoRT</a> · <a href="https://threert.dev/download/">Get ThreeRT</a></p></div>
+  <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="/#credits">all credits</a></div>
+  <script type="module" src="start.js"></script>
+</body>
+</html>

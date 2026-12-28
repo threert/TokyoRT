@@ -4,16 +4,18 @@ export type Place = { name: string; x: number; z: number; /** Metres over the gr
 /** Keys 1 to 9 and 0. */
 export const PLACES: Place[] = [
   { name: "渋谷 Shibuya", x: 13, z: 3341, up: 0, turn: 92, tilt: 4 },
-  { name: "新宿 靖国通り Yasukuni-dori", x: 139.5, z: -447, up: 0, turn: 272, tilt: 3 },
-  { name: "ゴールデン街 Golden Gai", x: 386, z: -499.2, up: 0, turn: 105 },
-  { name: "西新宿 Nishi-Shinjuku", x: -616, z: -59.5, up: 0, turn: 300, tilt: 14 },
-  { name: "銀座四丁目 Ginza", x: 5931.3, z: 1949.7, up: 0, turn: 42, tilt: 2 },
+  { name: "センター街 Center-gai", x: -190, z: 3285, up: 0, turn: 100, tilt: 3 },
+  { name: "キャットストリート Cat Street", x: 353, z: 2675, up: 0, turn: 20 },
+  { name: "原宿 Harajuku", x: 490, z: 2290, up: 0, turn: 20, tilt: 2 },
+  { name: "新宿 Shinjuku", x: 139.5, z: -447, up: 0, turn: 272, tilt: 3 },
+  { name: "銀座 Ginza", x: 5931.3, z: 1949.7, up: 0, turn: 42, tilt: 2 },
   { name: "東京駅 Tokyo Station", x: 5905, z: 935, up: 0, turn: 86, tilt: 4 },
   { name: "秋葉原 Akihabara", x: 6560, z: -780, up: 0, turn: 350, tilt: 6 },
   { name: "東京タワー Tokyo Tower", x: 4300, z: 3640, up: 60, turn: 311, tilt: 12 },
-  { name: "住宅街 A lane of houses", x: 1668, z: -615, up: 0, turn: 255 },
   { name: "東京湾から Over the bay", x: 9795, z: 1342, up: 330, turn: 250, tilt: -3 },
 ];
+/** Metres over the ground where the city has no streets yet: from there its blocks look like what they stand for. */
+export const ALOFT = 190;
 /** Quarters of the town, by their middle. */
 const AREAS: [string, number, number][] = [
   ["新宿 Shinjuku", 0, 0], ["歌舞伎町 Kabukichō", 200, -555], ["西新宿 Nishi-Shinjuku", -723, 11], ["大久保 Ōkubo", -45, -1265], ["高田馬場 Takadanobaba", 298, -2552], ["代々木 Yoyogi", 136, 721], ["千駄ヶ谷 Sendagaya", 977, 932], ["明治神宮 Meiji Shrine", -100, 1480], ["原宿 Harajuku", 199, 2152], ["表参道 Omotesandō", 1067, 2707], ["渋谷 Shibuya", 0, 3339], ["恵比寿 Ebisu", 868, 4760], ["青山 Aoyama", 2125, 1875], ["六本木 Roppongi", 2785, 2973], ["麻布 Azabu", 3300, 3728], ["赤坂 Akasaka", 3300, 1786], ["四谷 Yotsuya", 2667, 399], ["市ヶ谷 Ichigaya", 3183, -155], ["神楽坂 Kagurazaka", 3572, -1265], ["飯田橋 Iidabashi", 4024, -1376], ["九段 Kudan", 4566, -599], ["皇居 Imperial Palace", 4729, 488], ["永田町 Nagatachō", 3933, 1509], ["霞が関 Kasumigaseki", 4476, 1753], ["虎ノ門 Toranomon", 4431, 2507], ["芝公園 Shiba", 4060, 3439], ["新橋 Shimbashi", 5226, 2585], ["浜松町 Hamamatsuchō", 5118, 3805], ["銀座 Ginza", 5832, 1986], ["築地 Tsukiji", 6347, 2674], ["丸の内 Marunouchi", 5742, 932], ["八重洲 Yaesu", 6375, 1032], ["日本橋 Nihonbashi", 6691, 621], ["神田 Kanda", 6366, -244], ["秋葉原 Akihabara", 6564, -976], ["本郷 Hongō", 5380, -2041], ["月島 Tsukishima", 7550, 2840], ["勝どき Kachidoki", 6917, 3395], ["門前仲町 Monzen-Nakachō", 8635, 1953], ["豊洲 Toyosu", 8635, 3839], ["お台場 Odaiba", 6827, 6945], ["品川 Shinagawa", 3463, 6779], ["目黒 Meguro", 1383, 6168], ["中目黒 Nakameguro", -136, 5059], ["池袋 Ikebukuro", 940, -4427], ["中野 Nakano", -3129, -1775], ["上野 Ueno", 6917, -2685], ["浅草 Asakusa", 8698, -2796], ["押上 Oshiage", 9964, -2274], ["両国 Ryōgoku", 8363, -710],

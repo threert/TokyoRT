@@ -1,34 +1,49 @@
 // Tokyo, to walk, ride and fly through.  VIEW (optional) = { hour, wet, place, mode: "walk" | "fly" | "ride" | "tour" | "rise", hybrid, ... }
-import { made, profile } from "./profile.ts";
+import { made, profile, trace, tree } from "./profile.ts";
 import * as THREE from "three/webgpu";
-import { WEATHER } from "./clock.ts";
+import { WEATHER, type Weather } from "./clock.ts";
 import { SHOTS } from "../film/shots.ts";
+import { Pace } from "./pace.ts";
 import { Path } from "./path.ts";
 import { showing } from "./material.ts";
-import { FLIGHT, PLACES, area, type Place } from "./places.ts";
+import { ALOFT, FLIGHT, PLACES, area, type Place } from "./places.ts";
+import { Thumbs } from "./touch.ts";
 import { Town } from "./town.ts";
 import { Walls } from "./walls.ts";
 
 type Mode = "walk" | "fly" | "ride" | "tour" | "rise";
-const V = { hour: 15.2, sweep: true, wet: 0, place: 0, mode: "walk" as Mode, move: {} as object | undefined, pixels: 1, memoryMiB: 2048, log: 0, /** Where a profile begins. */ from: undefined as number | undefined, ...(globalThis as any).VIEW };
-// Of the screen's pixels a quarter is drawn, or a ninth where that is still more than a picture of 1600 by 900 has: the ways in which DLSS enlarges.
-V.hybrid = { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : Math.min(1, Math.max(0.5, 1600 / (innerWidth * devicePixelRatio) * 0.6)), upscaler: "auto", ...V.hybrid };
+/** A browser traces no rays and has less room: a coarser city, no larger than its picture needs, at the pace that the device can keep. */
+const web = !(globalThis as any).ThreeRT, BROWSER = web ? { memoryMiB: matchMedia("(pointer: coarse)").matches ? 384 : 704, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* At first the whole of the picture, then the fine things in it. */ early: 2.4, dots: 2.6e6, near: 50, open: [180, 480, 1800], coarse: 0.5, move: { cars: 140, people: 420, reach: 90 } } : {};
+const V = { start: web && !(globalThis as any).VIEW?.place, hour: 15.2, sweep: true, wet: 0, place: 0, mode: "walk" as Mode, move: {} as object | undefined, pixels: 1.3, memoryMiB: 2560, log: 0, /** Where a profile begins. */ from: undefined as number | undefined, early: 0, ...BROWSER, ...(globalThis as any).VIEW };
+// How much of the screen's width is drawn, in one of the three ways in which DLSS enlarges by 1.7, 2 or 3: at 1280 by 720 what
+// a laptop's RTX 5070 draws in a sixtieth of a second wherever the flight goes, with time to spare.
+V.hybrid = { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto", ...V.hybrid };
 const $ = (s: string) => document.querySelector<HTMLElement>(s), text = (e: HTMLElement | null, t: string) => { if (e && e.textContent !== t) e.textContent = t; };
-/** A clip may show how things are drawn: from a second on, a way of `showing` comes in from the left within so many seconds, what is said of it,
- *  and the error in pixels that is allowed from then on. */
-const acts: [number, number, number, string, number?][] = V.clip?.show ?? []; showing.on = acts.length > 0;
+/** A clip may show how things are drawn, and say something of it: from a second on, until the next one. */
+type Act = {
+  at: number; title?: string; sub?: string; /** A way of `showing`, that comes in from the left within so many seconds. */ mode?: number; wipe?: number;
+  /** The error in pixels that is allowed from then on, relative to the usual. */ error?: number; /** The lines of the program that draw it. */ code?: boolean;
+  /** Names that stand over places: x, z, metres over the ground. */ pins?: [name: string, x: number, z: number, up: number][];
+};
+const acts: Act[] = V.clip?.show ?? []; showing.on = acts.some(a => a.mode);
 const waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
 if (V.profile) { const g = (globalThis as any).__native?.gpu; if (g) g.profileHybrid = (p: any) => { (globalThis as any).PASS = p; }; }
-if (V.clip) for (const e of [$("#keys"), $("#place")]) if (e) e.style.display = "none"; if (acts.length) $("#say")?.style.setProperty("display", "block");
-const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) (globalThis as any).TOWN = town;
+if (V.clip) for (const e of [$("#keys"), !V.hud && $("#place")]) if (e) e.style.display = "none"; if (V.hud && stats && !acts.length) Object.assign(stats.style, { display: "block", fontSize: "16px" }); if (acts.length) document.body.classList.add("film");
+const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go });
 
+/** What a browser gives up, from the first to the last. */
+const pace = web ? new Pace(V.steps ?? [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: V.pixels * p })), V.step0 ?? 2, s => { town.quality = s; }) : undefined; if (V.early) town.store.pixelError *= V.early;
 let mode: Mode = V.mode, heading = 0, tilt = 0, speed = 24, ride = -1, along = 0, place: Place | undefined; const at = new THREE.Vector3(), vel = new THREE.Vector3(), walls = new Walls((x, z) => net.height(x, z)), down = new Set<string>();
 const floor = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
-function go(p: Place) { place = p; heading = (p.turn - 90) * Math.PI / 180; tilt = (p.tilt ?? 0) * Math.PI / 180; at.set(p.x, floor(p.x, p.z) + p.up, p.z); vel.set(0, 0, 0); mode = p.up > 3 ? "fly" : "walk"; }
+function go(p: Place) {
+  // Where there are no streets one sees the place from the air, from as far behind it as it takes to look down at it.
+  const high = p.up < ALOFT && !city.detailed(p.x, p.z), up = high ? ALOFT : p.up, down = high ? -24 : p.tilt ?? 0, back = high ? ALOFT / Math.tan(24 * Math.PI / 180) : 0; place = p; heading = (p.turn - 90) * Math.PI / 180; tilt = down * Math.PI / 180;
+  const x = p.x - Math.cos(heading) * back, z = p.z - Math.sin(heading) * back; at.set(x, floor(p.x, p.z) + up, z); vel.set(0, 0, 0); mode = up > 3 ? "fly" : "walk";
+}
 if (PLACES[V.place]) go(PLACES[V.place]); if (V.mode) mode = V.mode;
 
 // A flight: positions along a smooth curve through the given points, at the speeds given there.
-const curve = FLIGHT.length > 2 ? new THREE.CatmullRomCurve3(FLIGHT.map(([x, z, up]) => new THREE.Vector3(x, net.height(x, z) + up, z)), false, "centripetal") : undefined, length = (curve && (curve.arcLengthDivisions = 4000), curve?.getLength() ?? 0);
+const curve = FLIGHT.length > 2 ? new THREE.CatmullRomCurve3(FLIGHT.map(([x, z, up]) => new THREE.Vector3(x, net.height(x, z) + (city.detailed(x, z) ? up : Math.max(up, ALOFT)), z)), false, "centripetal") : undefined, length = (curve && (curve.arcLengthDivisions = 4000), curve?.getLength() ?? 0);
 function tour(dt: number) {
   if (!curve) return; const u = Math.min(0.9999, along / length), i = curve.getUtoTmapping(u, 0) * (FLIGHT.length - 1), k = Math.floor(i), v = FLIGHT[k][3] + (FLIGHT[Math.min(FLIGHT.length - 1, k + 1)][3] - FLIGHT[k][3]) * (i - k); along = (along + v * dt) % length;
   curve.getPointAt(u, at); at.y = Math.max(at.y, net.height(at.x, at.z) + 1.7); const ahead = curve.getPointAt(Math.min(1, u + Math.max(14, v * 1.6) / length), new THREE.Vector3()), dx = ahead.x - at.x, dz = ahead.z - at.z, want = Math.atan2(dz, dx), slope = Math.atan2(ahead.y - at.y, Math.hypot(dx, dz)) * 0.75 - Math.min(0.32, Math.max(0, at.y - net.height(at.x, at.z) - 12) / 500), q = 1 - Math.exp(-dt * 2.2);
@@ -37,22 +52,41 @@ function tour(dt: number) {
 
 // From the street up to where all of the city is in sight, in one move and from morning to night: the first shot of the film.
 // VIEW.clip gives another shot to play so, at the pace of the clock, `lead` seconds after everything is there.
-const rise = new Path(V.clip ?? SHOTS[0], (x, z) => net.height(x, z)), LENS = camera.fov; let risen = 0, lead = V.clip ? V.lead ?? 0 : 0, swept = false;
+const rise = new Path(V.clip ?? SHOTS[0], (x, z) => net.height(x, z)), LENS = camera.fov; let risen = V.clip ? (V.skip ?? 0) * 60 / rise.length : 0, lead = V.clip ? V.lead ?? 0 : 0, swept = false;
+/** A clip may be flown from a second on, and up to one, for measuring a part of it. */
+const until = V.clip && V.until ? Math.min(1, V.until * 60 / rise.length) : 1;
+/** Changes of the weather that are still to come. */
+const turns: [number, Partial<Weather>][] = [...(V.clip?.turns ?? [])];
 /** The crossing where it begins, whose lights wait at `signal` seconds into their round until it does. */
 const crossing = V.clip?.signal === undefined ? undefined : net.junctions[net.junctionAt(V.clip.keys[0][0], V.clip.keys[0][1], 60)];
 function lift(dt: number) {
-  if (lead > 0 && crossing) net.time = (V.clip.signal - crossing.shift + 104) % 52;
+  if (town.movers) town.movers.traffic.view.clear = V.clip?.clear ?? 0;
+  if (lead > 0 && crossing) net.time = (V.clip.signal + (V.skip ?? 0) - crossing.shift + 104) % 52;
   // What loading leaves behind would be collected some seconds later, in the middle of the way.
   if (!swept && ready && (town.settled || performance.now() - opened > 25000)) { swept = true; const t = performance.now(); if (V.sweep !== false) (globalThis as any).ThreeRT?.memory?.collect?.(); console.log(`everything is there; collected in ${(performance.now() - t).toFixed(0)} ms`); }
   if (lead > 0 && ready && (town.settled || performance.now() - opened > 25000)) { lead -= dt; if (lead <= 0) console.log("clip begins"); }
-  if (acts.length) act(risen * rise.length / 60); if (lead <= 0) risen = Math.min(1, risen + dt * 60 / rise.length); rise.at(risen); at.copy(rise.eye); camera.fov = rise.fov; camera.updateProjectionMatrix(); clock.hour = rise.hour(risen); const d = rise.look.clone().sub(at); heading = Math.atan2(d.z, d.x); tilt = Math.atan2(d.y, Math.hypot(d.x, d.z)); if (risen === 1 && !V.clip) { mode = "fly"; speed = 80; vel.set(0, 0, 0); }
+  if (acts.length) act(risen * rise.length / 60); if (lead <= 0) risen = Math.min(until, risen + dt * 60 / rise.length); rise.at(risen); at.copy(rise.eye); camera.fov = rise.fov; camera.updateProjectionMatrix(); clock.hour = rise.hour(risen) % 24; while (turns.length && risen * rise.length / 128 >= turns[0][0]) clock.turn({ ...clock.goal, ...turns.shift()![1] }); const d = rise.look.clone().sub(at); heading = Math.atan2(d.z, d.x); tilt = Math.atan2(d.y, Math.hypot(d.x, d.z)); if (risen === 1 && !V.clip) { mode = "fly"; speed = 80; vel.set(0, 0, 0); }
 }
-/** The part of the clip that is on after `t` seconds, and the numbers of the frame. */
-let told = 0;
+/** The part of the clip that is on after `t` seconds. What is said goes before the next comes. */
+let on = -1; const FADE = 0.45, tall = document.querySelector<HTMLElement>("#pins"), pins: { e: HTMLElement; under: HTMLElement; at: THREE.Vector3 }[] = [], spot = new THREE.Vector3();
+const shows = (e: string, yes: boolean) => { const l = $(e)?.classList; if (l && l.contains("on") !== yes) l.toggle("on", yes); };
 function act(t: number) {
-  let i = acts.length - 1; while (i > 0 && acts[i][0] > t) i--; const [from, mode, takes, say, error = 1] = acts[i], q = Math.max(0, Math.min(1, (t - from) / takes));
-  showing.light.value = 6.1 / clock.level; showing.now.value = acts[i - 1]?.[1] ?? 0; showing.next.value = mode; showing.at.value = q * q * (3 - 2 * q); town.store.pipeline.lodThreshold = V.pixels * (acts[i - 1]?.[4] ?? 1) ** (1 - q) * error ** q; text(sayTitle, say);
-  if (performance.now() - told > 250) { told = performance.now(); const r = town.report; text(sayUnder, `This frame: ${Math.round(r.clusters / 1e3)} k clusters, at most ${(r.triangles / 1e6).toFixed(1)} M triangles\nLoaded city at full detail: ${Math.round(city.full / 1e6)} M triangles`); }
+  let i = acts.length - 1; while (i >= 0 && acts[i].at > t) i--; const a = acts[i], next = acts[i + 1]?.at ?? Infinity, was = acts[i - 1]; if (!a) return;
+  if (showing.on) { const q = Math.max(0, Math.min(1, (t - a.at) / (a.wipe ?? 1))); showing.light.value = 6.1 / clock.level; showing.now.value = was?.mode ?? 0; showing.next.value = a.mode ?? 0; showing.at.value = q * q * (3 - 2 * q); town.store.pipeline.lodThreshold = V.pixels * (was?.error ?? 1) ** (1 - q) * (a.error ?? 1) ** q; }
+  if (i !== on) {
+    on = i; text(sayTitle, a.title ?? ""); text(sayUnder, a.sub ?? ""); for (const p of pins.splice(0)) p.e.remove();
+    for (const [name, x, z, up] of a.pins ?? []) { const e = document.createElement("div"), box = document.createElement("div"), b = document.createElement("b"), under = document.createElement("span"); e.className = `pin high${pins.length % 3}`; b.textContent = name; box.append(b, under); e.append(box); tall?.append(e); pins.push({ e, under, at: new THREE.Vector3(x, net.height(x, z) + up, z) }); }
+  }
+  const more = t < next - FADE; shows("#say", !!a.title && (more || !!acts[i + 1]?.title && acts[i + 1].title === a.title)); shows("#shade", !!a.title && more); shows("#code", !!a.code && more); shows("#pins", !!a.pins && more);
+}
+/** The names over places follow the picture: how far it is there, and what is left out at that distance. */
+function point() {
+  const metres = V.pixels * town.report.pressure * 2 * Math.tan(camera.fov * Math.PI / 360) / (innerHeight * devicePixelRatio * V.hybrid.renderScale);
+  for (const p of pins) {
+    const d = p.at.distanceTo(camera.position), seen = spot.copy(p.at).project(camera).z < 1 && Math.abs(spot.x) < 0.94 && Math.abs(spot.y) < 0.9, e = d * metres;
+    p.e.style.opacity = seen ? "1" : "0"; p.e.classList.toggle("left", spot.x > 0.35); if (seen) p.e.style.transform = `translate(${((spot.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - spot.y) / 2 * innerHeight).toFixed(1)}px)`;
+    if (f % 6 === 0) text(p.under, `${d < 1000 ? `${d.toFixed(0)} m` : `${(d / 1000).toFixed(1)} km`} away, detail kept down to ${e < 1 ? `${(e * 100).toFixed(0)} cm` : `${e.toFixed(e < 10 ? 1 : 0)} m`}`);
+  }
 }
 const HOURS = [9.5, 15.2, 16.95, 17.35, 21];
 function press(code: string) {
@@ -66,8 +100,13 @@ function press(code: string) {
 }
 let sky = 0;
 addEventListener("keydown", e => { if (!e.repeat) press(e.code); down.add(e.code); if (e.code === "Space") e.preventDefault(); }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
-addEventListener("pointerdown", () => { if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
-addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas && !(e.buttons & 1)) return; heading += e.movementX * 0.0021; tilt = Math.max(-1.5, Math.min(1.5, tilt - e.movementY * 0.0021)); });
+/** What a finger does that touches the picture. A mouse is taken by it, and turns the head until Esc lets it go. */
+const thumbs = new Thumbs(), look = (dx: number, dy: number) => { heading += dx; tilt = Math.max(-1.5, Math.min(1.5, tilt - dy)); }, button = (e: Event) => !!(e.target as Element | null)?.closest?.("button, a, .panel");
+addEventListener("pointerdown", e => { if (button(e)) return; if (e.pointerType === "touch") thumbs.down(e); else if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
+addEventListener("pointermove", e => { if (e.pointerType === "touch") return thumbs.move(e); if (document.pointerLockElement !== canvas && (!(e.buttons & 1) || button(e))) return; look(e.movementX * 0.0021, e.movementY * 0.0021); });
+for (const over of ["pointerup", "pointercancel"] as const) addEventListener(over, e => thumbs.up(e));
+// Buttons of the page stand for keys.
+document.querySelectorAll<HTMLElement>("[data-key]").forEach(b => b.addEventListener("click", () => { press(b.dataset.key!); b.blur(); }));
 addEventListener("wheel", e => { speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
 
 let step = 0;
@@ -80,31 +119,62 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
 function move(dt: number) {
   const pad = navigator.getGamepads?.().find(p => p), dead = (v = 0) => Math.abs(v) < 0.14 ? 0 : v, key = (...c: string[]) => c.some(k => down.has(k)) ? 1 : 0;
   heading += dead(pad?.axes[2]) * dt * 2.4; tilt = Math.max(-1.5, Math.min(1.5, tilt - dead(pad?.axes[3]) * dt * 1.8));
-  const f = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") - dead(pad?.axes[1]), s = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + dead(pad?.axes[0]), n = Math.max(1, Math.hypot(f, s)), c = Math.cos(heading), d = Math.sin(heading), run = !!key("ShiftLeft", "ShiftRight") || !!pad?.buttons[10]?.pressed; let bob = 0;
+  if (thumbs.dx || thumbs.dy) { look(thumbs.dx * 0.0045, thumbs.dy * 0.0045); thumbs.dx = thumbs.dy = 0; }
+  const f = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") - dead(pad?.axes[1]) + thumbs.y, s = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + dead(pad?.axes[0]) + thumbs.x, n = Math.max(1, Math.hypot(f, s)), c = Math.cos(heading), d = Math.sin(heading), run = !!key("ShiftLeft", "ShiftRight") || !!pad?.buttons[10]?.pressed || Math.hypot(thumbs.x, thumbs.y) > 0.97; let bob = 0;
   if (mode === "walk") bob = walk(dt, (c * f - d * s) / n, (d * f + c * s) / n, run, !!key("Space") || !!pad?.buttons[0]?.pressed);
   else if (mode === "fly") { const u = key("KeyE", "Space") - key("KeyQ", "ControlLeft") + (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0), v = speed * (run ? 3 : 1), h = Math.cos(tilt), k = 1 - Math.exp(-dt * 5); vel.lerp(new THREE.Vector3((c * f * h - d * s) / n * v, (Math.sin(tilt) * f / n + u) * v, (d * f * h + c * s) / n * v), k); at.addScaledVector(vel, dt); at.y = Math.max(at.y, net.height(at.x, at.z) + 0.4); }
   else if (mode === "tour") tour(dt); else if (mode === "rise") lift(dt);
   else { const car = town.movers?.traffic.cars[ride]; if (!car?.live) { mode = "walk"; } else { const x = (car.fx + car.bx) / 2, z = (car.fz + car.bz) / 2, h = Math.atan2(car.fz - car.bz, car.fx - car.bx), y = net.height(x, z), want = new THREE.Vector3(x - Math.cos(h) * 6.8, y + 2.5, z - Math.sin(h) * 6.8), k = 1 - Math.exp(-dt * 4); if (at.distanceTo(want) > 60) at.copy(want); at.lerp(want, k); const look = Math.atan2(z - at.z, x - at.x); heading += Math.atan2(Math.sin(look - heading), Math.cos(look - heading)) * k; tilt += (-0.12 - tilt) * k; } }
   if (mode !== "rise" && Math.abs(camera.fov - LENS) > 0.02) { camera.fov += (LENS - camera.fov) * (1 - Math.exp(-dt * 2)); camera.updateProjectionMatrix(); }
-  camera.position.copy(at); camera.position.y += Math.sin(step * Math.PI) * bob; const e = Math.cos(tilt); camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e); camera.updateMatrixWorld();
+  camera.position.copy(at); camera.position.y += Math.sin(step * Math.PI) * bob; const e = Math.cos(tilt); camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e); camera.updateMatrixWorld(); if (pins.length) point();
 }
 /** Walls of the cells that one could reach. */
 function around() { if (mode === "rise") return; for (const c of city.shells(at, 48)) if (!walls.has(c.key)) { walls.add(c.key, c.rays, c.x, c.z); return; } }
 
 let parts: (() => string) | undefined, news: (() => string) | undefined, from = 0; const stretch: Record<string, { total: number; from: number; most: number }> = {};
 let last = performance.now(), f = 0, slow = 0, busy = 0, since = last, sum = 0, worst = 0, count = 0, ready = false, opened = 0; const times: number[] = [];
+/** What there is to say about frames that took so long. */
+const spread = (l: number[]) => { const s = [...l].sort((a, b) => a - b), p = (q: number) => s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1), all = l.reduce((a, b) => a + b, 0); return `${l.length} frames in ${(all / 1000).toFixed(1)} s, ${(1000 * l.length / all).toFixed(1)} fps, median ${p(0.5)} ms, p95 ${p(0.95)}, p99 ${p(0.99)}, longest ${p(1)}, over 50 ms: ${l.filter(t => t > 50).length}, over 100 ms: ${l.filter(t => t > 100).length}`; };
+/** Takes one kind of thing out of the scene, to see what it costs. */
+function hide(what: string) { for (const o of what === "kit" ? city.kit : what === "screens" ? town.scene.children.filter(c => c.name === "screens") : what === "rays" ? [city.traced] : what === "movers" ? [town.movers!.group] : []) o.visible = false; }
+/** What the graphics card holds, by the names of the buffers and textures, in MiB. */
+function held() { const g = (globalThis as any).__native?.gpu, r = g?.memoryReport?.(), m = (n: number) => (n / 2 ** 20).toFixed(0); return r ? `card: ${m(g.memoryAvailable() ?? 0)} left, ${m(r.allocated)} of ${m(r.reserved)} used: ${r.names.slice(0, 16).map(([k, b, n]: [string, number, number]) => `${k} ${m(b)}${n > 1 ? `/${n}` : ""}`).join(", ")}` : "card: no report"; }
+/** What stands in the scene, by its kind: objects that are visited, those of them that draw something, and the bytes of their vertices. */
+function census() {
+  const kinds = new Map<string, [seen: number, drawn: number, bytes: number]>(), had = new Set<object>();
+  const count = (o: any, under: string) => { if (!o.visible) return; const g = o.geometry, k = `${under}/${o.name || (o.isInstancedMesh ? "instanced" : o.type)}${o.userData.threeRTTraced === "only" ? " (rays)" : ""}${g?.isVirtualGeometry ? " (virtual)" : ""}`, e = kinds.get(k) ?? [0, 0, 0]; kinds.set(k, e); e[0]++; if (g && o.count !== 0) e[1]++; if (g) for (const a of [...Object.values(g.attributes), g.index, o.instanceMatrix, o.instanceColor] as any[]) if (a && !had.has(a)) { had.add(a); e[2] += a.count * a.itemSize * a.array.BYTES_PER_ELEMENT; } for (const c of o.children) count(c, under); };
+  for (const c of town.scene.children) count(c, c === city.group ? "city" : c === town.movers?.group ? "movers" : c.name || c.type); return "census: " + [...kinds].sort((a, b) => b[1][0] - a[1][0]).map(([k, [n, d, b]]) => `${k} ${n}, ${d} drawn, ${(b / 2 ** 20).toFixed(0)} MiB`).join(" | ");
+}
+/** Where a frame's script goes, by who called whom. */
+let limbs: ReturnType<typeof tree> | undefined;
+function grow() {
+  const r = town.renderer as any, find = (o: any, has: string) => Object.values(o ?? {}).find((v: any) => v && typeof v === "object" && typeof v[has] === "function") as any, hybrid = find(r, "gather") ?? r.pass, h = (globalThis as any).PASS ?? hybrid?.pass, rays = h?.draws, n = (o: any, ...l: string[]): any[] => l.map(k => [o, k, k]);
+  return tree([...n(town, "frame"), [town.movers, "update", "movers"], [city, "update", "city"], [city, "reveal", "reveal"], ...n(city, "approach", "cast", "measure", "release"), [town.store, "update", "store"], ...n(town.store, "measure", "request", "install", "swap"), [r, "render", "render", (a: any[]) => a[0]?.type + (a[0]?.name || a[0]?.material?.name || "")], [r, "_renderScene", "scene", (a: any[]) => `${a[0]?.type}${a[0]?.name || a[0]?.material?.name || ""}/${a[1]?.name || a[1]?.type}`], ...n(r, "_renderObjects", "_renderTransparents", "compute", "_renderBundles", "_updateCamera"),
+    ...n(h, "gather", "prepass", "trace", "draw", "stage", "writeParams", "prepare", "record", "prepareVisibility"), ...n(rays, "collect", "submit", "build", "tryCachedOpaque"), ...n(rays?.input.rays, "build", "commit", "begin"), ...n(rays?.input.motion, "begin", "end"), ...n(rays?.geometry, "begin", "end"), ...n(h?.hits, "begin", "finish", "prepare", "layout", "finishLights"), ...n(h?.graph, "endRecordingAndExecute", "beginRecording"), ...n(h?.deformations, "begin", "end", "dispatch"), ...n(h?.temporal, "prepare"), ...n(town.store.pipeline, "begin", "project", "beginRenderList", "finishRenderList", "_drawBatches", "_addGeometries", "render", "manage", "writeParts"), ...n(h?.projection?.(), "project", "updateBatches", "bindBatches"), ...n(town.scene, "updateMatrixWorld"), ...n(r._background, "update"), ...n(r._renderLists, "get"), ...n(r._textures, "updateRenderTarget"), ...n(r.lighting, "beginRender"), ...n(r._nodes, "updateBefore", "updateForRender", "updateAfter"), ...n(r._bindings, "updateForRender", "updateForCompute"), ...n(r._geometries, "updateForRender"), ...n(r.backend, "draw", "beginRender", "finishRender", "compute", "updateBinding"), ...n(r._pipelines, "updateForRender"), ...n(r._objects, "get"), ...n(r.shadowMap ?? {}, "render")] as any);
+}
+/** Metres since the numbers were last written, and where that was. */
+let gone = 0, flown = 0, kept: ReturnType<typeof trace> | undefined; const was = at.clone();
 const clockText = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor(h % 1 * 60)).padStart(2, "0")}`;
-town.renderer.setAnimationLoop(() => {
-  const now = performance.now(), took = now - last, dt = Math.min(0.1, V.step ?? took / 1000); last = now; f++;
+/** The time that the frame before was for. */
+let meant = NaN;
+town.renderer.setAnimationLoop((time: number) => {
+  // What moves goes by the time the frame is for, which keeps the display's step; how long a frame took is another matter.
+  const now = performance.now(), took = now - last, dt = Math.min(0.1, V.step ?? Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000); meant = time; last = now; f++;
+  if (V.tree && flown > 30 && !limbs) limbs = grow(); limbs?.frame();
+  if (V.trace && ready && !flown && !kept) kept = trace(town); kept?.begin();
   if (down.has("BracketLeft")) clock.hour = Math.max(5, clock.hour - dt * 0.6); if (down.has("BracketRight")) clock.hour = Math.min(23, clock.hour + dt * 0.6);
-  if (ready || V.step) move(dt); else move(0); around(); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
-  if (!ready && f > 8 && (town.settled || now - since > 25000)) { ready = true; opened = now; if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
-  const work = performance.now() - now; if (ready) { busy += work; times.push(took); sum += took; worst = Math.max(worst, took); count++; if (took > 50) slow++; }
+  if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
+  if (!ready && f > 8 && ((web ? town.there : town.settled) || now - since > 25000)) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
+  if (V.clip && ready && lead <= 0 && risen < until) flown++; else if (V.clip && risen === until && flown > 0) { console.log(`clip over: ${spread(times.slice(-flown))}`); flown = -1; kept?.write(); kept = undefined; if (limbs) console.log(`tree\n${limbs.text()}`); if (V.memory) console.log(census()); console.log("clip closed"); }
+  // What the page did when it was called; what the frame took from the last call to this one is `took`, of the frame before.
+  if (flown > 0) kept?.end(f, risen * rise.length / 60, took);
+  const work = performance.now() - now; if (ready) { if (!V.hold) pace?.frame(took); busy += work; times.push(took); sum += took; worst = Math.max(worst, took); count++; if (took > 50) slow++; }
   if (now - since > (V.log || 500) && ready) {
     const r = town.report, up = at.y - net.height(at.x, at.z);
-    text(title, place && Math.hypot(place.x - at.x, place.z - at.z) < 60 ? place.name : area(at.x, at.z)); text(under, `${clockText(clock.hour)}  ${clock.goal.name}  ${mode}${mode === "fly" ? ` ${speed.toFixed(0)} m/s` : ""}`);
+    const name = place && Math.hypot(place.x - at.x, place.z - at.z) < 60 ? place.name : area(at.x, at.z); text(title, V.hud ? name.slice(name.indexOf(" ") + 1) : name); text(under, V.hud ? clockText(clock.hour) : `${clockText(clock.hour)}  ${clock.goal.name}  ${mode}${mode === "fly" ? ` ${speed.toFixed(0)} m/s` : ""}`);
     const line = `${(sum / count).toFixed(1)} ms (worst ${worst.toFixed(0)})  ${(1000 * count / sum).toFixed(0)} fps\nx ${at.x.toFixed(0)}  z ${at.z.toFixed(0)}  ${up.toFixed(1)} m over the ground\ncells ${r.near} near, ${r.far} far, ${r.rays} for rays, ${r.missing} missing, ${r.waiting} waiting\n${(r.triangles / 1e6).toFixed(2)} M triangles drawn, ${r.parts} parts\nmemory ${(r.memory * 100).toFixed(0)}%  detail ${r.pressure.toFixed(2)}  behind ${r.behind}`;
-    if (stats && stats.style.display !== "none") text(stats, line); if (V.log) console.log(`f${f} ${mode} ${line.replaceAll("\n", " | ")}`); if (V.laps && town.laps) { console.log("parts " + Object.entries(stretch).map(([k, o]) => `${k} ${((o.total - o.from) / count).toFixed(1)} (${o.most.toFixed(0)})`).join("  ")); for (const o of Object.values(stretch)) { o.from = o.total; o.most = 0; } } since = now; sum = worst = count = 0;
+    if (acts.length) { text($("#rate"), `${Math.min(60, 1000 * count / sum).toFixed(0)} fps`); text($("#rest"), `${(r.triangles / 1e6).toFixed(1)} M triangles in this frame\n${V.clip.whole ? `${V.clip.whole}\n` : ""}pieces arriving: ${r.waiting + r.missing + r.behind}, pool ${(r.memory * 100).toFixed(0)}%`); }
+    if (stats && stats.style.display !== "none") text(stats, V.hud ? `${(1000 * count / sum).toFixed(0)} fps   longest frame ${worst.toFixed(0)} ms\n${up < 20 ? up.toFixed(1) : up.toFixed(0)} m over the ground   ${(gone / sum * 3600).toFixed(0)} km/h\nstreaming: ${r.waiting + r.missing + r.behind} pieces under way, memory ${(r.memory * 100).toFixed(0)}%\n${(r.triangles / 1e6).toFixed(1)} M triangles in this frame   ${innerWidth * devicePixelRatio} × ${innerHeight * devicePixelRatio}` : line); gone = 0; if (V.log) console.log(`light ${clock.direct.toFixed(2)} ${clock.ambient.toFixed(2)} f${f} ${mode} ${line.replaceAll("\n", " | ")}`); if (V.memory) console.log(held()); if (V.laps && town.laps) { console.log("parts " + Object.entries(stretch).map(([k, o]) => `${k} ${((o.total - o.from) / count).toFixed(1)} (${o.most.toFixed(0)})`).join("  ")); for (const o of Object.values(stretch)) { o.from = o.total; o.most = 0; } } since = now; sum = worst = count = 0;
   }
   if (V.laps && !news) news = made((town.renderer.backend as any).device);
   if (V.laps && news && ready && f > 90) { const what = news(), work = performance.now() - now; if (took > 60 || work > 60) console.log(`long f${f} took ${took.toFixed(0)} script ${work.toFixed(0)}: ${Object.entries(stretch).map(([k, o]) => [k, (town.laps?.[k] ?? 0) - o.total] as const).filter(([, v]) => v > 3).map(([k, v]) => `${k} ${v.toFixed(0)}`).join(" ")} | ${what}`); }

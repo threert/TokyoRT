@@ -20,10 +20,10 @@ export const CAMERA = {
 export type PictureOptions = Partial<typeof CAMERA> & { /** The light itself, for fitting the camera. */ raw?: boolean };
 export class Picture {
   /** No two cameras agree on what is white: how much more red, green and blue this one sees. */ readonly own = uniform(new THREE.Vector3(1, 1, 1));
-  private readonly pipeline: THREE.RenderPipeline; private readonly meter: ReturnType<typeof createExposureMeter>; private readonly balance: ReturnType<typeof createWhiteBalance>; private readonly resolve: ReturnType<typeof createMotionResolve>; private readonly level = uniform(1); private readonly bias = uniform(1); private readonly frame = uniform(0, "uint"); /** 1 by day, 0 at night. */ private readonly day = uniform(1); /** The colour of the light, as far as the camera takes it for white. */ private readonly white = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly pipeline: THREE.RenderPipeline; private readonly view: ReturnType<typeof pass>; private readonly meter: ReturnType<typeof createExposureMeter>; private readonly balance: ReturnType<typeof createWhiteBalance>; private readonly resolve: ReturnType<typeof createMotionResolve>; private readonly level = uniform(1); private readonly bias = uniform(1); private readonly frame = uniform(0, "uint"); /** 1 by day, 0 at night. */ private readonly day = uniform(1); /** The colour of the light, as far as the camera takes it for white. */ private readonly white = uniform(new THREE.Vector3(1, 1, 1));
   constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, options: PictureOptions = {}) {
     const { key, adapt, local, contrast: a, white: hi, shoulder, black, each, saturation, faint, warm, tint, crisp, glow, grain, blots, even: greyed, cast, shade, deep, reach, balance, lift, from } = { ...CAMERA, ...options };
-    const view = pass(scene, camera); view.setMRT(mrt({ output, velocity }));
+    const view = this.view = pass(scene, camera); view.setMRT(mrt({ output, velocity }));
     this.resolve = createMotionResolve(view.getTextureNode(), view.getTextureNode("depth"), view.getTextureNode("velocity"), camera);
     const light = this.resolve.getTextureNode(); this.meter = createExposureMeter(light, { middleGrey: 0.2, minimum: 0.12, maximum: 128, brighten: 0.5, dim: 0.22 }); this.balance = createWhiteBalance(light, { strength: balance, limit: 0.7, settle: 0.8, reference: this.white.z.div(this.white.x) as any });
     // Equal steps for 16 stops, from 2^-10 to 2^6 times the grey of open ground.
@@ -43,6 +43,8 @@ export class Picture {
     const root: any = Y.max(1e-4).pow(-1 / 3), reds: any = blot(1).mul(0.0188).mul(root), blues: any = blot(2).mul(0.015).mul(root), grainy: any = film.mul(vec3(1, 1, 1).add(vec3(reds, reds.mul(-0.3), blues).mul(Y.mul(-0.6).add(1))));
     this.pipeline = new THREE.RenderPipeline(renderer, vec4((max as any)(grainy.add(noise.mul(by(1, 1.7)).mul(grain * 3 / 116).mul(Y.pow(2 / 3)).mul(Y.mul(-0.55).add(1))), 0), 1));
   }
+  /** Draws the scene with a share of the window's pixels along each edge, where nothing else does that. What is put together over time still has all of them. */
+  set share(s: number) { this.view.setResolutionScale(s); }
   /** After a cut: nothing of the last picture is worth keeping. */
   reset() { this.meter.reset(); this.balance.reset(); this.resolve.reset(); }
   /** `light`: what falls on open ground. */

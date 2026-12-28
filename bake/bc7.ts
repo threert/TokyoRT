@@ -52,6 +52,17 @@ function encode(rgba: Uint8Array, size: number, out: Uint8Array, at: number): nu
 }
 const half = (a: Uint8Array, size: number): Uint8Array => { const n = size / 2, o = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let c = 0; c < 4; c++) { const i = (y * 2 * size + x * 2) * 4 + c; o[(y * n + x) * 4 + c] = (a[i] + a[i + 4] + a[i + size * 4] + a[i + size * 4 + 4] + 2) >> 2; } return o; };
 
+/** Pictures of `size` by `size` pixels out of what `bc7` makes, RGBA. It knows the one mode that is used here. */
+export function unpack(blocks: Uint8Array, size: number, layers: number): Uint8Array {
+  const o = new Uint8Array(size * size * 4 * layers), side = size / 4; if (blocks.length !== size * size * layers) throw new Error(`${blocks.length} bytes are not ${layers} pictures of ${size}`);
+  for (let at = 0; at < blocks.length; at += 16) {
+    let pos = 7; const get = (n: number) => { let v = 0; for (let i = 0; i < n; i++, pos++) v |= (blocks[at + (pos >> 3)] >> (pos & 7) & 1) << i; return v; }; if ((blocks[at] & 127) !== 64) throw new Error("not a block of mode 6");
+    const ends = [0, 1, 2, 3].map(() => [get(7), get(7)]), p = [get(1), get(1)], b = at / 16, l = Math.floor(b / (side * side)), x = b % side * 4, y = Math.floor(b / side) % side * 4;
+    for (let i = 0; i < 16; i++) { const w = STEPS[get(i ? 4 : 3)], to = (l * size * size + (y + (i >> 2)) * size + x + (i & 3)) * 4; for (let c = 0; c < 4; c++) o[to + c] = (ends[c][0] * 2 + p[0]) * (64 - w) + (ends[c][1] * 2 + p[1]) * w + 32 >> 6; }
+  }
+  return o;
+}
+
 /** Bytes of one level of all layers; levels go down to 4 by 4 pixels. */
 export const levels = (size: number): number => Math.log2(size) - 1;
 type Job = { from: SharedArrayBuffer; to: SharedArrayBuffer; size: number; layers: number; next: SharedArrayBuffer; off: SharedArrayBuffer };

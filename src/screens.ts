@@ -7,7 +7,7 @@ import { world } from "./material.ts";
 
 type N = any;
 /** Metres of a square whose boards are one mesh. All of them are always there, so there should be few. */
-const SQUARE = 2048, PICTURES = 36, PERIOD = 7, LOTS = 4096;
+const SQUARE = 8192, PICTURES = 36, PERIOD = 7, LOTS = 4096;
 type Row = [x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, kind: number, seed: number];
 
 /** Colour (or light) of a board at a place on it. `at`: its number, its kind, width by height, 1 on its face. */
@@ -39,6 +39,8 @@ export async function screens(base: string, signs: THREE.DataArrayTexture): Prom
       if (kind !== 0) for (let u = -W + w * 0.12; u < W; u += Math.max(1.6, w * 0.25)) { box(u - 0.03, u + 0.03, H + e, H + e + 0.06, gap, gap + deep + 0.8, true); box(u - 0.16, u + 0.16, H + e - 0.05, H + e + 0.07, gap + deep + 0.7, gap + deep + 0.95, true); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(t, 2)); g.setAttribute("board", new THREE.Float32BufferAttribute(b, 4)); g.setIndex(idx); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.threeRTMeshlets = false; group.add(mesh);
+    // Drawn once wherever it is: ten megabytes for the first board that comes into view would be a long frame on the way.
+    mesh.frustumCulled = false; mesh.onAfterRender = () => { mesh.frustumCulled = true; };
   }
-  void abs; return group;
+  void abs; group.name = "screens"; return group;
 }

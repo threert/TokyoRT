@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TokyoRT · All of Tokyo</title>
+  <meta name="description" content="Walk and fly through 251 km² of Tokyo: 720,000 buildings from survey data, streamed as virtual geometry and drawn by three.js. Play in your browser.">
+  <link rel="canonical" href="https://tokyo.threert.app/">
+  <meta name="theme-color" content="#0d1014">
+  <meta property="og:site_name" content="TokyoRT">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="TokyoRT · All of Tokyo">
+  <meta property="og:description" content="From the crossing at Shibuya to 251 km² of city in one move, without a loading screen. Survey data, streamed as virtual geometry and drawn by three.js.">
+  <meta property="og:url" content="https://tokyo.threert.app/">
+  <meta property="og:image" content="https://tokyo.threert.app/card.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The crossing at Shibuya, drawn in real time">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@ThreeRT3D">
+  <meta name="twitter:image" content="https://tokyo.threert.app/card.jpg">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/home.js" defer></script>
+</head>
+<body>
+  <header class="mast wrap">
+    <a class="brand" href="/" aria-label="TokyoRT home"><img src="/favicon.svg" alt="" width="26" height="26">TokyoRT</a>
+    <nav>
+      <a href="#stream" data-zh="流式加载">How it streams</a>
+      <a href="#controls" data-zh="操作">Controls</a>
+      <a href="https://github.com/threert/TokyoRT">GitHub ↗</a>
+      <button id="language" type="button" lang="zh-Hans">中文</button>
+    </nav>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <img class="skyline" src="/media/shibuya.webp" srcset="/media/shibuya-1280.webp 1280w, /media/shibuya.webp 2560w" sizes="(max-aspect-ratio:1/1) 140vh,100vw" width="2560" height="1440" fetchpriority="high" alt="The crossing at Shibuya: towers, signs, traffic and people">
+      <div class="wrap">
+        <div class="opening">
+          <p class="overline" data-zh="251 平方公里 · 72 万栋建筑">251 km² &nbsp; / &nbsp; 720,000 buildings</p>
+          <h1 id="title"><span data-zh="整座">All of</span> <em data-zh="东京">Tokyo</em></h1>
+          <p class="lead" data-zh="从涩谷路口出发，走进街巷，或一路升空，直到整座城市尽收眼底。途中没有加载画面。">Start at the crossing in Shibuya. Walk the streets, or rise until the whole city is in sight. There is no loading screen on the way.</p>
+          <div class="launch">
+            <a href="/play/" class="solid" data-zh="网页漫游">Play in browser</a>
+            <button type="button" id="watch" aria-haspopup="dialog" data-zh="观看短片 1:52">Watch the film 1:52</button>
+          </div>
+          <p class="note" data-zh="需要 WebGPU。开始前约下载 160 MB，之后边走边加载。">WebGPU · about 160 MB before it starts, then more as you go.</p>
+          <p class="note touch" data-zh="建议在电脑上体验，手机内存可能不够。">Best on a computer: a phone may run out of memory.</p>
+          <p class="warn no-gpu" data-zh="此浏览器没有启用 WebGPU。请换用新版 Chrome、Edge 或 Safari，也可以先看短片。">WebGPU is unavailable here. Use a current Chrome, Edge or Safari, or watch the film.</p>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="stream">
+      <div class="intro">
+        <div>
+          <p class="overline" data-zh="虚拟几何 · 流式加载">Virtual geometry, streamed</p>
+          <h2 data-zh="只读取看得见的">Only what you can see</h2>
+        </div>
+        <p data-zh="城市共 34 GB，网页版压缩到 15 GB，分块读取。每个网格按它在屏幕上的误差选择精度，细节到几毫米，远处一栋楼只剩几个三角形。">The city is 34 GB, packed to 15 for the browser, and read in parts. Each mesh is drawn with the detail its size on the screen calls for: millimetres at your feet, a few triangles for a house on the horizon.</p>
+      </div>
+      <ol class="scales">
+        <li><b>64 m</b><span data-zh="近处的单元：墙、地面、房间，以及窗、管线、路牌等零件。目前覆盖涩谷到原宿的 1.6 平方公里">Cells close by: walls, ground, rooms, and parts such as windows, pipes and road signs. So far for 1.6 km², from Shibuya to Harajuku</span></li>
+        <li><b>128 m</b><span data-zh="街区：从几百米外看是一个网格">Blocks, one mesh each from a few hundred metres</span></li>
+        <li><b>512 m</b><span data-zh="片区：到两三公里外">Quarters, out to some kilometres</span></li>
+        <li><b>2 km</b><span data-zh="分区：直到地平线">Districts, to the horizon</span></li>
+      </ol>
+      <pre class="code" aria-label="Source code, abridged"><code><i>import</i> * <i>as</i> THREE <i>from</i> <u>"three/webgpu"</u>;
+<i>import</i> { VirtualStore } <i>from</i> <u>"@threert/three/virtual"</u>;
+
+<i>const</i> store = <i>new</i> VirtualStore(renderer);  <s>// a THREE.WebGPURenderer</s>
+
+renderer.setAnimationLoop(() =&gt; {
+  store.update(camera, innerHeight);  <s>// reads what is missing, picks the detail</s>
+  renderer.render(scene, camera);
+});</code></pre>
+    </section>
+    <section class="wrap" id="compare">
+      <div class="intro">
+        <div>
+          <p class="overline" data-zh="同一机位">The same place</p>
+          <h2 data-zh="网页与原生">Browser and native</h2>
+        </div>
+        <p data-zh="网页用光栅渲染和阴影贴图。原生 ThreeRT 在支持的显卡上追踪光线：间接光、阴影和反射。three.js 是同一份，未作修改。">The browser rasterizes, with shadow maps. ThreeRT traces rays on supported GPUs, for indirect light, shadows and reflections. Both run the same unmodified three.js.</p>
+      </div>
+      <figure>
+        <div class="compare">
+          <img id="right" src="/media/native.webp" width="1600" height="900" loading="lazy" alt="Native ThreeRT with ray tracing">
+          <img id="left" src="/media/browser.webp" width="1600" height="900" loading="lazy" alt="In a browser, WebGPU">
+          <span id="before" data-zh="网页 · WebGPU">Browser · WebGPU</span>
+          <span id="after" data-zh="原生 ThreeRT · 光线追踪">ThreeRT · ray tracing</span>
+          <div class="rail"><b aria-hidden="true">‹ &nbsp; ›</b></div>
+          <input type="range" min="0" max="100" value="50" aria-label="Image comparison divider">
+        </div>
+      </figure>
+    </section>
+    <section class="wrap route" id="day">
+      <div class="intro">
+        <div>
+          <p class="overline" data-zh="昼夜与天气">Day, night, weather</p>
+          <h2 data-zh="一天之内">Round the clock</h2>
+        </div>
+        <p data-zh="太阳按东京的纬度升落。雨前先起云，路面在半分钟内打湿，天黑后路灯、窗和招牌点亮。">The sun moves as it does over Tokyo. Clouds come before the rain, streets are wet within half a minute, and lamps, windows and signs come on at dusk.</p>
+      </div>
+      <div class="stills">
+        <a href="/media/rain.webp"><img src="/media/rain.webp" width="1600" height="900" loading="lazy" alt="The crossing at Shibuya by night, after rain"><span data-zh="雨后">After rain</span></a>
+        <a href="/media/dusk.webp"><img src="/media/dusk.webp" width="1600" height="900" loading="lazy" alt="Dusk over Shibuya, Mount Fuji on the horizon"><span data-zh="入夜">Dusk</span></a>
+      </div>
+      <p class="note" data-zh="以上静帧来自原生 ThreeRT。">Stills from native ThreeRT.</p>
+    </section>
+    <section class="wrap guide" id="controls">
+      <div>
+        <p class="overline" data-zh="操作指南">Controls</p>
+        <h2 data-zh="随处可去">Go anywhere</h2>
+        <p data-zh="按 G 从街头一路升到整座城市之上，按 V 环城飞行。随时按 F 接管，自由飞行。">Press G to rise from the street until all of the city is in sight, or V for a flight round it. Press F to take over and fly by yourself.</p>
+        <p data-zh="画面会按设备的速度自动调整分辨率和细节。">Resolution and detail follow what your device can keep up with.</p>
+      </div>
+      <div>
+        <dl>
+          <dt data-zh="点击 / 鼠标">Click / mouse</dt><dd data-zh="环看，Esc 放开鼠标">Look round, Esc lets the mouse go</dd>
+          <dt>WASD / Shift</dt><dd data-zh="行走 / 奔跑">Walk / run</dd>
+          <dt>F · Q E</dt><dd data-zh="飞行或步行 · 升降，滚轮调速度">Fly or walk · down and up, the wheel sets the speed</dd>
+          <dt>G / V</dt><dd data-zh="升空 / 环城飞行">Rise over the city / tour</dd>
+          <dt>C</dt><dd data-zh="跟随最近的车">Follow the nearest car</dd>
+          <dt>1 … 9, 0</dt><dd data-zh="十个地点：涩谷到原宿的四处街头，其余从空中看">Ten places: four in the streets from Shibuya to Harajuku, the others from the air</dd>
+          <dt>N / T</dt><dd data-zh="下一个时段 / 时间流动">Next time of day / let time run</dd>
+          <dt>R</dt><dd data-zh="天气">Weather</dd>
+          <dt data-zh="触屏">Touch</dt><dd data-zh="左手拇指行走，右手拇指环看">Left thumb walks, right thumb looks</dd>
+          <dt data-zh="手柄">Gamepad</dt><dd data-zh="左右摇杆移动和环看，扳机升降">Sticks walk and look, triggers go down and up</dd>
+        </dl>
+      </div>
+    </section>
+    <details class="wrap sources" id="credits">
+      <summary data-zh="数据来源、模型与版权">Credits &amp; source material</summary>
+      <div class="credits">
+        <p>Buildings and terrain: <a href="https://www.mlit.go.jp/plateau/"><b>Project PLATEAU</b></a>, Ministry of Land, Infrastructure, Transport and Tourism of Japan (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), and elevation tiles of the <a href="https://maps.gsi.go.jp/development/ichiran.html">Geospatial Information Authority of Japan</a>. Edited: shapes were cut into cells, and windows, materials and street furniture were added by rules.</p>
+        <p>Streets, railways, trees and names: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.</p>
+        <p>Vehicles, each under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, scaled, simplified, turned to right-hand drive and given Japanese plates: <a href="https://sketchfab.com/3d-models/6f952a34d1f44905af42c803cba2805f">Dhl delivery van</a> by movartD; <a href="https://sketchfab.com/3d-models/5c0007c0c6ed4d298b8c80646efa09d2">Suzuki Carry Minivan</a> by ProPolyModels; <a href="https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6">Generic sedan 2010</a> by DanielZhabotinsky; <a href="https://sketchfab.com/3d-models/055ff8a21b8d4d279debca089e2fafcd">Modern Hatchback</a> by DanielZhabotinsky; <a href="https://sketchfab.com/3d-models/2866efdfa943484391ef8313768e074d">Generic SUV</a> by DanielZhabotinsky; <a href="https://sketchfab.com/3d-models/eea2763894544966b76463b0923266c0">Generic sedan 1983</a> by DanielZhabotinsky; <a href="https://sketchfab.com/3d-models/c42b7bae122e421fb0c080a49178e498">Maz 203</a> by fedorovpavel396; <a href="https://sketchfab.com/3d-models/d5d938791b30473498507ade5ad92066">Japanese Mini Truck</a> by chirag.swamy.1993; <a href="https://sketchfab.com/3d-models/119c5e10733142b197aa53b86f6aeb04">Mercedes E Class W212</a> by Peter_D; <a href="https://sketchfab.com/3d-models/240e909a9180493ebdc1def6cbdde88f">Honda Fit</a> by Francesco Coldesina; <a href="https://sketchfab.com/3d-models/218c3c0c6afd4d0eb343bd50d8868fd0">Suzuki Swift</a> by Casacade Models; <a href="https://sketchfab.com/3d-models/66aa00a8fd2c44498d1541c399df3673">Nissan Micra</a> by Nissan France; <a href="https://sketchfab.com/3d-models/4a169a5dec9f4407a47aa9b74f6bf5e4">Mazda 3 Hatchback</a> by Antonis_zks; <a href="https://sketchfab.com/3d-models/0ca0354c7b2a41bbb84c835ff046e8e5">Mazda CX-5</a> by tnnv; <a href="https://sketchfab.com/3d-models/b72119aee10248a48207b7d33a2a3005">Audi A3 Sedan</a> by Abang Asyraaf; <a href="https://sketchfab.com/3d-models/2b58376d6aaf4641adf30d4c9044de74">Mitsubishi Fuso Canter</a> by Raed Almaharmah. <a href="https://github.com/threert/TokyoRT/blob/main/models/README.md">What was changed</a>.</p>
+        <p>In the film alone: <a href="https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847">2026 Tesla Model Y Performance</a> by <a href="https://sketchfab.com/BloxBloger">BloxBloger</a>, <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>, for noncommercial use only.</p>
+        <p>People and their movement: adapted from <a href="https://grab3d.com/license/">Grab3D</a>, CC0.</p>
+        <p>Relief scans: <a href="https://polyhaven.com/license">Poly Haven</a>, CC0. Photographs and paintings in advertisements: Wikimedia Commons and the Cleveland Museum of Art, CC0 (<a href="https://github.com/threert/TokyoRT/blob/main/bake/photos/README.md">list</a>). Lettering: fonts under the SIL Open Font License.</p>
+        <p>The compiler of the survey tiles comes from <a href="https://github.com/jeantimex/tokyo">jeantimex/tokyo</a>, MIT. Rendered with <a href="https://github.com/meshy-dev/ThreeRT">ThreeRT</a> by Meshy LLC and <a href="https://github.com/mrdoob/three.js">three.js</a> by the three.js authors, both MIT.</p>
+        <p>What the survey does not know is made up. Brands on boards are invented; some shops and buildings carry the names that the map has for them. These credits identify the sources and do not imply endorsement.</p>
+      </div>
+    </details>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="https://threert.dev/"><img src="/favicon.svg" alt="" width="24" height="24">ThreeRT</a>
+    <span>© MLIT Project PLATEAU &nbsp; / &nbsp; GSI Japan &nbsp; / &nbsp; © OpenStreetMap contributors</span>
+    <a href="https://github.com/threert/TokyoRT" data-zh="查看源码 ↗">Source ↗</a>
+  </footer>
+  <dialog id="film" aria-label="TokyoRT, the film">
+    <button type="button" id="close" aria-label="Close film">×</button>
+    <video controls playsinline preload="none" poster="/media/film.jpg" width="1280" height="720"><source src="/film/tokyo-launch-1.mp4" type="video/mp4"></video>
+  </dialog>
+</body>
+</html>

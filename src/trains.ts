@@ -1,5 +1,6 @@
 // Trains on the lines that the survey's tracks make: each runs from one end to the other. All of them are on their way
 // all the time; those near the eye are given bodies.
+import { hypot } from "./hypot.ts";
 import { random, type Net } from "./net.ts";
 
 /** A line with the metres at each of its points. */
@@ -13,7 +14,7 @@ export class Trains {
   constructor(net: Net, seats = 12, cars = 10) {
     this.cars = cars; this.seats = Array(seats).fill(undefined); for (let i = 0; i < seats * cars; i++) this.wagons.push({ kind: 0, tint: 0, x: 0, y: 0, z: 0, dx: 1, dy: 0, dz: 0, live: false });
     let k = 0; for (const r of net.rails) {
-      const n = r.pts.length / 3, at = new Float32Array(n); for (let i = 1; i < n; i++) at[i] = at[i - 1] + Math.hypot(r.pts[i * 3] - r.pts[i * 3 - 3], r.pts[i * 3 + 1] - r.pts[i * 3 - 2], r.pts[i * 3 + 2] - r.pts[i * 3 - 1]);
+      const n = r.pts.length / 3, at = new Float32Array(n); for (let i = 1; i < n; i++) at[i] = at[i - 1] + hypot(r.pts[i * 3] - r.pts[i * 3 - 3], r.pts[i * 3 + 1] - r.pts[i * 3 - 2], r.pts[i * 3 + 2] - r.pts[i * 3 - 1]);
       if (at[n - 1] < 520 || !r.name) continue; const line: Line = { pts: Float32Array.from(r.pts), at, length: at[n - 1], tint: TINTS.find(t => t[0].test(r.name))?.[1] ?? 0x7fc342, fast: /新幹線/.test(r.name) }, count = Math.max(1, Math.round(line.length / 1500)), way = k++ % 2 ? 1 : -1;
       for (let j = 0; j < count; j++) this.runs.push({ line, s: line.length * (j + 0.15 + this.rnd() * 0.6) / count, v: 12, way, cars, seat: -1, stop: 0 });
     }
@@ -24,13 +25,13 @@ export class Trains {
     for (const r of this.runs) { if (r.stop > 0) r.stop -= dt; else { r.v += ((r.line.fast ? 24 : 15) - r.v) * Math.min(1, dt * 0.2); r.s += r.v * dt * r.way; } const long = r.cars * CAR; if (r.way > 0 ? r.s - long > r.line.length : r.s + long < 0) { r.s = r.way > 0 ? 0 : r.line.length; r.stop = 5 + this.rnd() * 25; } }
     // The nearest have bodies. Whoever has one keeps it until another is a good deal nearer.
     if ((this.wait -= dt) <= 0) {
-      this.wait = 0.4; const near: { r: Run; d: number }[] = []; for (const r of this.runs) { this.place(r.line, Math.min(r.line.length, Math.max(0, r.s - r.way * r.cars * CAR / 2)), f); const d = Math.hypot(f.x - x, f.z - z) * (r.seat >= 0 ? 0.8 : 1); if (d < REACH) near.push({ r, d }); }
+      this.wait = 0.4; const near: { r: Run; d: number }[] = []; for (const r of this.runs) { this.place(r.line, Math.min(r.line.length, Math.max(0, r.s - r.way * r.cars * CAR / 2)), f); const d = hypot(f.x - x, f.z - z) * (r.seat >= 0 ? 0.8 : 1); if (d < REACH) near.push({ r, d }); }
       near.sort((a, b) => a.d - b.d); const keep = new Set(near.slice(0, this.seats.length).map(q => q.r)); this.seats.forEach((r, i) => { if (r && !keep.has(r)) { r.seat = -1; this.seats[i] = undefined; for (let k = 0; k < this.cars; k++) this.wagons[i * this.cars + k].live = false; } });
       for (const r of keep) if (r.seat < 0) { const i = this.seats.indexOf(undefined); if (i >= 0) { this.seats[i] = r; r.seat = i; } }
     }
     for (const r of this.seats) if (r) for (let i = 0; i < r.cars; i++) {
       const { line } = r, w = this.wagons[r.seat * this.cars + i], m = r.s - r.way * (i + 0.5) * CAR, a = m + BOGIE * r.way, b = m - BOGIE * r.way; w.live = Math.min(a, b) > 0.5 && Math.max(a, b) < line.length - 0.5; if (!w.live) continue; w.kind = i === 0 || i === r.cars - 1 ? 0 : i % 3 === 1 ? 2 : 1; w.tint = line.tint;
-      this.place(line, a, f); this.place(line, b, g); const L = Math.hypot(f.x - g.x, f.y - g.y, f.z - g.z) || 1, k = i === r.cars - 1 ? -1 : 1; w.x = (f.x + g.x) / 2; w.y = (f.y + g.y) / 2; w.z = (f.z + g.z) / 2; w.dx = (f.x - g.x) / L * k; w.dy = (f.y - g.y) / L * k; w.dz = (f.z - g.z) / L * k;
+      this.place(line, a, f); this.place(line, b, g); const L = hypot(f.x - g.x, f.y - g.y, f.z - g.z) || 1, k = i === r.cars - 1 ? -1 : 1; w.x = (f.x + g.x) / 2; w.y = (f.y + g.y) / 2; w.z = (f.z + g.z) / 2; w.dx = (f.x - g.x) / L * k; w.dy = (f.y - g.y) / L * k; w.dz = (f.z - g.z) / L * k;
     }
   }
 }

@@ -1,9 +1,13 @@
 // Draws what moves: cars on wheels that turn, trains, and people with what they carry. Each kind of thing is a part of a
 // batch of virtual meshes, near the eye and far; rays meet simple bodies of them.
+import { hypot } from "./hypot.ts";
 import * as THREE from "three/webgpu";
 import { attribute, float, mix, vec3 } from "three/tsl";
-import { VirtualBatch, type VirtualStore, loadPack } from "@threert/three/virtual";
+import { VirtualBatch, type VirtualStore, type loadPack } from "@threert/three/virtual";
 import { RIDES, cityMaterial, folkMaterial, world, type Layers } from "./material.ts";
+import { RayGroup } from "@threert/three/streaming";
+import { RAYS } from "./shade.ts";
+import type { Shelf } from "./packed.ts";
 import type { CityStream } from "./stream.ts";
 import { Crowd } from "./crowd.ts";
 import { Shades, Shape, Worn, plain } from "./fleet.ts";
@@ -15,8 +19,14 @@ type N = any;
 type Wheels = { x: [number, number]; z: number; r: number; w: number };
 type Folk = { name: string; speed: number; seconds: number; mean: [number, number]; holds: Record<string, number[][]> };
 type Info = { cars: Record<string, Wheels>; sets: { name: string; count: number; seconds: number }[]; people: Folk[]; size: number; paint?: number };
-const WAGONS = ["train.head", "train.middle", "train.power"], /** Metres round the eye in which rays meet people, cars, trains. */ SEEN = [55, 260, 700], IDLE = [0, 0, 0, 1];
-const linear = (hex: number): [number, number, number] => hex < 0 ? [-1, -1, -1] : [hex >> 16 & 255, hex >> 8 & 255, hex & 255].map(v => (v / 255) ** 2.2) as [number, number, number];
+const WAGONS = ["train.head", "train.middle", "train.power"], /** Metres round the eye in which rays meet people, cars, trains. */ SEEN = [55, 260, 700], IDLE = [0, 0, 0, 1], /** For what is written at once. */ four = new Float32Array(4),
+  /** The axes of the car at hand, and its middle. */ X = new Float64Array(3), Y = new Float64Array(3), Z = new Float64Array(3), P = new Float64Array(3);
+/** Every pose of a walker was simplified by itself. An edge between black and white that lies elsewhere in each of them, by
+ *  a pixel, is grey once the frames are put together: what is seen of people is to be so many times as exact. */
+const EXACT = 3;
+const strip = (s: Suit) => { s.body.hide(); for (const q of s.wheels) q.hide(); };
+const colours = new Map<number, readonly [number, number, number]>();
+const linear = (hex: number): readonly [number, number, number] => { let c = colours.get(hex); if (!c) colours.set(hex, c = hex < 0 ? [-1, -1, -1] : [hex >> 16 & 255, hex >> 8 & 255, hex & 255].map(v => (v / 255) ** 2.2) as [number, number, number]); return c; };
 /** The poses of a gesture of one person. */
 type Poses = { near: number; shapes: Shape[]; seconds: number; holds?: number[][] };
 type Dress = { fleet: Record<string, Poses>; walks: Shades[]; stands: Shades };
@@ -33,7 +43,7 @@ export class Movers {
   /** Lit lenses of the traffic lights: where each stands and whom it is for. */
   private readonly lenses: THREE.InstancedMesh; private lights: { at: THREE.Vector3; right: THREE.Vector3; out: THREE.Vector3; junction: number; heading: number; foot: boolean; shown: number }[] = []; private loaded = -1;
   private constructor(net: Net, walkers: (Folk & { share: number })[], metal: THREE.Material, cloth: THREE.Material, cars: number, people: number, reach: number) {
-    this.net = net; this.traffic = new Traffic(net, cars); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 } }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
+    this.net = net; this.traffic = new Traffic(net, cars); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = (attribute("instanceColor", "vec3") as N).mul(world.lamps).mul(mix(float(6), float(9), world.night)); void vec3; this.lenses = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20), m, 512); this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(512 * 3), 3); (this.lenses.geometry as any).setAttribute("instanceColor", this.lenses.instanceColor); this.lenses.frustumCulled = false; this.lenses.castShadow = false; this.lenses.userData.threeRTTraced = false; this.lenses.matrixAutoUpdate = false; this.group.add(this.lenses);
   }
   /** Finds the traffic lights that stand in the loaded cells. */
@@ -53,15 +63,20 @@ export class Movers {
     if (any) { this.lenses.instanceMatrix.needsUpdate = true; this.lenses.instanceColor!.needsUpdate = true; }
   }
 
-  static async load(store: VirtualStore, base: string, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people = 1000, reach = 120 } = {}): Promise<Movers> {
-    const [kit, pack] = await Promise.all([loadPack(`${base}/kit.json`), loadPack(`${base}/movers.json`)]), info = pack.index.user as Info, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = await folkMaterial(base, info.size, info.people, info.paint);
-    metal.userData.threeRTRoom = cloth.userData.threeRTRoom = () => 512;
+  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people = 1000, reach = 120 } = {}): Promise<Movers> {
+    const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = await folkMaterial(base, info.size, info.people, info.paint);
+    // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.
+    cloth.userData.threeRTRoom = () => Math.ceil(people * 1.25); metal.userData.threeRTRoom = (clusters: number) => clusters > 1024 ? cars * 4 : people + cars * 5;
+    // A city may have been given without some of the vehicles.
+    for (let i = KINDS.length - 1; i >= 0; i--) if (!pack.index.meshes.some(m => m.name === `body.${KINDS[i].piece}`)) KINDS.splice(i, 1);
     // The pictures of some show each garment by itself: those come in many colours, and so they are most of the crowd.
-    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach), shape = async (p: typeof pack, name: string, near?: () => number) => { const s = await Shape.load(store, p, name, near); me.shapes.push(s); return s; }, shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); return s; };
+    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
+    // One of each stands by, out of the rays' way: what they need of it is ready before the first one comes round the corner.
+    spare.layers.set(RAYS); me.group.add(spare);
     await Promise.all(KINDS.map(async (k, i) => { const [body, wheel, g] = await Promise.all([shape(pack, `body.${k.piece}`), shape(pack, `wheel.${k.piece}`), plain(pack, `body.${k.piece}`, 0.06, k.skin)]); me.kinds[i] = { body, wheel, at: info.cars[k.piece], shade: shade(g, 128) }; }));
     await Promise.all(WAGONS.map(async (k, i) => { const [s, g] = await Promise.all([shape(kit, k), plain(kit, k, 0.35)]); me.wagons[i] = { shape: s, shade: shade(g, 80) }; }));
     await Promise.all(info.people.map(async (p, i) => {
-      const fleet: Dress["fleet"] = {}; await Promise.all(info.sets.map(async s => { const poses: Poses = fleet[s.name] = { near: Infinity, shapes: [], seconds: s.seconds || p.seconds, holds: p.holds[s.name] }; await Promise.all(Array.from({ length: s.count }, async (_, k) => { poses.shapes[k] = await shape(pack, `${p.name}.${s.name}.${k}`, () => poses.near); })); }));
+      const fleet: Dress["fleet"] = {}; await Promise.all(info.sets.map(async s => { const poses: Poses = fleet[s.name] = { near: Infinity, shapes: [], seconds: s.seconds || p.seconds, holds: p.holds[s.name] }; await Promise.all(Array.from({ length: s.count }, async (_, k) => { poses.shapes[k] = await shape(pack, `${p.name}.${s.name}.${k}`, () => poses.near, EXACT); })); }));
       const [stand, ...walks] = await Promise.all([plain(pack, `${p.name}.stand.0`, 0.022, true), ...[0, 6, 12, 18].map(k => plain(pack, `${p.name}.walk.${k}`, 0.022, true))]); me.dresses[i] = { fleet, stands: shade(stand, 64), walks: walks.map(g => shade(g, 48)) };
     }));
     [me.umbrella, me.phone, me.lamp] = await Promise.all([shape(pack, "umbrella"), shape(pack, "phone"), shape(pack, "cab.lamp")]); me.roofs = shade(await plain(pack, "umbrella", 0.022), 128);
@@ -71,11 +86,17 @@ export class Movers {
     me.metal.warm(me.shapes.filter(s => !/\.(walk|stand|phone|umbrella|shelter)\./.test(s.record.name)).map(s => s.clusters)); me.folk.warm([room, ...me.kinds.filter((_, i) => KINDS[i].skin).flatMap(k => [k.body.clusters, k.wheel.clusters])]); return me;
   }
 
-  /** Moves everything on by `dt` seconds round the eye. Before `store.update`. `rain`: 0 none, 1 a shower. `about`: people walk round there. */
-  update(eye: THREE.Vector3, dt: number, city?: CityStream, rain = 0, about = eye) {
+  /** Where the camera looks, and the cosine of the angle from there to the corners of the picture and a little further. */
+  private readonly ahead = new THREE.Vector3(); private edge = -1; private turn = 0;
+  /** Whether something may be in the picture. What is not is put in its place in every fourth frame, but to rays always. */
+  private seen(x: number, y: number, z: number, D: number) { const a = this.ahead; return D < 12 || x * a.x + y * a.y + z * a.z > D * this.edge; }
+  /** Moves everything on by `dt` seconds round the camera. Before `store.update`. `rain`: 0 none, 1 a shower. `about`: people walk round there. */
+  update(camera: THREE.PerspectiveCamera, dt: number, city?: CityStream, rain = 0, about = camera.position) {
+    const eye = camera.position, lens = camera.projectionMatrix.elements; camera.getWorldDirection(this.ahead); this.edge = Math.cos(Math.min(3.1, Math.atan(hypot(1 / lens[0], 1 / lens[5])) + 0.12)); this.turn++;
     if (city && city.loaded !== this.loaded) this.find(city); this.signals();
     const { net, traffic, crowd } = this, d = Math.min(0.1, dt); crowd.rain = rain; crowd.eye[0] = eye.x; crowd.eye[1] = eye.z; crowd.eye[2] = eye.y; world.blink.value = net.time * 1.45 % 1 < 0.52 ? 1 : 0;
-    traffic.update(eye.x, eye.z, d, crowd.near, i => [crowd.people[i].x, crowd.people[i].z]); crowd.update(about.x, about.z, d, traffic); net.time += d; this.trains.update(d, eye.x, eye.z);
+    { const h = hypot(this.ahead.x, this.ahead.z) || 1; traffic.view.x = this.ahead.x / h; traffic.view.z = this.ahead.z / h; }
+    traffic.update(eye.x, eye.z, d, crowd.near, i => [crowd.people[i].x, crowd.people[i].z], eye.y); crowd.update(about.x, about.z, d, traffic); net.time += d; this.trains.update(d, eye.x, eye.z);
     for (const s of this.shapes) s.near = Infinity; for (const k of this.kinds) k.shade.begin(); for (const w of this.wagons) w.shade.begin(); for (const e of this.dresses) { e.stands.begin(); for (const w of e.walks) w.begin(); for (const p of Object.values(e.fleet)) p.near = Infinity; } this.roofs.begin(); this.tyres.begin();
     this.drive(eye, d); this.roll(eye); this.stroll(eye);
     for (const k of this.kinds) k.shade.end(); for (const w of this.wagons) w.shade.end(); for (const e of this.dresses) { e.stands.end(); for (const w of e.walks) w.end(); } this.roofs.end(); this.tyres.end(); this.metal.update(); this.folk.update();
@@ -84,20 +105,25 @@ export class Movers {
     const { net, m, w } = this;
     const under: [number, number[]][] = [];
     this.traffic.cars.forEach((c, i) => {
-      const r = this.rides[i], strip = (s: Suit) => { s.body.hide(); for (const q of s.wheels) q.hide(); }; if (!c.live) { if (r.born >= 0) { r.born = -1; strip(r.plain); strip(r.skin); r.lamp.hide(); } return; }
+      const r = this.rides[i]; if (!c.live) { if (r.born >= 0) { r.born = -1; strip(r.plain); strip(r.skin); r.lamp.hide(); } return; }
       const kind = KINDS[c.kind], k = this.kinds[c.kind], fresh = r.born !== c.born, on = kind.skin ? r.skin : r.plain; if (fresh) { strip(kind.skin ? r.plain : r.skin); r.lamp.hide(); r.born = c.born; r.tint = linear(c.tint); r.nod = r.lean = 0; r.v = c.v; }
-      const yf = Number.isNaN(c.fy) ? net.height(c.fx, c.fz) : c.fy, yb = Number.isNaN(c.by) ? net.height(c.bx, c.bz) : c.by, L = Math.hypot(c.fx - c.bx, yf - yb, c.fz - c.bz) || 1, X = [(c.fx - c.bx) / L, (yf - yb) / L, (c.fz - c.bz) / L], h = Math.hypot(X[0], X[2]) || 1, Z = [-X[2] / h, 0, X[0] / h], Y = [Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]], x = (c.fx + c.bx) / 2, y = (yf + yb) / 2, z = (c.fz + c.bz) / 2, D = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+      const yf = Number.isNaN(c.fy) ? net.height(c.fx, c.fz) : c.fy, yb = Number.isNaN(c.by) ? net.height(c.bx, c.bz) : c.by, x = (c.fx + c.bx) / 2, y = (yf + yb) / 2, z = (c.fz + c.bz) / 2, D = hypot(x - eye.x, y - eye.y, z - eye.z);
       // On its springs: the nose goes down when it brakes, the body out of the bend.
       const pull = dt > 0 ? Math.max(-6, Math.min(4, (c.v - r.v) / dt)) : 0, soft = Math.min(1, dt * 5), tall = kind.length > 6 ? 1.6 : 1; r.v = c.v; r.nod += (pull * 0.0052 * tall - r.nod) * soft; r.lean += (Math.max(-1, Math.min(1, c.v * c.v * c.bend / 5)) * 0.042 * tall - r.lean) * soft;
-      const a = r.nod, b = -r.lean, up = 0.45 * tall; m.set([X[0] + Y[0] * a, X[1] + Y[1] * a, X[2] + Y[2] * a, 0, Y[0] - X[0] * a + Z[0] * b, Y[1] - X[1] * a + Z[1] * b, Y[2] - X[2] * a + Z[2] * b, 0, Z[0] - Y[0] * b, Z[1] - Y[1] * b, Z[2] - Y[2] * b, 0, 0, 0, 0, 1]); for (let q = 0; q < 3; q++) m[12 + q] = [x, y, z][q] + (Y[q] - m[4 + q]) * up;
-      if (on.body.wear(k.body, m, D, fresh) || fresh) on.body.value("piece", [...r.tint, i * 0.137 % 1 + (kind.cab ? 1 : 0)]); const lit = c.a < -0.7 || c.v < 0.2 ? 1 : 0; on.body.value("lamps", [lit, Math.sign(c.turns), c.kind, k.at.z + k.at.w / 2 + 0.02]); if (D < SEEN[1]) k.shade.add(m, r.tint); if (D < 90) under.push([D, [x, z, X[0] / h, X[2] / h, kind.length / 2, k.at.z + 0.12, y, 1]]);
-      if (kind.cab) { if (D > 260) r.lamp.hide(); else { const [h, f] = kind.cab; w.set(m); for (let q = 0; q < 3; q++) w[12 + q] += m[q] * f + m[4 + q] * h; if (r.lamp.wear(this.lamp, w, D, fresh) || fresh) { r.lamp.value("piece", IDLE); r.lamp.value("lamps", IDLE); } } }
+      const rest = !fresh && (i + this.turn & 3) !== 0 && !this.seen(x - eye.x, y - eye.y, z - eye.z, D); k.body.near = Math.min(k.body.near, D); if (D < 420) k.wheel.near = Math.min(k.wheel.near, D);
+      if (rest && D >= 90 && D >= SEEN[1]) return;
+      const L = hypot(c.fx - c.bx, yf - yb, c.fz - c.bz) || 1; X[0] = (c.fx - c.bx) / L; X[1] = (yf - yb) / L; X[2] = (c.fz - c.bz) / L; const h = hypot(X[0], X[2]) || 1; Z[0] = -X[2] / h; Z[1] = 0; Z[2] = X[0] / h; Y[0] = Z[1] * X[2] - Z[2] * X[1]; Y[1] = Z[2] * X[0] - Z[0] * X[2]; Y[2] = Z[0] * X[1] - Z[1] * X[0]; P[0] = x; P[1] = y; P[2] = z;
+      const a = r.nod, b = -r.lean, up = 0.45 * tall; for (let q = 0; q < 3; q++) { m[q] = X[q] + Y[q] * a; m[4 + q] = Y[q] - X[q] * a + Z[q] * b; m[8 + q] = Z[q] - Y[q] * b; m[12 + q] = P[q] + (Y[q] - m[4 + q]) * up; } m[3] = m[7] = m[11] = 0; m[15] = 1;
+      if (!rest) { if (on.body.wear(k.body, m, D, fresh) || fresh) on.body.value("piece", [...r.tint, i * 0.137 % 1 + (kind.cab ? 1 : 0)]); four[0] = c.a < -0.7 || c.v < 0.2 ? 1 : 0; four[1] = Math.sign(c.turns); four[2] = c.kind; four[3] = k.at.z + k.at.w / 2 + 0.02; on.body.value("lamps", four); }
+      if (D < SEEN[1]) k.shade.add(m, r.tint); if (D < 90) under.push([D, [x, z, X[0] / h, X[2] / h, kind.length / 2, k.at.z + 0.12, y, 1]]);
+      if (rest && D >= 60) return;
+      if (kind.cab && !rest) { if (D > 260) r.lamp.hide(); else { const [h, f] = kind.cab; w.set(m); for (let q = 0; q < 3; q++) w[12 + q] += m[q] * f + m[4 + q] * h; if (r.lamp.wear(this.lamp, w, D, fresh) || fresh) { r.lamp.value("piece", IDLE); r.lamp.value("lamps", IDLE); } } }
       if (D > 420) { for (const q of on.wheels) q.hide(); return; }
       for (let q = 0; q < 4; q++) {
         const front = q < 2, side = q % 2 ? 1 : -1, base = k.at.x[0] - k.at.x[1], steer = front ? Math.atan2(base * c.bend, 1 - side * k.at.z * c.bend) : 0, turn = c.gone * (1 - side * k.at.z * c.bend) / k.at.r, cs = Math.cos(steer), sn = Math.sin(steer), px = k.at.x[front ? 0 : 1], pz = side * k.at.z;
         // The wheel's own axes: along, and out to its side; both turned about the axle by how far it has rolled. The left ones are turned round.
-        const f = [X[0] * cs + Z[0] * sn, X[1] * cs + Z[1] * sn, X[2] * cs + Z[2] * sn], o = [Z[0] * cs - X[0] * sn, Z[1] * cs - X[1] * sn, Z[2] * cs - X[2] * sn], ct = Math.cos(turn), st = Math.sin(turn) * side; for (let e = 0; e < 3; e++) { w[e] = f[e] * side * ct - Y[e] * st; w[4 + e] = f[e] * side * st + Y[e] * ct; w[8 + e] = o[e] * side; w[12 + e] = [x, y, z][e] + X[e] * px + Z[e] * pz + Y[e] * k.at.r; } w[3] = w[7] = w[11] = 0; w[15] = 1;
-        if (on.wheels[q].wear(k.wheel, w, D, fresh) || fresh) { on.wheels[q].value("piece", kind.skin ? [0.75, 0.75, 0.77, 0] : [0.6, 0.6, 0.62, q * 0.21]); on.wheels[q].value("lamps", IDLE); }
+        const ct = Math.cos(turn), st = Math.sin(turn) * side; for (let e = 0; e < 3; e++) { const f = X[e] * cs + Z[e] * sn; w[e] = f * side * ct - Y[e] * st; w[4 + e] = f * side * st + Y[e] * ct; w[8 + e] = (Z[e] * cs - X[e] * sn) * side; w[12 + e] = P[e] + X[e] * px + Z[e] * pz + Y[e] * k.at.r; } w[3] = w[7] = w[11] = 0; w[15] = 1;
+        if (!rest && (on.wheels[q].wear(k.wheel, w, D, fresh) || fresh)) { on.wheels[q].value("piece", kind.skin ? [0.75, 0.75, 0.77, 0] : [0.6, 0.6, 0.62, q * 0.21]); on.wheels[q].value("lamps", IDLE); }
         if (D < 60) { for (let e = 0; e < 3; e++) { w[e] *= k.at.r; w[4 + e] *= k.at.r; w[8 + e] *= k.at.w; } this.tyres.add(w); }
       }
     });
@@ -105,26 +131,32 @@ export class Movers {
   }
   private roll(eye: THREE.Vector3) {
     const { m } = this; this.trains.wagons.forEach((w, i) => {
-      const D = Math.hypot(w.x - eye.x, w.y - eye.y, w.z - eye.z), c = this.coaches[i]; if (!w.live || D > 2400) { c.hide(); return; } const h = Math.hypot(w.dx, w.dz) || 1, zx = -w.dz / h, zz = w.dx / h, k = this.wagons[w.kind], t = linear(w.tint);
+      const D = hypot(w.x - eye.x, w.y - eye.y, w.z - eye.z), c = this.coaches[i]; if (!w.live || D > 2400) { c.hide(); return; } const h = hypot(w.dx, w.dz) || 1, zx = -w.dz / h, zz = w.dx / h, k = this.wagons[w.kind], t = linear(w.tint);
       m.set([w.dx, w.dy, w.dz, 0, -w.dy * zz, w.dx * zz - w.dz * zx, w.dy * zx, 0, zx, 0, zz, 0, w.x, w.y, w.z, 1]); if (c.wear(k.shape, m, D) || this.painted[i] !== w.tint) { this.painted[i] = w.tint; c.value("piece", [...t, i * 0.137 % 1]); c.value("lamps", [0, 0, -1, 2]); } if (D < SEEN[2]) k.shade.add(m, t);
     });
   }
   private stroll(eye: THREE.Vector3) {
     const { m } = this, time = this.net.time; this.crowd.people.forEach((p, i) => {
       const own = this.bodies[i], good = this.goods[i], tint = this.tints[i]; if (!p.live) { if (!Number.isNaN(tint.of)) { tint.of = NaN; own.hide(); good.hide(); } return; }
-      const e = this.dresses[p.who], D = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), up = p.cover > 0.04, name = p.still ? up ? "shelter" : p.phone ? "phone" : "stand" : up ? "umbrella" : "walk", poses = e.fleet[name], n = poses.shapes.length, phase = (p.still ? (time / poses.seconds + p.seed) % 1 : p.step) * n, k = (Math.floor(phase) + 1) % n, left = Math.floor(phase) + 1 - phase, c = Math.cos(p.heading) * p.size, s = Math.sin(p.heading) * p.size;
-      m.set([s, 0, -c, 0, 0, p.size, 0, 0, c, 0, s, 0, p.x, p.y, p.z, 1]); const fresh = tint.of !== p.tint || tint.seed !== p.hardy; if (own.wear(poses.shapes[k], m, D) || fresh) { tint.of = p.tint; tint.seed = p.hardy; tint.rgb = linear(p.tint); own.value("piece", [...tint.rgb, p.seed]); }
-      // Between the pose before and this one, as far as the time says; and so much of the way it has come since the last frame.
-      const went = fresh || tint.did !== name ? 0 : (phase - tint.at + n) % n; tint.did = name; tint.at = phase; own.value("lamps", [left, left + Math.min(went, 3), 0, 0]);
+      const e = this.dresses[p.who], D = hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), up = p.cover > 0.04, name = p.still ? up ? "shelter" : p.phone ? "phone" : "stand" : up ? "umbrella" : "walk", poses = e.fleet[name], fresh = tint.of !== p.tint || tint.seed !== p.hardy;
       // All poses of a gesture come together, and those of the one that may follow.
       poses.near = Math.min(poses.near, D); const next = e.fleet[p.still ? up ? "umbrella" : "walk" : up ? "shelter" : p.phone ? "phone" : "stand"]; next.near = Math.min(next.near, D * 1.5);
+      const rest = !fresh && (i + this.turn & 3) !== 0 && !this.seen(p.x - eye.x, p.y - eye.y, p.z - eye.z, D); if (rest && D >= SEEN[0]) return;
+      const n = poses.shapes.length, phase = (p.still ? (time / poses.seconds + p.seed) % 1 : p.step) * n, k = (Math.floor(phase) + 1) % n, left = Math.floor(phase) + 1 - phase, c = Math.cos(p.heading) * p.size, s = Math.sin(p.heading) * p.size;
+      m[0] = m[10] = s; m[2] = -c; m[8] = c; m[5] = p.size; m[12] = p.x; m[13] = p.y; m[14] = p.z; m[15] = 1; m[1] = m[3] = m[4] = m[6] = m[7] = m[9] = m[11] = 0;
+      if (!rest) {
+        if (own.wear(poses.shapes[k], m, D) || fresh) { tint.of = p.tint; tint.seed = p.hardy; tint.rgb = linear(p.tint); own.value("piece", [...tint.rgb, p.seed]); }
+        // Between the pose before and this one, as far as the time says; and so much of the way it has come since the last frame.
+        const went = fresh || tint.did !== name ? 0 : (phase - tint.at + n) % n; tint.did = name; tint.at = phase; four[0] = left; four[1] = left + Math.min(went, 3); four[2] = four[3] = 0; own.value("lamps", four);
+      }
       if (D < SEEN[0]) (p.still ? e.stands : e.walks[Math.floor(k / 6) % 4]).add(m, p.tint < 0 ? undefined : [0.7 + tint.rgb[0] * 0.6, 0.7 + tint.rgb[1] * 0.6, 0.7 + tint.rgb[2] * 0.6]);
-      const to = poses.holds?.[k], hold = to?.map((v, a) => v + (poses.holds![(k + n - 1) % n][a] - v) * left); if (!hold) { good.hide(); return; } const phone = name === "phone"; if (D > (phone ? 25 : 300)) { good.hide(); return; }
+      if (rest && !up) return;
+      const to = poses.holds?.[k], phone = name === "phone"; if (!to || D > (phone ? 25 : 300)) { good.hide(); return; } const hold = to.map((v, a) => v + (poses.holds![(k + n - 1) % n][a] - v) * left);
       // From the body's axes to the world's: its left is (s, -c), its front (c, s).
-      const at = (x: number, y: number, z: number): number[] => [x * s + z * c, y * p.size, -x * c + z * s], o = at(hold[0], hold[1], hold[2]), u = at(hold[3], hold[4], hold[5]), l = Math.hypot(...u), U = u.map(v => v / l); let Z = phone ? [-c, 0, -s] : [c, 0, s]; const q = Z[0] * U[0] + Z[1] * U[1] + Z[2] * U[2]; Z = Z.map((v, a) => v - U[a] * q); const zl = Math.hypot(...Z) || 1; Z = Z.map(v => v / zl);
+      const at = (x: number, y: number, z: number): number[] => [x * s + z * c, y * p.size, -x * c + z * s], o = at(hold[0], hold[1], hold[2]), u = at(hold[3], hold[4], hold[5]), l = hypot(u[0], u[1], u[2]), U = u.map(v => v / l); let Z = phone ? [-c, 0, -s] : [c, 0, s]; const q = Z[0] * U[0] + Z[1] * U[1] + Z[2] * U[2]; Z = Z.map((v, a) => v - U[a] * q); const zl = hypot(Z[0], Z[1], Z[2]) || 1; Z = Z.map(v => v / zl);
       const R = [U[1] * Z[2] - U[2] * Z[1], U[2] * Z[0] - U[0] * Z[2], U[0] * Z[1] - U[1] * Z[0]], wide = phone ? 1 : 0.12 + 0.88 * p.cover ** 2 * (3 - 2 * p.cover), w = this.w;
       if (phone) for (let a = 0; a < 3; a++) { w[a] = R[a]; w[4 + a] = -Z[a]; w[8 + a] = U[a]; } else for (let a = 0; a < 3; a++) { w[a] = R[a] * wide; w[4 + a] = U[a]; w[8 + a] = Z[a] * wide; }
-      w[3] = w[7] = w[11] = 0; w[12] = p.x + o[0]; w[13] = p.y + o[1]; w[14] = p.z + o[2]; w[15] = 1; if (good.wear(phone ? this.phone : this.umbrella, w, D) || fresh) { good.value("piece", [...linear(phone ? 0x202226 : p.canopy), p.seed]); good.value("lamps", IDLE); } if (!phone && D < SEEN[0]) this.roofs.add(w, linear(p.canopy));
+      w[3] = w[7] = w[11] = 0; w[12] = p.x + o[0]; w[13] = p.y + o[1]; w[14] = p.z + o[2]; w[15] = 1; if (!rest && (good.wear(phone ? this.phone : this.umbrella, w, D) || fresh)) { good.value("piece", [...linear(phone ? 0x202226 : p.canopy), p.seed]); good.value("lamps", IDLE); } if (!phone && D < SEEN[0]) this.roofs.add(w, linear(p.canopy));
     });
   }
 }

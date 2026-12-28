@@ -1,9 +1,12 @@
 // The time of day and the weather: where the sun stands over Tokyo, what comes from the sky, how wet the streets are, and
 // what they do to the light.
+import { hypot } from "./hypot.ts";
 import * as THREE from "three/webgpu";
 import { LANE, world } from "./material.ts";
 import { Sky } from "./sky.ts";
 
+/** Light on level ground at noon. */
+const NOON = 7.3;
 const LATITUDE = 35.69 * Math.PI / 180;
 /** To the sun, for an hour of the day; `season` is the sun's declination in degrees (0 in March and September). */
 export function sunAt(hour: number, season = -6): THREE.Vector3 {
@@ -39,7 +42,9 @@ export class Clock {
     sun.color.copy(sky.direct); sun.intensity = to.y > -0.02 ? 14 * sky.shines : 0; sun.position.copy(to).multiplyScalar(500); sun.userData.angularDiameter = 0.53 + 2.5 * (1 - sky.shines);
     const lum = (c: THREE.Color) => 0.25 * c.r + 0.65 * c.g + 0.1 * c.b; this.ambient = lum(sky.irradiance); this.direct = lum(sky.direct) * sun.intensity * Math.max(0.12, to.y); this.light.copy(sky.direct).multiplyScalar(sun.intensity * Math.max(0.12, to.y)).add(sky.irradiance);
     // Over a city it is never dark: its lamps light the air, most of all near the horizon.
-    this.level = 6.1 / Math.max(0.02, this.direct + this.ambient + night ** 3 * 0.95);
-    world.night.value = Math.max(night, 0.55 * smooth(0.55, 0.95, this.rain) * smooth(0.5, 0.1, to.y)); world.wet.value = this.wet; world.rain.value = this.rain; world.time.value = (world.time.value + dt) % 3600; world.haze.forEach((h, k) => h.value.copy(sky.horizon[k])); world.toSun.value.copy(to); world.reach.value = LANE * Math.max(0, to.y) / Math.max(0.05, Math.hypot(to.x, to.z)); world.sunlight.value.copy(sun.color).multiplyScalar(sun.intensity); world.skylight.value.copy(sky.irradiance); world.thick.value = this.mist / 9000;
+    const all = Math.max(0.02, this.direct + this.ambient + night * 0.95);
+    // Eyes do not make up for all that is missing: an evening stays darker than noon. What the lamps light has a level of its own.
+    this.level = 6.1 / all * (1 + (Math.min(1, all / NOON) ** 0.33 - 1) * (1 - night));
+    world.night.value = Math.max(night, 0.55 * smooth(0.55, 0.95, this.rain) * smooth(0.5, 0.1, to.y)); world.wet.value = this.wet; world.rain.value = this.rain; world.time.value = (world.time.value + dt) % 3600; world.haze.forEach((h, k) => h.value.copy(sky.horizon[k])); world.toSun.value.copy(to); world.reach.value = LANE * Math.max(0, to.y) / Math.max(0.05, hypot(to.x, to.z)); world.sunlight.value.copy(sun.color).multiplyScalar(sun.intensity); world.skylight.value.copy(sky.irradiance); world.thick.value = this.mist / 9000;
   }
 }

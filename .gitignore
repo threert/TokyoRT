@@ -16,5 +16,8 @@ node_modules/
 # Of the release "assets-1" (tools/setup.sh).
 /fonts/
 /models/*.glb
+# The site as it is built: tools/web.ts.
+/web/dist/
+/web/.wrangler/
 # What is of this machine alone.
 /local/

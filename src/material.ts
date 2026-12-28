@@ -2,7 +2,7 @@
 // cavity, edge, and a spare value); the layers give it relief at true scale; dirt, wear and wet come on top.
 import * as THREE from "three/webgpu";
 import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
-import { positionView } from "three/tsl";
+import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
 import { asphalt } from "./asphalt.ts";
 import { mottled, litter, trodden } from "./paving.ts";
@@ -15,8 +15,11 @@ import { cabin, lacquer, ownFrame } from "./cabin.ts";
 type N = any;
 export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture };
 
-/** Pictures of one size as an array: BC7 with its mips if they are packed so (bc7.ts), or plain, a byte to a channel. */
-async function pictures(url: string, size: number, layers: number, packed: boolean): Promise<THREE.DataArrayTexture> {
+/** What the device can do. */
+export const can = { /** Read BC7. Phones do not. */ bc7: true };
+/** Pictures of one size as an array: BC7 with its mips if they are packed so (bc7.ts), or plain, a byte to a channel; `plain`: their size there. */
+async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size): Promise<THREE.DataArrayTexture> {
+  if (packed && !can.bc7) { packed = false; size = plain; }
   const bytes = new Uint8Array(await (await fetch(`${url}.${packed ? "bc7" : "bin"}`)).arrayBuffer()), mips: { data: Uint8Array; width: number; height: number }[] = [];
   if (packed) for (let s = size, at = 0; s >= 4; at += s * s * layers, s /= 2) mips.push({ data: bytes.subarray(at, at + s * s * layers), width: s, height: s });
   const t = packed ? new THREE.CompressedArrayTexture(mips as any, size, size, layers, THREE.RGBA_BPTC_Format as any, THREE.UnsignedByteType) as unknown as THREE.DataArrayTexture : new THREE.DataArrayTexture(bytes, size, size, layers);
@@ -25,8 +28,8 @@ async function pictures(url: string, size: number, layers: number, packed: boole
 }
 /** The pictures of signs.ts as one array texture. */
 export async function loadSigns(base: string): Promise<THREE.DataArrayTexture> {
-  const { size, layers, packed } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean };
-  return pictures(`${base}/signs`, size, layers, !!packed);
+  const { size, layers, packed, plain } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number };
+  return pictures(`${base}/signs`, size, layers, !!packed, plain);
 }
 /** What a ray sees of the city: its colour, and the light of its lamps, which is in the first of its texture coordinates: those cost a
  *  quarter of what an attribute of its own does. */
@@ -56,8 +59,8 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
 }
 
 export async function loadLayers(base: string): Promise<Layers> {
-  const { size, layers, packed = [] } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[] };
-  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k)); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
+  const { size, layers, packed = [], plain } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[]; plain?: number };
+  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
   return { a, b };
 }
 
@@ -107,7 +110,7 @@ export const world = {
   haze: Array.from({ length: 8 }, () => uniform(new THREE.Vector3())), thick: uniform(1 / 9000),
   /** For the air in the streets: how far down between the houses the sun reaches, in metres, and how high the eye is over the ground. */ reach: uniform(20), eye: uniform(1.7),
   /** How hard it rains, 0 to 1; seconds. */ rain: uniform(0), time: uniform(0),
-  /** 1 while the indicators of cars are lit. */ blink: uniform(0),
+  /** 1 while the indicators of cars are lit. */ blink: uniform(0), /** The number of the frame, 0 to 63. */ grain: uniform(0),
   /** The shade that rays gather over many frames comes too late under vehicles that move. Of the nearest: middle and way, half its length and width, the height of its road, how much of it there is. */ rides: uniformArray(Array.from({ length: RIDES * 2 }, () => new THREE.Vector4()), "vec4"), riding: uniform(0, "int"),
   /** For what no ray lights: to the sun, its light, and that of the sky on level ground. */ toSun: uniform(new THREE.Vector3(0, 1, 0)), sunlight: uniform(new THREE.Color()), skylight: uniform(new THREE.Color()),
 };
@@ -136,13 +139,17 @@ export const airTo = (P: N): N => Fn(() => {
   return vec4(mix((world.skylight as N).mul(/* Of the sky a third is seen from down there. */ 0.2 / Math.PI), airlight(way), sunny), share);
 })();
 
-/** A picture of how things are drawn: 1 a colour to each cluster of at most 64 triangles, 2 one to each triangle. Left of
+/** A picture of how things are drawn: 1 a colour to each cluster of at most 64 triangles, 2 one to each triangle, 3 one to each size of the pieces that are streamed. Left of
  *  `at`, a share of the screen, `now`, right of it `next`. Materials that are made while it is `on` can show it. */
 export const showing = { on: false, now: uniform(0), next: uniform(0), at: uniform(1), /** Light on open ground. */ light: uniform(1) };
-const shown = (base: N): { tint: N; is: N } => {
+/** 64 m, 128 m, 512 m and 2 km. */
+export const SPAN_COLOURS = [[1, 0.36, 0.05], [1, 0.74, 0.18], [0.1, 0.72, 0.62], [0.3, 0.36, 1]];
+/** `span`: which of the sizes it is of. */
+const shown = (base: N, span?: N): { tint: N; is: N } => {
   const mode: N = select((screenUV as N).x.lessThan(showing.at), showing.next, showing.now).toVar(), cluster: N = (drawnTriangle as N).div(CLUSTER_TRIANGLES), which: N = float(select(mode.greaterThan(1.5), (drawnTriangle as N).mod(65536), cluster.mod(65536))), own: N = float((drawnInstance as N).mod(4096));
   const a: N = hash(vec3(which.mul(0.0137), own.mul(0.071), 1.7)), b: N = hash(vec3(which.mul(0.0091), own.mul(0.053), 5.1)), hue: N = vec3(0, 2 / 3, 1 / 3).add(a).fract().mul(6).sub(3).abs().sub(1).clamp(0, 1), tint: N = mix(vec3(0.75), hue, b.mul(0.3).add(0.6)).mul(b.mul(0.35).add(0.5)).pow(1.6), is: N = mode.greaterThan(0.5);
-  return { tint: select(is, tint, base), is };
+  const c = SPAN_COLOURS.map(v => vec3(v[0], v[1], v[2]) as N), sized: N = span ? select(span.lessThan(0.5), c[0], select(span.lessThan(1.5), c[1], select(span.lessThan(2.5), c[2], c[3]))).mul((hash(vec3(own.mul(0.071), 3.1, 1.7)) as N).mul(0.7).add(0.35)).pow(1.6) : vec3(0.5);
+  return { tint: select(is, select(mode.greaterThan(2.5), sized, tint), base), is };
 };
 
 const Surface: N = struct({ base: "vec4", glow: "vec4", normal: "vec4" }, "Surface");
@@ -154,9 +161,11 @@ const ALIKE = ["concrete", "concreteWorn", "plaster", "lithin", "granite", "wood
 /** The share of a mirror's light that a surface as rough as asphalt keeps. */
 const HOLLOW = 0.3;
 /** `instanced`: a part of the kit, textured in its own space and coloured by its instance. Else a tile of the city. */
-export function cityMaterial(layers: Layers, { instanced = false, leaves = false, signs, lamps = false }: { instanced?: boolean; /** Seen from both sides. */ leaves?: boolean; signs?: THREE.DataArrayTexture; /** Cars: an attribute `lamps` says how hard each brakes, to which side it signals (-1 left, 1 right), its kind, less than 0 for none, and half its width. */ lamps?: boolean } = {}): THREE.MeshStandardNodeMaterial {
+export function cityMaterial(layers: Layers, { instanced = false, leaves = false, signs, lamps = false, passing = false }: { /** What goes, or comes, over what stands in its place: an attribute `share` says of how many of its pixels there is something. */ passing?: boolean; instanced?: boolean; /** Seen from both sides. */ leaves?: boolean; signs?: THREE.DataArrayTexture; /** Cars: an attribute `lamps` says how hard each brakes, to which side it signals (-1 left, 1 right), its kind, less than 0 for none, and half its width. */ lamps?: boolean } = {}): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshPhysicalNodeMaterial();
   if (leaves) m.side = THREE.DoubleSide;
+  // Others in each frame: what puts the picture together over time makes a mixture of them.
+  if (passing) { const share: N = varying(attribute("share", "float"), "vShare"); share.setInterpolation?.("flat", "either"); m.maskNode = interleavedGradientNoise((screenCoordinate.xy as N).add(world.grain.mul(5.588238))).lessThan(share); }
   const surf: N = attribute("surf", "vec4"), paint: N = attribute("paint", "vec4"), piece: N = instanced ? attribute("piece", "vec4") : vec4(1, 1, 1, 0) as N;
   // Not interpolated: between two layers there are others.
   const flat: N = varying(surf.a.mul(255).add(0.5).floor(), "vLayer" + (lamps ? "C" : instanced ? "I" : "T")); flat.setInterpolation?.("flat", "either");
@@ -306,7 +315,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (own) If(tex.equal(int(layer.paint)).and(plain.not()).and(paint.r.lessThan(0.19)), () => {
       const kind: N | undefined = lamps ? attribute("lamps", "vec4").z : undefined; normal.assign(nw); ao.assign(1);
       If(paint.r.lessThan(0.08).and(kind ? kind.greaterThan(-0.5) : bool(true)), () => { base.assign(vec3(0.004)); rough.assign(0.008); glow.assign(cabin({ kind, to: own, way: view.negate(), seed: piece.w, sky: world.skylight, sun: world.sunlight, night: world.night })); }).Else(() => {
-        const skin = lacquer({ colour: tint, at: positionGeometry, facing: abs(dot(view, nw)), seed: piece.w, noise: slow }); base.assign(skin.base.mul(cavity.mul(-0.6).add(1))); rough.assign(skin.rough.max(paint.r.sub(0.17).max(0)));
+        const skin = lacquer({ colour: tint, at: positionGeometry, facing: abs(dot(view, nw)), seed: piece.w, noise: slow }); base.assign(skin.base.mul(cavity.mul(-0.6).add(1))); rough.assign(skin.rough.max(paint.r.sub(0.17).max(0)).max(/* Drops stand on it, and what it mirrors comes apart in them. */ world.wet.mul(slow.mul(0.1).add(0.17))));
       });
     });
     If(id.equal(int(GLASS)).or(id.equal(int(SHOPGLASS))), () => {
@@ -441,13 +450,14 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const g: N = (texture(signs, at) as N).depth(sheet).toVar(), c: N = g.rgb.pow(2.2);
       base.assign(c.mul(tint).mul(select(firm, float(1), float(0.9)))); rough.assign(0.35); metal.assign(0); ao.assign(1); glow.assign(c.mul(tint).mul(paint.a).mul(world.lamps).mul(mix(float(0.12), float(2.2), world.night)));
     });
+    /** How much of road paint there is. */ const painted: N = float(0).toVar();
     if (!instanced) If(paintOn, () => {
       // Paint lies on the stones of the road and goes from their tops first, `cavity` says how much of it is gone; what is left holds
       // together in flakes, and is grey where wheels have gone over it. Rubber is such a paint, too.
       const grain = (l: number, m: number): N => (texture(layers.a, st.div(m)) as N).depth(int(l)).grad(gx.div(m), gy.div(m)), foot: N = clamp(length(gx).add(length(gy)).mul(7), 0, 1), dark: N = step(dot(tint, vec3(0.33)), 0.04), top: N = dot(grain(layer.asphalt, 3).rgb, vec3(0.33)).toVar();
-      const flake: N = grain(layer.sheet, 0.83).a.mul(0.55).add(grain(layer.sheet, 2.3).a.mul(0.45)), fine: N = top.mul(0.6).add(dot(grain(layer.asphalt, 1.7).rgb, vec3(0.33)).mul(0.4)).sub(0.5).mul(1.5).add(0.5), n: N = smoothstep(0.32, 0.68, flake).mul(mix(float(0.32), float(0.15), dark)).add(smoothstep(0.25, 0.75, fine).mul(mix(float(0.68), float(0.85), dark))), split: N = smoothstep(0.37, 0.22, grain(layer.asphaltWorn, 2.3).g).mul(dark.oneMinus()).toVar(), beside: N = smoothstep(0.47, 0.36, (texture(layers.a, st.div(2.3)) as N).depth(int(layer.asphaltWorn)).grad(gx.div(2.3).add(vec2(0.012, 0)), gy.div(2.3).add(vec2(0, 0.012))).g).mul(dark.oneMinus()), /* The road cracks and the paint with it: it breaks along the crack and comes off beside it first. */ worn: N = clamp(paint.g.add(beside.mul(paint.g.mul(0.9).add(0.1)).mul(0.45)), 0, 1).toVar(), gone: N = worn.mul(1.2).add(0.04), soft: N = mix(float(0.04), float(0.2), foot), left: N = smoothstep(gone.sub(soft), gone.add(soft), n).mul(mix(smoothstep(0, 0.4, n.sub(worn.mul(0.7))).mul(0.35).add(0.65), float(0.8), dark)).mul(split.mul(smoothstep(0.02, 0.2, paint.g)).mul(0.85).oneMinus()).toVar();
+      const flake: N = grain(layer.sheet, 0.83).a.mul(0.55).add(grain(layer.sheet, 2.3).a.mul(0.45)), fine: N = top.mul(0.6).add(dot(grain(layer.asphalt, 1.7).rgb, vec3(0.33)).mul(0.4)).sub(0.5).mul(1.5).add(0.5), n: N = smoothstep(0.32, 0.68, flake).mul(mix(float(0.32), float(0.15), dark)).add(smoothstep(0.25, 0.75, fine).mul(mix(float(0.68), float(0.85), dark))), split: N = smoothstep(0.37, 0.22, grain(layer.asphaltWorn, 2.3).g).mul(dark.oneMinus()).toVar(), beside: N = smoothstep(0.47, 0.36, (texture(layers.a, st.div(2.3)) as N).depth(int(layer.asphaltWorn)).grad(gx.div(2.3).add(vec2(0.012, 0)), gy.div(2.3).add(vec2(0, 0.012))).g).mul(dark.oneMinus()), /* The road cracks and the paint with it: it breaks along the crack and comes off beside it first. */ worn: N = clamp(paint.g.mul(0.5).add(beside.mul(paint.g.mul(0.9).add(0.1)).mul(0.2)), 0, 1).toVar(), gone: N = worn.mul(1.2).add(0.04), soft: N = mix(float(0.04), float(0.2), foot), left: N = smoothstep(gone.sub(soft), gone.add(soft), n).mul(mix(smoothstep(0, 0.4, n.sub(worn.mul(0.7))).mul(0.35).add(0.65), float(0.8), dark)).mul(split.mul(smoothstep(0.02, 0.2, paint.g)).mul(0.85).oneMinus()).toVar();
       const run: N = exp(paint.a.mul(2).sub(0.76).div(0.3).pow(2).negate()).mul(clamp(float(0.92).sub(paint.r).div(0.6), 0, 1)), soiled: N = smoothstep(0.34, 0.7, slow.mul(0.45).add(flake.mul(0.55))).mul(0.55).add(run.mul(0.6)).add(worn.mul(0.35)).add(fine.oneMinus().mul(0.18)).mul(dark.oneMinus()).clamp(0, 1), coat: N = tint.mul(slow.mul(0.2).add(0.8)).mul(mix(vec3(0.96), vec3(0.52, 0.51, 0.49), soiled));
-      base.assign(mix(base, coat, left)); rough.assign(mix(rough, mix(float(0.6), float(0.5), dark), left)); metal.assign(0); normal.assign(normalize((mix as N)(normal, nw, left.mul(0.5)))); ao.assign(mix(ao, 1, left.mul(0.5)));
+      base.assign(mix(base, coat, left)); rough.assign(mix(rough, mix(float(0.6), float(0.5), dark), left)); metal.assign(0); normal.assign(normalize((mix as N)(normal, nw, left.mul(0.5)))); ao.assign(mix(ao, 1, left.mul(0.5))); painted.assign(left.mul(dark.oneMinus()));
     });
     if (!instanced) If(id.equal(int(FACADE)), () => {
       // Windows by the pattern: `paint` holds the height of a storey, the width of a bay, how many there are, and how they are put together.
@@ -458,18 +468,18 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       base.assign(mix(tint.mul(slow.mul(0.2).add(0.9)).mul(0.92), mix(vec3(0.055, 0.062, 0.068).mul(who.mul(1.1).add(0.6)), mix(vec3(0.2, 0.25, 0.285), tint, 0.22).mul(who.mul(0.24).add(0.86)), sheet), share)); rough.assign(mix(float(0.9), float(0.2), share)); metal.assign(share.mul(sheet).mul(0.72)); ao.assign(1);
       glow.assign(mix(vec3(1, 0.74, 0.46), vec3(0.96, 0.97, 0.92), smoothstep(0.35, 0.75, fract(who.mul(7)))).mul(lit).mul(share).mul(mix(float(0.03), dim.mul(dim).mul(0.2).add(0.035), world.night)).mul(mix(float(1), fract(v).mul(1.1).add(0.42).mul(step(fract(who.mul(23)).mul(0.55), fract(v.negate()).mul(0.9).add(0.12)).mul(0.62).add(0.38)), sharp)).mul(world.lamps)
         // From afar the windows are what a city's night is made of: seen from a street the lamps outshine them, from the air they do not.
-        .mul(smoothstep(250, 2600, length(cameraPosition.sub(positionWorld))).mul(2.6).add(1)));
+        .mul(smoothstep(250, 2600, length(cameraPosition.sub(positionWorld))).mul(2.6).add(1)).mul(/* Further still the haze and the houses before them take most of it. */ smoothstep(1500, 6000, length(cameraPosition.sub(positionWorld))).mul(-0.9).add(1)));
     });
     // The streets by night, beyond the few lamps that are lights of their own: pools of light along them, that reach up the walls.
     if (!instanced) If(world.night.greaterThan(0.01), () => {
-      const from: N = smoothstep(70, 150, length(cameraPosition.sub(positionWorld))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
-      const lamps: N = (texture(layers.a, st.div(83)) as N).depth(int(layer.sheet)).grad(gx.div(83), gy.div(83)).a, warm: N = smoothstep(0.35, 0.65, vast), pools: N = smoothstep(0.25, 0.75, lamps).mul(0.3).add(0.12).mul(here.y.mul(1.25).add(0.12)), walls: N = exp(max(high.sub(1), 0).div(-7)).mul(here.y.mul(0.42).add(0.05)).mul(select(nw.y.greaterThan(0.8), smoothstep(5, 2, high), float(1)));
-      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(vec3(0.8, 0.9, 1), vec3(1, 0.72, 0.42), warm)).mul(select(street, pools, walls)).mul(world.night).mul(world.lamps).mul(from));
+      const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = smoothstep(70, 150, off).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), float(0.14), smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
+      const lamps: N = (texture(layers.a, st.div(83)) as N).depth(int(layer.sheet)).grad(gx.div(83), gy.div(83)).a, warm: N = smoothstep(0.35, 0.65, vast), pools: N = smoothstep(0.25, 0.75, lamps).mul(0.3).add(0.12).mul(here.y.mul(1.25).add(0.12)), /* Lamps light the lowest storeys most, but the street and the houses across hand it on; and what no lamp reaches has the glow of all of the city. */ over: N = mix(float(0.026), float(0.017), smoothstep(0.3, 0.8, nw.y)).mul(dot(nw, vec3(0.62, 0.2, -0.45)).mul(0.5).add(0.85)), walls: N = exp(max(high.sub(3), 0).div(-26)).mul(here.y.mul(0.13).add(0.015)).mul(select(nw.y.greaterThan(0.8), smoothstep(5, 2, high), float(1)));
+      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(0.8, 0.9, 1), vec3(1, 0.72, 0.42), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).add(vec3(0.86, 0.88, 1).mul(over).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
     });
     // Nothing out of doors stays as white as paper: old paint, tiles and boards send back two thirds of the light, not nine tenths.
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));
     // Rain darkens what drinks it and stands in the low places of the ground.
-    const up: N = smoothstep(0.7, 0.98, nw.y), pool: N = smoothstep(0.52, 0.6, slow.add(a.a.mul(-0.12))).mul(up);
+    const up: N = smoothstep(0.7, 0.98, nw.y), pool: N = smoothstep(0.5, 0.64, slow.add(a.a.mul(-0.12))).mul(up).mul(/* Road paint lies higher than the stones round it: water runs off it. */ painted.mul(-0.9).add(1));
     const soaked: N = world.wet.mul(select(plain, float(0), mix(float(0.25), float(1), up)));
     base.mulAssign(mix(float(1), mix(float(0.52), float(0.8), metal), soaked));
     rough.assign((mix as N)(rough, (mix as N)(rough.mul(0.5), float(0.03), pool), soaked)); normal.assign(normalize((mix as N)(normal, nw, soaked.mul(pool.mul(0.7).add(0.3)))));
@@ -498,7 +508,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     }
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }
-    if (showing.on) { const { tint: t, is } = shown(base); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); }
+    if (showing.on) If((showing.now as N).add(showing.next).greaterThan(0), () => { const { tint: t, is } = shown(base, instanced ? float(0) : attribute("span", "float")); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); });
     return Surface(vec4(base, ao), vec4(glow, rough), vec4(normal, metal));
   });
   // Read through one struct, so that the body runs once.

@@ -5,8 +5,8 @@ import type { Weather } from "../src/clock.ts";
 export type Key = [number, number, number, number, number, number, number?];
 export type Shot = {
   name: string; bars: number; keys: Key[];
-  /** Time of day at the start and the end. */ hour: [number, number]; /** How it goes between them: shares of the shot, and the hour there. */ hours?: [number, number][]; weather?: Partial<Weather>; wet?: number; /** Goes over to another weather after so many bars. */ turn?: [number, Partial<Weather>];
-  /** Starts slowly, ends slowly. */ ease?: [boolean, boolean]; /** The camera keeps to the ground between the keys. */ walk?: boolean;
+  /** Time of day at the start and the end. */ hour: [number, number]; /** How it goes between them: shares of the shot, and the hour there. */ hours?: [number, number][]; weather?: Partial<Weather>; wet?: number; /** Goes over to another weather after so many bars. */ turn?: [number, Partial<Weather>]; /** The same, more than once. */ turns?: [number, Partial<Weather>][];
+  /** Bars at the end in which the camera stands. */ hold?: number; /** Radius of the round of road before a low camera into which no car drives. */ clear?: number; /** Starts slowly, ends slowly. */ ease?: [boolean, boolean]; /** The camera keeps to the ground between the keys. */ walk?: boolean;
   /** Follows a car: metres behind it, to its right and over the ground, first and last. */ car?: { kind: number; tint?: number; from: [number, number, number]; to: [number, number, number] };
   /** Seconds into the round of the traffic lights at the start. */ signal?: number; people?: number; /** Metres round the camera in which they walk. */ reach?: number; cars?: number; exposure?: number; near?: number;
 };

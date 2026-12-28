@@ -1,0 +1,26 @@
+// TokyoRT on tokyo.threert.app. `node tools/web.ts deploy` builds web/dist and publishes it with this.
+{
+  "name": "tokyort",
+  // The Cloudflare account that holds the threert.app zone.
+  "account_id": "5e97b4b91f8abaf2de54de9f866bfcae",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    // The city, and the film in byte ranges.
+    "run_worker_first": ["/city/*", "/film/*"]
+  },
+  // The baked city, 15 GB as it is packed there, put there once: npx wrangler r2 bucket create tokyort
+  "r2_buckets": [{ "binding": "CITY", "bucket_name": "tokyort" }],
+  // As for edinburgh.threert.app: the custom domain has the DNS record and the certificate, and the route wins over the
+  // *.threert.app/* of the platform.
+  "routes": [
+    { "pattern": "tokyo.threert.app", "custom_domain": true },
+    { "pattern": "tokyo.threert.app/*", "zone_name": "threert.app" }
+  ],
+  "workers_dev": false,
+  "observability": { "enabled": true }
+}

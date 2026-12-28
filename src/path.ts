@@ -12,11 +12,13 @@ export class Path {
     this.shot = shot; this.height = height; this.length = Math.round(shot.bars * 128); this.keys = shot.keys.length > 1 ? shot.keys : [shot.keys[0], shot.keys[0]];
     for (const [x, z, y, u, w, v] of this.keys) { this.eyes.push(new THREE.Vector3(x, height(x, z) + y, z)); this.looks.push(new THREE.Vector3(u, height(u, w) + v, w)); }
   }
+  /** The share of its way at a share of the shot, which may go on when the camera stands: it takes three seconds to stop. */
+  private gone(t: number) { const { hold = 0 } = this.shot; if (!hold) return t; const all = this.length / 60, moves = all - hold * 128 / 60, S = Math.min(3, hold * 128 / 30), s = t * all, late = Math.min(S, Math.max(0, s - moves + S / 2)); return Math.min(1, (Math.min(s, moves + S / 2) - late * late / (2 * S)) / moves); }
   /** How far along the line it is after a share of the time: even speed, but for a slow start or end. */
   private run(t: number) { const [slow, soft] = this.shot.ease ?? [false, false], area = 1 - (slow ? W / 2 : 0) - (soft ? W / 2 : 0); let s = 0; if (slow) s += t < W ? t * t / (2 * W) : t - W / 2; else s += t; if (soft && t > 1 - W) { const q = t - (1 - W); s -= q * q / (2 * W); } return s / area; }
   /** Sets `eye`, `look` and `fov` for a share of the shot. */
   at(t: number) {
-    const r = this.run(t), s = r * (this.keys.length - 1), i = Math.min(this.keys.length - 2, Math.floor(s)), a = this.keys[i][6] ?? 50, b = this.keys[i + 1][6] ?? 50;
+    const r = this.run(this.gone(t)), s = r * (this.keys.length - 1), i = Math.min(this.keys.length - 2, Math.floor(s)), a = this.keys[i][6] ?? 50, b = this.keys[i + 1][6] ?? 50;
     spline(this.eyes, r, this.eye); spline(this.looks, r, this.look); this.fov = a + (b - a) * (s - i); this.eye.y = Math.max(this.eye.y, this.height(this.eye.x, this.eye.z) + 0.3);
   }
   /** The hour of the day then. */

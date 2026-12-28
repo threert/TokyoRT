@@ -1,4 +1,5 @@
 // Lights that light: the street lamps nearest to the eye, and the headlights of the nearest cars. All others only glow.
+import { hypot } from "./hypot.ts";
 import * as THREE from "three/webgpu";
 import type { CityStream } from "./stream.ts";
 import type { Traffic } from "./traffic.ts";
@@ -30,14 +31,14 @@ export class Lamps {
       for (const p of near) if (p.light < 0) { const i = this.street.findIndex(s => !s.post || (!keep.has(s.post) && s.on < 0.002)); if (i >= 0) { if (this.street[i].post) this.street[i].post!.light = -1; this.street[i].post = p; this.street[i].on = 0; p.light = i; const l = this.street[i].light; l.position.copy(p.at); l.target.position.copy(p.at).setY(p.at.y - 8); l.color.set(p.warm ? 0xffc48a : 0xe8efff); l.distance = p.reach; l.target.updateMatrixWorld(); l.updateMatrixWorld(); } }
       for (const s of this.street) s.light.userData.wanted = !!s.post && keep.has(s.post);
       if (traffic) {
-        const cars = traffic.cars.map((c, i) => ({ c, i, d: Math.hypot(c.fx - eye.x, c.fz - eye.z) })).filter(q => q.c.live && q.d < 70).sort((a, b) => a.d - b.d).slice(0, this.beams.length), ids = new Set(cars.map(q => q.i));
+        const cars = traffic.cars.map((c, i) => ({ c, i, d: hypot(c.fx - eye.x, c.fz - eye.z) })).filter(q => q.c.live && q.d < 70).sort((a, b) => a.d - b.d).slice(0, this.beams.length), ids = new Set(cars.map(q => q.i));
         for (const b of this.beams) if (b.car >= 0 && !ids.has(b.car)) b.car = -1; for (const q of cars) if (!this.beams.some(b => b.car === q.i)) { const b = this.beams.find(b => b.car < 0); if (b) { b.car = q.i; b.on = 0; } }
       }
     }
     for (const s of this.street) { s.on = s.light.userData.wanted && s.post && night > s.post.dusk ? Math.min(1, Math.max(s.on, FIRST) * Math.exp(dt * RATE)) : s.on * Math.exp(-dt * RATE); if (s.on < FIRST) s.on = 0; s.light.intensity = s.post ? s.post.power * s.on : 0; }
     for (const b of this.beams) {
       const c = b.car >= 0 ? traffic?.cars[b.car] : undefined; if (!c?.live) { b.light.intensity = 0; continue; }
-      const L = Math.hypot(c.fx - c.bx, c.fz - c.bz) || 1, dx = (c.fx - c.bx) / L, dz = (c.fz - c.bz) / L, y = Number.isFinite(c.fy) ? c.fy : height?.(c.fx, c.fz) ?? 0; b.on = night > 0.12 ? Math.min(1, Math.max(b.on, FIRST) * Math.exp(dt * RATE)) : b.on * Math.exp(-dt * RATE); if (b.on < FIRST) b.on = 0;
+      const L = hypot(c.fx - c.bx, c.fz - c.bz) || 1, dx = (c.fx - c.bx) / L, dz = (c.fz - c.bz) / L, y = Number.isFinite(c.fy) ? c.fy : height?.(c.fx, c.fz) ?? 0; b.on = night > 0.12 ? Math.min(1, Math.max(b.on, FIRST) * Math.exp(dt * RATE)) : b.on * Math.exp(-dt * RATE); if (b.on < FIRST) b.on = 0;
       b.light.position.set(c.fx + dx * 1.15, y + 0.72, c.fz + dz * 1.15); b.light.target.position.set(c.fx + dx * 14, y + 0.05, c.fz + dz * 14); b.light.target.updateMatrixWorld(); b.light.updateMatrixWorld(); b.light.intensity = 85 * b.on;
     }
   }

@@ -1,6 +1,6 @@
 // The city from given places, for pictures.  VIEW = { eye: [x, up, z], look: [x, up, z], fov, hour or sun: [azimuth, height], wet, ... }
 import * as THREE from "three/webgpu";
-import { RAYS } from "./stream.ts";
+import { RAYS } from "./shade.ts";
 import { Town } from "./town.ts";
 
 const V = { eye: [120, 40, -400], look: [120, 36, -350], fov: 60, hour: 14, sun: undefined as undefined | [number, number], wet: 0, exposure: 1, pixels: 1, hybrid: {}, base: "/city", ...(globalThis as any).VIEW };

@@ -1,16 +1,17 @@
 // Bodies for what moves: parts of a batch for the picture, and compact lists of simple meshes for rays.
 import * as THREE from "three/webgpu";
 import { type VirtualBatch, type VirtualGeometry, type VirtualPart, type VirtualStore, createDecoded, cutMesh, decodeStep, loadPack, type MeshRecord } from "@threert/three/virtual";
-import { RAYS } from "./stream.ts";
+import { RAYS } from "./shade.ts";
 
 export type Pack = Awaited<ReturnType<typeof loadPack>>;
 /** A mesh that some of the movers wear. The store asks how near the nearest of them is. */
 export class Shape {
   readonly geometry: VirtualGeometry; readonly clusters: number; readonly record: MeshRecord; near = Infinity;
   private constructor(geometry: VirtualGeometry, record: MeshRecord) { this.geometry = geometry; this.record = record; this.clusters = record.steps[record.steps.length - 1].clusters; }
-  static async load(store: VirtualStore, pack: Pack, name: string, near?: () => number): Promise<Shape> {
+  /** `errorScale`: what the errors of its meshes count for. */
+  static async load(store: VirtualStore, pack: Pack, name: string, near?: () => number, errorScale = 1): Promise<Shape> {
     const r = pack.index.meshes.find(m => m.name === name); if (!r) throw new Error(`No mesh ${name}`); const d = createDecoded(r, 1); decodeStep(r, 0, await pack.read(r.offset, r.steps[0].bytes), d);
-    const s = new Shape(store.geometry(r, pack.read, cutMesh(d, r.steps[0].error)) as VirtualGeometry, r), reach = Math.hypot(...r.center) + r.radius; store.add({ geometry: s.geometry, matrixWorld: new THREE.Matrix4() }, () => Math.max(0.05, (near ? near() : s.near) - reach)); return s;
+    const s = new Shape(store.geometry(r, pack.read, cutMesh(d, r.steps[0].error), { errorScale }) as VirtualGeometry, r), reach = Math.hypot(...r.center) + r.radius; store.add({ geometry: s.geometry, matrixWorld: new THREE.Matrix4() }, () => Math.max(0.05, (near ? near() : s.near) - reach)); return s;
   }
 }
 /** One of the movers' parts: it has a place in the batch from when it is first worn. */

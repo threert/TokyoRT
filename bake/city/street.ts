@@ -48,7 +48,7 @@ export function street(b: Builder, city: City) {
   for (const p of missingPosts(city)) if (here(p.x, p.z)) prop(b, city, p);
   // Who waits before a station.
   const { stands, posts } = aprons(city, x0, z0);
-  for (const s of stands) { if (!s.taken) continue; const d = new Dice(s.x, s.z, 267), y = city.ground(s.x, s.z), turn = Math.atan2(-s.fz, s.fx) + d.range(-0.02, 0.02), dx = d.range(-0.3, 0.3), x = s.x + s.fx * dx, z = s.z + s.fz * dx; if (s.kind === "car") { const c = parkedCar(d); b.put(c.piece, x, y, z, turn, { tint: c.tint }); continue; } if (s.kind === "bus") { b.put("car.citybus", x, y, z, turn, { tint: d.pick([0x2f8f5b, 0xe8e2cf, 0xdcd9cc, 0xc93a34]) }); continue; }
+  for (const s of stands) { if (!s.taken) continue; const d = new Dice(s.x, s.z, 267), y = city.ground(s.x, s.z), turn = Math.atan2(-s.fz, s.fx) + d.range(-0.02, 0.02), dx = d.range(-0.3, 0.3), x = s.x + s.fx * dx, z = s.z + s.fz * dx; if (s.kind === "car") { const c = parkedCar(d); b.put(c.piece, x, y, z, turn, { tint: c.tint }); continue; } /* No model of a bus is good enough to stand there. */ if (s.kind === "bus") continue;
     const [piece, high] = d.weigh([[5, ["car.nv", 1.9]], [2, ["car.eclass", 1.46]], [2, ["car.eighties", 1.34]]] as const); b.put(piece, x, y, z, turn, { tint: d.weigh([[6, 0x101319], [3, 0x15202e], [1.4, 0xd9a514], [1, 0x1f5a3c], [1, 0xe9e9e6]] as const) + HIRED }); b.put("car.lamp", x - Math.cos(turn) * 0.15, y + high, z + Math.sin(turn) * 0.15, turn); }
   for (const [x, z] of posts) b.put("road.soft", x, city.ground(x, z), z, 0, {});
   furniture(b, city);

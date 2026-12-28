@@ -2,6 +2,8 @@
 
 ![Four street views of Shibuya, rendered in real time](docs/img/streets.jpg)
 
+**[Walk through it in your browser](https://tokyo.threert.app)** · [the film, 1:52](https://tokyo.threert.app/#film)
+
 251 km² of Tokyo and 720,000 buildings from survey data, streamed as virtual geometry and drawn by three.js r188 with ThreeRT's hybrid ray tracing. Stand under the railway bridge at Shibuya, press `G`, and rise until the whole city is in sight: no loading screens, and no levels of detail that switch.
 
 ## How it is made
@@ -14,7 +16,7 @@ What a survey knows comes in as data: the shape of a building, the way of a stre
 | Parts | `bake/kit.ts` | 206 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
 | From afar | `bake/afar.ts` | blocks of 128 m, quarters of 512 m and districts of 2 km, over all 251 km² |
 | Life | `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts` | lanes, crossings and pavements; traffic and lamps seen from the air; screens |
-| Cells | `bake/city.ts` | 12,607 cells of 64 m over the middle 50 km²: walls, ground, rooms, where the parts stand, what rays meet |
+| Cells | `bake/city.ts` | cells of 64 m: walls, ground, rooms, where the parts stand, what rays meet. The middle 50 km² have 12,607 of them; the city of the film and of the website has 400, 1.6 km² from Shibuya to Harajuku |
 | Index | `bake/world.ts` | what there is, at any time: a bake can go on while the city is used |
 
 The generators are in `bake/city/`:
@@ -105,17 +107,40 @@ npm run play          # city/, or: npm run play -- street
 
 A gamepad works too.
 
+## The website
+
+[tokyo.threert.app](https://tokyo.threert.app) runs the same program in a browser with WebGPU. `src/town.ts` asks what the device can do and gives up what it cannot:
+
+| | ThreeRT | Browser |
+|---|---|---|
+| Files | read past the main thread, straight to the GPU where the system can | byte ranges, fetched and unpacked by three workers (`src/packed.ts`) |
+| Light | rays for shadows, bounced light and reflections | three shadow maps that follow the eye (`src/shade.ts`), light of the sky, no reflections of the street |
+| Pictures of the walls | full size | half the size |
+| Cells in detail | up to 72 m | up to 50 m, with fewer cars and people |
+| Resolution | DLSS or the engine's own upscaler | the engine's temporal filter; `src/pace.ts` lowers the resolution until 60 frames a second hold |
+| Materials | from the pipeline cache | compiled aside; what is not ready is left out until it is (`src/compile.ts`) |
+
+A visit begins with about 160 MB. What is needed after that comes as one moves.
+
+```sh
+node tools/web-pack.ts city web-city                                      # what is read whole: smaller pictures, Brotli
+node tools/web-deflate.ts city web-city near far side afar index kit movers   # what is read in parts: packed to about 40 %
+node tools/web-start.ts city web-city reads.json                          # what every visit reads first, in one stream
+node tools/web.ts build                                                   # web/dist: landing page (web/site), program (web/play and src)
+node tools/web.ts deploy && node tools/web.ts check                       # Cloudflare: web/worker.ts serves the city from a bucket
+```
+
 ## The film
 
-`film/shots.ts` has the shots, `film/music.py` plays the music from sines, saws and noise, `film/cut.mjs` puts them together. A shot is rendered picture by picture at 60 a second (`tools/film.sh`), so the film says nothing about the frame rate of the program. `node film/jumps.mjs clip.mp4` finds the frames where something in the picture jumps.
+One flight, played live by the program and captured from its window: `node tools/route.mjs launch clip` prints the `VIEW` for it, from the points, the hours, the weather and the captions in `tools/route.json`. `film/shots.ts` has earlier shots, which `tools/film.sh` renders picture by picture. `node film/jumps.mjs clip.mp4` finds the frames where something in the picture jumps.
 
 ## Sources
 
 - Buildings and terrain: [Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT) and the Geospatial Information Authority of Japan (GSI), edited.
-- Streets, railways, trees and names: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). The compiled tiles and baked cells are not published here.
+- Streets, railways, trees and names: © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). The compiled tiles and baked cells are not in this repository. The website serves the baked cells; what in them comes from OpenStreetMap is under the ODbL too.
 - Relief scans: [Poly Haven](https://polyhaven.com), CC0. Photographs and paintings in advertisements: CC0 (`bake/photos/README.md`). Fonts: SIL Open Font License, with their licences in the release archive.
 - Cars, vans and the bus: models from Sketchfab under CC BY 4.0. Authors, titles, links and what was changed: `models/README.md`.
-- People and the Tesla Model Y of our own pictures are not part of this repository.
+- People on the website: adapted from [Grab3D](https://grab3d.com/license/), CC0. They are not part of this repository, nor is the Tesla Model Y of the film: by [BloxBloger](https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847), CC BY-NC 4.0.
 - The compiler of the tiles (`engine/tools/city`) comes from [jeantimex/tokyo](https://github.com/jeantimex/tokyo), MIT.
 
 What the survey does not know is made up. Brands on boards are invented; some shops and buildings carry the names the map has for them, and nothing here is the work of, or endorsed by, their owners.

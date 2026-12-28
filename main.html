@@ -16,6 +16,36 @@
     #keys { position: fixed; right: 28px; bottom: 24px; padding: 12px 16px; border-radius: 10px; background: #0d1114b0; pointer-events: none; white-space: pre; font-size: 13px; }
     #stats { position: fixed; left: 28px; top: 22px; padding: 10px 14px; border-radius: 10px; background: #0d1114b0; font: 12px/1.5 Consolas, ui-monospace, monospace; white-space: pre; pointer-events: none; }
     #credits { position: fixed; left: 28px; bottom: 8px; font-size: 10px; opacity: 0.55; pointer-events: none; }
+    /* A film: what is said of the picture, the program that draws it, and what it costs. */
+    #tag, #code, #live, #pins, #shade { display: none; pointer-events: none; }
+    .film #tag, .film #code, .film #live, .film #pins, .film #shade, .film #say { display: block; }
+    .film { text-shadow: 0 1px 14px #000a, 0 0 3px #0007; }
+    .film #tag { position: fixed; left: 36px; top: 28px; }
+    .film #tag b { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
+    .film #tag i { font-style: normal; font-size: 25px; font-weight: 300; margin-left: 6px; opacity: 0.9; }
+    .film #tag span { display: block; font-size: 14px; opacity: 0.85; }
+    .film #place { left: auto; right: 36px; top: 28px; bottom: auto; text-align: right; }
+    .film #place b { font-size: 25px; font-weight: 600; letter-spacing: -0.01em; }
+    .film #place span { font-size: 16px; opacity: 0.9; font-variant-numeric: tabular-nums; }
+    #shade { position: fixed; left: 0; right: 0; bottom: 0; height: 250px; background: linear-gradient(to top, #05070ab8, #05070a00); opacity: 0; transition: opacity 0.45s; }
+    .film #say { left: 36px; top: auto; bottom: 42px; padding: 0; background: none; opacity: 0; transform: translateY(10px); transition: opacity 0.4s, transform 0.4s; }
+    .film #say b { font-size: 38px; line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 7px; }
+    .film #say span { font-size: 19px; opacity: 0.94; }
+    .film #say.on, .film #code.on { opacity: 1; transform: none; }
+    #shade.on, #pins.on { opacity: 1 !important; }
+    #code { position: fixed; right: 36px; top: 112px; padding: 16px 22px 18px; border-radius: 14px; background: #0a0c0fe0; border: 1px solid #ffffff1f; font: 14px/1.62 Consolas, ui-monospace, monospace; white-space: pre; text-shadow: none; opacity: 0; transform: translateY(10px); transition: opacity 0.4s, transform 0.4s; }
+    #code em { font-style: normal; color: #ffb454; } #code i { font-style: normal; color: #8fa0ab; } #code u { text-decoration: none; color: #a8d8a0; }
+    #live { position: fixed; right: 36px; bottom: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+    #live b { display: block; font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
+    #live span { display: block; font-size: 14px; line-height: 1.5; white-space: pre; opacity: 0.92; }
+    #pins { position: fixed; inset: 0; opacity: 0; transition: opacity 0.4s; }
+    .pin { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity 0.3s; }
+    .pin::before { content: ""; position: absolute; left: -1px; bottom: 0; width: 2px; height: 50px; background: linear-gradient(to top, #fff, #fffc); box-shadow: 0 0 4px #0008; }
+    .pin div { position: absolute; left: -1px; bottom: 50px; padding: 7px 13px 8px; border-radius: 9px 9px 9px 0; background: #0a0c0fd0; border: 1px solid #ffffff24; white-space: nowrap; text-shadow: none; }
+    .pin b { display: block; font-size: 18px; font-weight: 600; line-height: 1.25; }
+    .pin span { display: block; font-size: 14px; line-height: 1.35; opacity: 0.92; font-variant-numeric: tabular-nums; }
+    .pin.left div { left: auto; right: -1px; border-radius: 9px 9px 0 9px; }
+    .pin.high1::before { height: 118px; } .pin.high1 div { bottom: 118px; } .pin.high2::before { height: 186px; } .pin.high2 div { bottom: 186px; }
     #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0c0e10; pointer-events: none; }
     #wait b { font-size: 34px; font-weight: 600; margin-bottom: 8px; }
     #wait span { opacity: 0.7; }
@@ -24,16 +54,32 @@
 <body>
   <canvas id="scene"></canvas>
   <div id="place"><b></b><span></span></div>
+  <div id="shade"></div>
+  <div id="pins"></div>
+  <div id="tag"><b>three.js</b><i>r188</i><span>unmodified, running natively on ThreeRT</span></div>
+  <div id="code"><em>import</em> * <em>as</em> THREE <em>from</em> <u>"three/webgpu"</u>;
+<em>import</em> { HybridRenderer } <em>from</em> <u>"@threert/three/hybrid"</u>;
+<em>import</em> { VirtualStore } <em>from</em> <u>"@threert/three/virtual"</u>;
+
+<em>const</em> renderer = <em>new</em> HybridRenderer(); <i>// a THREE.WebGPURenderer</i>
+<em>const</em> scene = <em>new</em> THREE.Scene();
+<em>const</em> store = <em>new</em> VirtualStore(renderer);
+
+renderer.setAnimationLoop(() =&gt; {
+  store.update(camera, innerHeight); <i>// streams, picks detail</i>
+  renderer.render(scene, camera);
+}); <i>// town.ts, abridged</i></div>
+  <div id="live"><b id="rate"></b><span id="rest"></span></div>
   <div id="say"><b></b><span></span></div>
   <div id="stats" style="display: none"></div>
-  <div id="keys">点击画面：转动视角    Esc：放开鼠标
-WASD 走路    Shift 跑    空格 跳
-F 飞行 / 步行（E、Q 升降，滚轮调速度）
-G 从街头一路升到整个东京
-C 跟随最近的车    V 环城飞行
-1–9、0 去十个地点    K 收起这份说明
-T 快速昼夜    N 换时段    [ ] 调时间
-R 换天气    H 性能数字</div>
+  <div id="keys">Click: look round    Esc: let the mouse go
+W A S D walk    Shift run    Space jump
+F fly or walk (E and Q up and down, wheel for speed)
+G from the street up to all of Tokyo
+C follow the nearest car    V flight round the city
+1 – 9, 0 ten places    K hide these keys
+T let time run    N next time of day    [ ] set it
+R weather    H numbers</div>
   <div id="wait"><b>Tokyo</b><span>Loading</span></div>
   <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © OpenStreetMap contributors</div>
 </body>

@@ -58,6 +58,8 @@ export class Sky {
   private readonly table: THREE.DataTexture; private readonly data = new Float32Array(AZ * EL * 2 * 4); private readonly made = new THREE.Vector3(9, 9, 9);
   private readonly sun = uniform(new THREE.Vector3(0, 1, 0)); private readonly lit = uniform(new THREE.Color()); private readonly high = uniform(new THREE.Color()); private readonly cover = uniform(0.4); private readonly gloom = uniform(0); private readonly night = uniform(0); private readonly drift = uniform(new THREE.Vector2(4, 0)); private readonly glow = uniform(new THREE.Color()); private readonly disc = uniform(0); private readonly dust = uniform(21e-6); private mist = -1; /** What light scattered again and again does to it: how much of its colour goes, and how much light comes with it. */ private readonly pale = uniform(0.32); private readonly more = uniform(1.15);
 
+  /** 1 where houses stand round the eye and hide the sky low over the ground, for light that no rays find out about. 0: the sky as it is. */
+  readonly skyline = uniform(0);
   constructor(scene: THREE.Scene, width = 512) {
     this.table = new THREE.DataTexture(this.data, AZ, EL * 2, THREE.RGBAFormat, THREE.FloatType); this.table.minFilter = this.table.magFilter = THREE.NearestFilter;
     const noise = new THREE.DataTexture(values, SIZE, SIZE, THREE.RedFormat); noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.minFilter = noise.magFilter = THREE.LinearFilter; noise.needsUpdate = true;
@@ -91,7 +93,7 @@ export class Sky {
       const deep: N = smoothstep(0.085, 0.165, y.negate()); return min(seen.mul(mix(float(1), y.mul(1.6).add(1).mul(deep.mul(-0.97).add(1)), step(y, 0))), 60);
     })();
     this.target = new THREE.RenderTarget(width, width / 2, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false }); const t = this.environment = this.target.texture; t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
-    const m = new THREE.NodeMaterial(), a: N = (uv() as N).x.sub(0.5).mul(2 * Math.PI), e: N = (uv() as N).y.sub(0.5).mul(Math.PI); m.fragmentNode = vec4(radiance(vec3(e.cos().mul(a.cos()), e.sin(), e.cos().mul(a.sin())), false), 1); this.quad = new THREE.QuadMesh(m);
+    const m = new THREE.NodeMaterial(), a: N = (uv() as N).x.sub(0.5).mul(2 * Math.PI), e: N = (uv() as N).y.sub(0.5).mul(Math.PI); /* Walls in the shade and in the sun, taken together, are a quarter as bright as the sky behind them. */ const over: N = smoothstep(0.15, 0.7, e.sin()), houses: N = mix(float(1), over.mul(0.79).add(0.21), step(0, e).mul(this.skyline as N)); m.fragmentNode = vec4(radiance(vec3(e.cos().mul(a.cos()), e.sin(), e.cos().mul(a.sin())), false).mul(houses), 1); this.quad = new THREE.QuadMesh(m);
     scene.environment = t; (scene as N).backgroundNode = vec4(radiance(positionWorldDirection, true), 1);
   }
 
@@ -118,17 +120,23 @@ export class Sky {
   jump() { this.begun = false; }
   /** Draws it. `to`: to the sun. `drift`: how far the clouds have gone. */
   update(renderer: THREE.WebGPURenderer, to: THREE.Vector3, { cover, rain, mist, night }: SkyState, drift: THREE.Vector2, dt = Infinity) {
-    const fresh = this.made.distanceToSquared(to) > 1e-8 || Math.abs(mist - this.mist) > 0.01 * (mist + 0.1); if (fresh) { const thick = smooth(0.3, 3, mist); this.pale.value = 0.32 - 0.2 * thick; this.more.value = 1.15 + 0.2 * thick; this.dust.value = dustOf(mist); this.scatter(to, this.dust.value); this.made.copy(to); this.mist = mist; }
+    // Light that is worked out in script follows the sun in every fourth frame: at the pace of a film that is a fortieth of a degree.
+    const due = !this.begun || !Number.isFinite(dt) || !(this.frame++ & 3), fresh = due && (this.made.distanceToSquared(to) > 1e-8 || Math.abs(mist - this.mist) > 0.01 * (mist + 0.1)); if (fresh) { const thick = smooth(0.3, 3, mist); this.pale.value = 0.32 - 0.2 * thick; this.more.value = 1.15 + 0.2 * thick; this.dust.value = dustOf(mist); this.scatter(to, this.dust.value); this.made.copy(to); this.mist = mist; }
     const light = sunlight(to, mist), above = sunlight(new THREE.Vector3(to.x, Math.min(1, to.y + 0.05), to.z), mist), day = smooth(-0.1, 0.06, to.y), bright = 0.62; this.direct.copy(light); this.sun.value.copy(to); this.lit.value.copy(light); this.high.value.copy(above).multiplyScalar(bright * day); this.cover.value = cover; this.gloom.value = rain; this.night.value = night; this.drift.value.copy(drift); this.glow.value.setRGB(0.0195 * night, 0.0178 * night, 0.0195 * night);
     // How much of the sun the clouds before it let through: soft, as they are far.
     const s = 2.1 / (Math.max(0, to.y) + 0.09), px = (to.x * s + drift.x) * 0.9, py = (to.z * s + drift.y) * 0.9; let dense = 0; for (const [a, b] of [[0, 0], [0.05, 0.02], [-0.03, 0.05], [-0.04, -0.04]]) dense += Math.max(0, fbm(px + a, py + b, 4) - threshold(cover)) * 5.5 / 4; const through = Math.exp(-dense * 2.6), low = smooth(0.03, 0.24, to.y); const mean = 1 - 0.62 * smooth(0.1, 0.8, cover), shines = (through * low + mean * (1 - low)) * 0.97 * (1 - smooth(0.8, 1, cover) * 0.96) + 0.03;
     // A cloud's edge is soft, and near the horizon there is always some cloud before the sun: its light swells and fades, but never flickers.
     this.shines += (shines - this.shines) * (Number.isFinite(dt) && this.begun ? 1 - Math.exp(-dt * 1.8) : 1); this.begun = true; this.disc.value = 900 * this.shines * smooth(-0.012, 0.002, to.y);
+    if (due) this.gather(to, above, cover, rain, mist, bright * day);
+    const was = renderer.getRenderTarget(); renderer.setRenderTarget(this.target); this.quad.render(renderer); renderer.setRenderTarget(was); void world;
+  }
+  private frame = 0;
+  /** What comes from all of the sky, and from low over the ground in each direction. `high`: how bright the clouds are. */
+  private gather(to: THREE.Vector3, above: THREE.Color, cover: number, rain: number, mist: number, high: number) {
     // The sum over the upper half, and the ring over the horizon.
-    const sum = [0, 0, 0], ring = [0, 0, 0], c = [0, 0, 0], h = Math.hypot(to.x, to.z), E = 8, A = 12, share = Math.min(1, smooth(0.15, 1, cover) * 1.05), veil = this.pale.value + cover * cover * 0.35, more = this.more.value, dark = 1 - 0.58 * rain, own = [above.r, above.g, above.b].map(v => v * bright * day);
+    const sum = [0, 0, 0], ring = [0, 0, 0], c = [0, 0, 0], h = Math.hypot(to.x, to.z), E = 8, A = 12, share = Math.min(1, smooth(0.15, 1, cover) * 1.05), veil = this.pale.value + cover * cover * 0.35, more = this.more.value, dark = 1 - 0.58 * rain, own = [above.r, above.g, above.b].map(v => v * high);
     for (let j = 0; j < E; j++) for (let i = 0; i < A; i++) { const el = (j + 0.5) / E * Math.PI / 2, az = (i + 0.5) / A * Math.PI, mu = Math.cos(el) * Math.cos(az) * h + Math.sin(el) * to.y, w = Math.sin(el) * Math.cos(el) * (Math.PI / 2 / E) * (2 * Math.PI / A); this.clear(el, az, mu, c); for (let k = 0; k < 3; k++) { const cloud = (own[k] * 0.62 + c[k] * 0.45) * dark * 0.8; sum[k] += (c[k] * (1 - share) + cloud * share) * w; } }
     /* Low over the ground light goes from grain to grain, and loses its colour on the way. */ const lost = Math.max(veil, 0.3 + 0.25 * smooth(0.3, 3, mist)); this.horizon.forEach((out, i) => { const az = (i / (this.horizon.length - 1)) ** AWAY * Math.PI; this.clear(HAZE, az, Math.cos(az) * h, c); for (let k = 0; k < 3; k++) ring[k] = c[k] * (1 - share * 0.4) + (own[k] * 0.62 + c[k] * 0.45) * dark * 0.8 * share * 0.4; const grey = 0.3 * ring[0] + 0.59 * ring[1] + 0.11 * ring[2], g = this.glow.value; out.set(ring[0] * (1 - lost) + grey * lost, ring[1] * (1 - lost) + grey * lost, ring[2] * (1 - lost) + grey * lost).multiplyScalar(more); out.x += g.r; out.y += g.g; out.z += g.b; });
     const pale = (v: number[], out: THREE.Color, extra: number[]) => { const grey = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]; out.setRGB(...v.map((x, k) => (x * (1 - veil) + grey * veil) * more + extra[k]) as [number, number, number]); }; const g = this.glow.value; pale(sum, this.irradiance, [g.r, g.g, g.b].map(v => v * 1.1));
-    const was = renderer.getRenderTarget(); renderer.setRenderTarget(this.target); this.quad.render(renderer); renderer.setRenderTarget(was); void world;
   }
 }
