@@ -13,7 +13,7 @@ What a survey knows comes in as data: the shape of a building, the way of a stre
 | Step | Program | What comes out |
 |---|---|---|
 | Textures, pictures | `bake/textures.ts`, `bake/signs.ts` | scanned relief at true scale; posters, goods, notices |
-| Parts | `bake/kit.ts` | 206 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
+| Parts | `bake/kit.ts` | 342 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
 | From afar | `bake/afar.ts` | blocks of 128 m, quarters of 512 m and districts of 2 km, over all 251 km². A wall is a few numbers (`bake/wall-code.ts`): its storeys and bays, the kind of windows, what is on the ground floor. The shader (`src/facade.ts`) draws windows, balconies and lit rooms from them. The districts have a file of their own, `whole.bin`: every visit reads its beginning |
 | Life | `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts` | lanes, crossings and pavements; traffic and lamps seen from the air; screens |
 | Cells | `bake/city.ts` | cells of 64 m: walls, ground, rooms, where the parts stand, what rays meet. The middle 50 km² have 12,607 of them; the city of the film and of the website has 400, 1.6 km² from Shibuya to Harajuku |

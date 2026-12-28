@@ -56,7 +56,7 @@ const POSTER: ((d: Dice, c: Ink) => string)[] = [
 const bright = ["#e63946", "#f4a100", "#ffd400", "#2a9d3f", "#0077b6", "#48bfe3", "#8338ec", "#ff5d8f", "#ffffff", "#f5efe0", "#1d3557", "#6a4c2f", "#111111", "#9bd770"];
 const goods = (from: number) => (d: Dice) => { let i = from; return grid(d, 8, 6, (x, y, w, h) => draw(i++, x, y, w, h, { rect, circle, oval, txt })); };
 const grid = (d: Dice, cols: number, rows: number, f: (x: number, y: number, w: number, h: number) => string) => { void d; let o = ""; const w = S / cols, h = S / rows; for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) o += f(i * w, j * h, w, h); return o; };
-const small = Object.fromEntries(await Promise.all(PHOTOS.map(async p => [p.id, (await sharp(new URL(`photos/${p.id}.jpg`, import.meta.url).pathname).resize(400, 400, { fit: "inside" }).jpeg({ quality: 85 }).toBuffer()).toString("base64")]))) as Record<string, string>;
+const small = Object.fromEntries(await Promise.all(PHOTOS.map(async p => [p.id, (await sharp(join(import.meta.dirname, `photos/${p.id}.jpg`)).resize(400, 400, { fit: "inside" }).jpeg({ quality: 85 }).toBuffer()).toString("base64")]))) as Record<string, string>;
 const WEEKLY = ["週刊東口", "月刊建築", "うまい店", "旅路", "ファッション", "鉄道の友", "猫びより", "音楽室", "カメラ", "将棋", "暮らし", "TRAIL", "EDIT", "散歩道"];
 /** What a shop has written on its board this morning: by hand, some of it larger and in colour, a drawing in what room was left, wiped and written over many times. */
 const TODAY: { head: string; under?: string; lines: [string, string][]; foot: string; draws: "cup" | "fish" | "mug" | "cake" | "bowl" | "way" | "leaf" }[] = [
@@ -138,7 +138,7 @@ list[NUMBERS] = { svg: numbers(new Dice(NUMBERS, 5)) }; list[FIRMS] = { svg: hau
 list.push(...(await fascias()).map(svg => ({ svg })));
 const bin = Buffer.alloc(list.length * S * S * 4), mean: number[][] = [];
 await Promise.all(list.map(async ({ svg, photo }, i) => {
-  const own = i >= PHOTOS[0].layer, about = PHOTOS.find(p => p.id === photo), file = new URL(`photos/${photo}.jpg`, import.meta.url).pathname, over = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${svg}</svg>`);
+  const own = i >= PHOTOS[0].layer, about = PHOTOS.find(p => p.id === photo), file = join(import.meta.dirname, `photos/${photo}.jpg`), over = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${svg}</svg>`);
   // A photograph by itself keeps all of it and is drawn out again on the board; one under words is cut to the square round its middle.
   const under = about && (own ? sharp(file).resize(S, S, { fit: "fill" }) : await (async () => { const w = Math.round(Math.max(S, S * about.aspect)), h = Math.round(w / about.aspect); return sharp(await sharp(file).resize(w, h).toBuffer()).extract({ left: Math.round(Math.max(0, Math.min(w - S, w * about.at[0] - S / 2))), top: Math.round(Math.max(0, Math.min(h - S, h * about.at[1] - S * 0.42))), width: S, height: S }).composite([{ input: over }]); })()), whole = await (under ?? sharp(over).resize(S, S)).png().toBuffer();
   // Row 0 is the bottom, as uv has it.
