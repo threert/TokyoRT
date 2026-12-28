@@ -49,6 +49,8 @@ npm run play
 | `data` | 4 min | 1.9 GB | 1.8 GB |
 | `bake` | 9 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
 
+A Windows laptop with a Core Ultra 9 285H and an RTX 5070 takes 6, 4 and some 20 minutes. The first start there takes over half a minute, while the driver compiles the shaders; later ones take 9 seconds.
+
 The memory goes with the threads: `THREADS=3 npm run bake` takes less of it and more time. A command that is stopped, or that fails for want of a network, goes on where it was when it is run again.
 
 ### More of the city
