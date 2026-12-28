@@ -62,3 +62,17 @@ followAnchor()
 
 const gpu = navigator.gpu ? navigator.gpu.requestAdapter().catch(() => null) : Promise.resolve(null)
 gpu.then((adapter) => { if (!adapter) root.classList.add('unsupported') })
+
+// The app opens a link of its own. A browser does not say when nothing did.
+for (const link of document.querySelectorAll('a[href^="threert:"]')) link.addEventListener('click', () => {
+  root.classList.remove('missed')
+  let left = false
+  const away = () => { left = true }
+  addEventListener('blur', away, { once: true })
+  document.addEventListener('visibilitychange', away, { once: true })
+  setTimeout(() => {
+    removeEventListener('blur', away)
+    document.removeEventListener('visibilitychange', away)
+    if (!left && document.hasFocus()) root.classList.add('missed')
+  }, 1600)
+})

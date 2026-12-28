@@ -39,7 +39,7 @@ export class Cascades extends (THREE as N).ShadowBaseNode {
     return (Fn as N)(() => {
       const lit: N = vec4(1).toVar(), rest: N = float(1).toVar();
       // The nearest map that has the place; over its last metres it goes over into the next one.
-      for (const { node, middle, reach } of this.maps) (If as N)(rest.greaterThan(0.001), () => { const inside: N = smoothstep(reach * 0.96, reach * 0.8, length((positionWorld as N).sub(middle))); (If as N)(inside.greaterThan(0), () => { lit.assign(mix(lit, (node as N), inside.mul(rest))); rest.mulAssign(inside.oneMinus()); }); });
+      for (const { node, middle, reach } of this.maps) (If as N)(rest.greaterThan(0.001), () => { const inside: N = smoothstep(reach * 0.96, reach * 0.8, length((positionWorld as N).sub(middle))); (If as N)(inside.greaterThan(0), () => { /* Each says how much it takes away: where two share a place, a shadow that both have is whole. */ lit.addAssign((node as N).sub(1).mul(inside.mul(rest))); rest.mulAssign(inside.oneMinus()); }); });
       return lit;
     })();
   }

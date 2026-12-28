@@ -27,11 +27,15 @@ function half(a: Uint8Array, size: number, count: number): Uint8Array {
 
 // A page has to know before it goes somewhere whether there is a street to stand in, or a city to be seen from the air only.
 const world = json("world.json"), index = read("index.bin"); world.detail = world.quarters.flatMap((q: any) => q.at ? JSON.parse(index.subarray(q.at[0], q.at[0] + q.at[1]).toString()).cells.flatMap((c: any) => [c.x, c.z]) : []); whole("world.json", world);
-for (const name of ["kit.json", "net.json", "screens.json", "flow.json", "terrain.bin", "walk.bin", "tops.bin", "ground.bin", "horizon.bin", "flow.bin"]) whole(name, name.endsWith(".json") ? json(name) : read(name));
+// The height of the ground to a centimetre: that packs to a third of what the numbers as they are do.
+const net = json("net.json"), high = read("terrain.bin"), metres = new Float32Array(high.buffer.slice(high.byteOffset, high.byteOffset + high.length)), least = metres.reduce((a, b) => Math.min(a, b)); if (metres.length !== net.terrain.w * net.terrain.h) throw new Error("terrain.bin is not in metres");
+net.terrain.min = least; net.terrain.max = least + 655.35; whole("net.json", net); whole("terrain.bin", new Uint8Array(Uint16Array.from(metres, v => Math.round((v - least) * 100)).buffer));
+for (const name of ["kit.json", "screens.json", "flow.json", "walk.bin", "tops.bin", "ground.bin", "horizon.bin", "flow.bin"]) whole(name, name.endsWith(".json") ? json(name) : read(name));
 const layers = json("layers.json"), signs = json("signs.json"), n = layers.layers.length;
 for (const [name, count, packed] of [["layers-a", n, layers.packed?.includes("a")], ["layers-b", n, layers.packed?.includes("b")], ["signs", signs.layers, signs.packed]] as const) {
   const size = name === "signs" ? signs.size : layers.size, small = packed ? read(`${name}.bc7`).subarray(size * size * count) : (await bc7(half(read(`${name}.bin`), size, count), size / 2, count)).bin, at = (size / 2) ** 2 * count;
-  whole(`${name}.bc7`, small); whole(`${name}.bin`, unpack(small.subarray(at, at + at / 4), size / 4, count));
+  // Without the largest of its sizes it is a quarter as much: with that the picture begins.
+  whole(`${name}.bc7`, small); whole(`${name}-small.bc7`, small.subarray(at)); whole(`${name}.bin`, unpack(small.subarray(at, at + at / 4), size / 4, count));
 }
 whole("layers.json", { ...layers, size: layers.size / 2, plain: layers.size / 4, packed: ["a", "b"] }); whole("signs.json", { ...signs, size: signs.size / 2, plain: signs.size / 4, packed: true });
 

@@ -1,0 +1,49 @@
+{
+  "name": "TokyoRT",
+  "id": "app.threert.tokyo",
+  "version": "1.0.0",
+  "build": 1,
+  "description": "251 km² of Tokyo from survey data. Stand at the crossing in Shibuya, walk the streets, or rise until the whole city is in sight. The city streams as you go: there is no loading screen on the way.",
+  "root": "web",
+  "entry": "web/threert/start.ts",
+  "html": "web/dist/threert.html",
+  "renderer": "hybrid",
+  "hybrid": {
+    "quality": "high",
+    "denoiser": "temporal",
+    "upscaler": "auto",
+    "targetFps": 60
+  },
+  "resolution": 900,
+  "poster": "web/site/media/shibuya-1280.webp",
+  "web": "https://tokyo.threert.app/play/",
+  "package": "https://tokyo.threert.app/threert/v1/",
+  "input": {
+    "gamepad": { "needs": ["input.buttons", "input.analog.left", "input.analog.right"] },
+    "touch": { "needs": ["input.touch"], "controls": "page" },
+    "keyboard": { "needs": ["input.text", "input.pointer"] }
+  },
+  "controls": { "gamepad": "standard" },
+  "guide": {
+    "hint": "Left stick walks · Right stick looks · A rises over the city · RB goes to the next place",
+    "start": "Move with the left stick and look with the right. Press A to rise from the street until all of Tokyo is in sight.",
+    "rows": [
+      ["Left stick / Right stick", "Walk / Look"],
+      ["A / B", "Rise over the city / Fly or walk"],
+      ["X / Y", "Weather / Time of day"],
+      ["LB / RB", "Previous place / Next place"],
+      ["LT / RT", "Down / Up, while flying"],
+      ["L3", "Run"],
+      ["Start / Select", "Tour / Places and keys"]
+    ]
+  },
+  "companion": {
+    "defaultTab": "controls",
+    "deck": [
+      { "label": "Rise", "action": "KeyG" },
+      { "label": "Tour", "action": "KeyV" },
+      { "label": "Time", "action": "KeyN" },
+      { "label": "Weather", "action": "KeyR" }
+    ]
+  }
+}

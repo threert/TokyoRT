@@ -6,15 +6,17 @@ import { SHOTS } from "../film/shots.ts";
 import { Pace } from "./pace.ts";
 import { Path } from "./path.ts";
 import { showing } from "./material.ts";
+import { fetched } from "./packed.ts";
 import { ALOFT, FLIGHT, PLACES, area, type Place } from "./places.ts";
 import { Thumbs } from "./touch.ts";
-import { Town } from "./town.ts";
+import { Town, where } from "./town.ts";
 import { Walls } from "./walls.ts";
 
 type Mode = "walk" | "fly" | "ride" | "tour" | "rise";
 /** A browser traces no rays and has less room: a coarser city, no larger than its picture needs, at the pace that the device can keep. */
-const web = !(globalThis as any).ThreeRT, BROWSER = web ? { memoryMiB: matchMedia("(pointer: coarse)").matches ? 384 : 704, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* At first the whole of the picture, then the fine things in it. */ early: 2.4, dots: 2.6e6, near: 50, open: [180, 480, 1800], coarse: 0.5, move: { cars: 140, people: 420, reach: 90 } } : {};
-const V = { start: web && !(globalThis as any).VIEW?.place, hour: 15.2, sweep: true, wet: 0, place: 0, mode: "walk" as Mode, move: {} as object | undefined, pixels: 1.3, memoryMiB: 2560, log: 0, /** Where a profile begins. */ from: undefined as number | undefined, early: 0, ...BROWSER, ...(globalThis as any).VIEW };
+const web = !(globalThis as any).ThreeRT, coarse = web && matchMedia("(pointer: coarse)").matches, BROWSER = web ? { memoryMiB: coarse ? 384 : /* The browser says 8 for all that have 8 GB and more. */ ((navigator as any).deviceMemory ?? 4) >= 8 ? 1216 : 704, sharp: !coarse, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* At first the whole of the picture, then the fine things in it. */ early: 4, dots: 2.6e6, near: 50, open: [180, 480, 1800], coarse: 0.5, move: { cars: 140, people: 420, reach: 90 } } : {};
+const base: string = (globalThis as any).VIEW?.base ?? await where(), /** The city comes over a line. */ line = web || /^https?:/.test(base), /** A client that reads it from the site: the picture is there soon, and gets finer from then on. */ LINE = line && !web ? { flightMiB: 24, pixels: 1.6, early: 3, memoryMiB: 2048 } : {};
+const V = { start: line && !(globalThis as any).VIEW?.place && !(globalThis as any).VIEW?.spot, hour: 15.2, sweep: true, wet: 0, place: 0, mode: "walk" as Mode, move: {} as object | undefined, pixels: 1.3, memoryMiB: 2560, log: 0, /** Where a profile begins. */ from: undefined as number | undefined, early: 0, ...BROWSER, ...LINE, ...(globalThis as any).VIEW, base };
 // How much of the screen's width is drawn, in one of the three ways in which DLSS enlarges by 1.7, 2 or 3: at 1280 by 720 what
 // a laptop's RTX 5070 draws in a sixtieth of a second wherever the flight goes, with time to spare.
 V.hybrid = { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto", ...V.hybrid };
@@ -29,18 +31,22 @@ const acts: Act[] = V.clip?.show ?? []; showing.on = acts.some(a => a.mode);
 const waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
 if (V.profile) { const g = (globalThis as any).__native?.gpu; if (g) g.profileHybrid = (p: any) => { (globalThis as any).PASS = p; }; }
 if (V.clip) for (const e of [$("#keys"), !V.hud && $("#place")]) if (e) e.style.display = "none"; if (V.hud && stats && !acts.length) Object.assign(stats.style, { display: "block", fontSize: "16px" }); if (acts.length) document.body.classList.add("film");
-const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go });
+const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go, FETCHED: fetched });
 
 /** What a browser gives up, from the first to the last. */
 const pace = web ? new Pace(V.steps ?? [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: V.pixels * p })), V.step0 ?? 2, s => { town.quality = s; }) : undefined; if (V.early) town.store.pixelError *= V.early;
 let mode: Mode = V.mode, heading = 0, tilt = 0, speed = 24, ride = -1, along = 0, place: Place | undefined; const at = new THREE.Vector3(), vel = new THREE.Vector3(), walls = new Walls((x, z) => net.height(x, z)), down = new Set<string>();
+/** When it went to a place far off, until that is there. */ let leapt = 0;
 const floor = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
 function go(p: Place) {
   // Where there are no streets one sees the place from the air, from as far behind it as it takes to look down at it.
   const high = p.up < ALOFT && !city.detailed(p.x, p.z), up = high ? ALOFT : p.up, down = high ? -24 : p.tilt ?? 0, back = high ? ALOFT / Math.tan(24 * Math.PI / 180) : 0; place = p; heading = (p.turn - 90) * Math.PI / 180; tilt = down * Math.PI / 180;
-  const x = p.x - Math.cos(heading) * back, z = p.z - Math.sin(heading) * back; at.set(x, floor(p.x, p.z) + up, z); vel.set(0, 0, 0); mode = up > 3 ? "fly" : "walk";
+  const x = p.x - Math.cos(heading) * back, z = p.z - Math.sin(heading) * back; if (Math.hypot(x - at.x, z - at.z) > 300) { town.leave(); leapt = performance.now(); } at.set(x, floor(p.x, p.z) + up, z); vel.set(0, 0, 0); mode = up > 3 ? "fly" : "walk";
 }
-if (PLACES[V.place]) go(PLACES[V.place]); if (V.mode) mode = V.mode;
+if (PLACES[V.place]) { at.set(PLACES[V.place].x, 0, PLACES[V.place].z); go(PLACES[V.place]); } if (V.mode) mode = V.mode;
+/** Where the viewer is, and in what weather: with this as `VIEW` it begins there. */
+if (web) (globalThis as any).WHERE = () => ({ spot: [at.x, at.y, at.z, heading, tilt], mode: mode === "walk" ? mode : "fly", hour: clock.hour, sky, cover: clock.cover, rain: clock.rain, mist: clock.mist, wet: clock.wet });
+if (V.spot) { [at.x, at.y, at.z, heading, tilt] = V.spot; place = undefined; }
 
 // A flight: positions along a smooth curve through the given points, at the speeds given there.
 const curve = FLIGHT.length > 2 ? new THREE.CatmullRomCurve3(FLIGHT.map(([x, z, up]) => new THREE.Vector3(x, net.height(x, z) + (city.detailed(x, z) ? up : Math.max(up, ALOFT)), z)), false, "centripetal") : undefined, length = (curve && (curve.arcLengthDivisions = 4000), curve?.getLength() ?? 0);
@@ -98,7 +104,7 @@ function press(code: string) {
   if (code === "KeyN") clock.hour = HOURS.find(h => h > clock.hour + 0.05) ?? HOURS[0];
   if (code === "KeyR") clock.turn(WEATHER[sky = (sky + 1) % WEATHER.length]); if (code === "KeyT") clock.pace = clock.pace ? 0 : 0.4; if (code === "KeyH" && stats) stats.style.display = stats.style.display === "none" ? "block" : "none"; if (code === "KeyK" && keysHelp) keysHelp.style.display = keysHelp.style.display === "none" ? "block" : "none";
 }
-let sky = 0;
+let sky: number = V.sky ?? 0; if (sky) clock.turn(WEATHER[sky]);
 addEventListener("keydown", e => { if (!e.repeat) press(e.code); down.add(e.code); if (e.code === "Space") e.preventDefault(); }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
 /** What a finger does that touches the picture. A mouse is taken by it, and turns the head until Esc lets it go. */
 const thumbs = new Thumbs(), look = (dx: number, dy: number) => { heading += dx; tilt = Math.max(-1.5, Math.min(1.5, tilt - dy)); }, button = (e: Event) => !!(e.target as Element | null)?.closest?.("button, a, .panel");
@@ -109,6 +115,12 @@ for (const over of ["pointerup", "pointercancel"] as const) addEventListener(ove
 document.querySelectorAll<HTMLElement>("[data-key]").forEach(b => b.addEventListener("click", () => { press(b.dataset.key!); b.blur(); }));
 addEventListener("wheel", e => { speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
 
+/** What the buttons of a pad do: rise, fly or walk, the weather, the time of day; the shoulders go from place to place, Start is the tour. */
+const PAD: Record<number, string> = { 0: "KeyG", 1: "KeyF", 2: "KeyR", 3: "KeyN", 9: "KeyV", 8: "KeyK" }, pressed = new Set<number>();
+function buttons(pad?: Gamepad | null) {
+  pad?.buttons.forEach((b, i) => { if (!b.pressed) { pressed.delete(i); return; } if (pressed.has(i)) return; pressed.add(i); if (PAD[i]) press(PAD[i]); if (i === 4 || i === 5) { const k = place ? PLACES.indexOf(place) : -1; go(PLACES[(k + (i === 5 ? 1 : -1) + PLACES.length) % PLACES.length]); } });
+}
+
 let step = 0;
 /** Walks: along the ground, round what stands in the way, over kerbs and steps. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
@@ -117,11 +129,11 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   const pace = Math.hypot(vel.x, vel.z); step += pace * dt * 2.1; return stands ? Math.min(1, pace / 1.7) * 0.016 : 0;
 }
 function move(dt: number) {
-  const pad = navigator.getGamepads?.().find(p => p), dead = (v = 0) => Math.abs(v) < 0.14 ? 0 : v, key = (...c: string[]) => c.some(k => down.has(k)) ? 1 : 0;
+  const pad = navigator.getGamepads?.().find(p => p), dead = (v = 0) => Math.abs(v) < 0.14 ? 0 : v; buttons(pad); const key = (...c: string[]) => c.some(k => down.has(k)) ? 1 : 0;
   heading += dead(pad?.axes[2]) * dt * 2.4; tilt = Math.max(-1.5, Math.min(1.5, tilt - dead(pad?.axes[3]) * dt * 1.8));
   if (thumbs.dx || thumbs.dy) { look(thumbs.dx * 0.0045, thumbs.dy * 0.0045); thumbs.dx = thumbs.dy = 0; }
   const f = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") - dead(pad?.axes[1]) + thumbs.y, s = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + dead(pad?.axes[0]) + thumbs.x, n = Math.max(1, Math.hypot(f, s)), c = Math.cos(heading), d = Math.sin(heading), run = !!key("ShiftLeft", "ShiftRight") || !!pad?.buttons[10]?.pressed || Math.hypot(thumbs.x, thumbs.y) > 0.97; let bob = 0;
-  if (mode === "walk") bob = walk(dt, (c * f - d * s) / n, (d * f + c * s) / n, run, !!key("Space") || !!pad?.buttons[0]?.pressed);
+  if (mode === "walk") bob = walk(dt, (c * f - d * s) / n, (d * f + c * s) / n, run, !!key("Space"));
   else if (mode === "fly") { const u = key("KeyE", "Space") - key("KeyQ", "ControlLeft") + (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0), v = speed * (run ? 3 : 1), h = Math.cos(tilt), k = 1 - Math.exp(-dt * 5); vel.lerp(new THREE.Vector3((c * f * h - d * s) / n * v, (Math.sin(tilt) * f / n + u) * v, (d * f * h + c * s) / n * v), k); at.addScaledVector(vel, dt); at.y = Math.max(at.y, net.height(at.x, at.z) + 0.4); }
   else if (mode === "tour") tour(dt); else if (mode === "rise") lift(dt);
   else { const car = town.movers?.traffic.cars[ride]; if (!car?.live) { mode = "walk"; } else { const x = (car.fx + car.bx) / 2, z = (car.fz + car.bz) / 2, h = Math.atan2(car.fz - car.bz, car.fx - car.bx), y = net.height(x, z), want = new THREE.Vector3(x - Math.cos(h) * 6.8, y + 2.5, z - Math.sin(h) * 6.8), k = 1 - Math.exp(-dt * 4); if (at.distanceTo(want) > 60) at.copy(want); at.lerp(want, k); const look = Math.atan2(z - at.z, x - at.x); heading += Math.atan2(Math.sin(look - heading), Math.cos(look - heading)) * k; tilt += (-0.12 - tilt) * k; } }
@@ -164,10 +176,11 @@ town.renderer.setAnimationLoop((time: number) => {
   if (V.trace && ready && !flown && !kept) kept = trace(town); kept?.begin();
   if (down.has("BracketLeft")) clock.hour = Math.max(5, clock.hour - dt * 0.6); if (down.has("BracketRight")) clock.hour = Math.min(23, clock.hour + dt * 0.6);
   if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
-  if (!ready && f > 8 && ((web ? town.there : town.settled) || now - since > 25000)) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
+  if (!ready && f > 8 && ((line ? town.there : town.settled) || now - since > (line ? 90000 : 25000))) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; town.complete(); if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
   if (V.clip && ready && lead <= 0 && risen < until) flown++; else if (V.clip && risen === until && flown > 0) { console.log(`clip over: ${spread(times.slice(-flown))}`); flown = -1; kept?.write(); kept = undefined; if (limbs) console.log(`tree\n${limbs.text()}`); if (V.memory) console.log(census()); console.log("clip closed"); }
   // What the page did when it was called; what the frame took from the last call to this one is `took`, of the frame before.
   if (flown > 0) kept?.end(f, risen * rise.length / 60, took);
+  if (line && leapt && ready) { const on = now - leapt < 400 || (!town.rough && now - leapt < 8000); document.body.classList.toggle("arriving", on); if (!on) leapt = 0; }
   const work = performance.now() - now; if (ready) { if (!V.hold) pace?.frame(took); busy += work; times.push(took); sum += took; worst = Math.max(worst, took); count++; if (took > 50) slow++; }
   if (now - since > (V.log || 500) && ready) {
     const r = town.report, up = at.y - net.height(at.x, at.z);

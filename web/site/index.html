@@ -31,6 +31,7 @@
       <a href="#stream" data-zh="流式加载">How it streams</a>
       <a href="#controls" data-zh="操作">Controls</a>
       <a href="https://github.com/threert/TokyoRT">GitHub ↗</a>
+      <a class="get" href="https://threert.dev/download/" data-zh="下载 ThreeRT">Get ThreeRT</a>
       <button id="language" type="button" lang="zh-Hans">中文</button>
     </nav>
   </header>
@@ -44,11 +45,14 @@
           <p class="lead" data-zh="从涩谷路口出发，走进街巷，或一路升空，直到整座城市尽收眼底。途中没有加载画面。">Start at the crossing in Shibuya. Walk the streets, or rise until the whole city is in sight. There is no loading screen on the way.</p>
           <div class="launch">
             <a href="/play/" class="solid" data-zh="网页漫游">Play in browser</a>
+            <a href="threert://github.com/threert/TokyoRT" class="open" data-zh="在 ThreeRT 中打开 ↗">Open in ThreeRT ↗</a>
             <button type="button" id="watch" aria-haspopup="dialog" data-zh="观看短片 1:52">Watch the film 1:52</button>
           </div>
-          <p class="note" data-zh="需要 WebGPU。开始前约下载 160 MB，之后边走边加载。">WebGPU · about 160 MB before it starts, then more as you go.</p>
+          <p class="note app"><span data-zh="免费的 ThreeRT 应用对同一座城市做光线追踪。">The free ThreeRT app ray traces the same city.</span> <a href="https://threert.dev/download/" data-zh="下载 ThreeRT">Get ThreeRT</a></p>
+          <p class="warn miss"><span data-zh="没有打开？">Didn’t open?</span> <a href="https://threert.dev/download/" data-zh="安装 ThreeRT 后重试">Install ThreeRT and try again.</a></p>
+          <p class="note" data-zh="网页需 WebGPU。开始前约下载 65 MB，之后边走边加载。">In the browser: WebGPU, about 65 MB before it starts, then more as you go.</p>
           <p class="note touch" data-zh="建议在电脑上体验，手机内存可能不够。">Best on a computer: a phone may run out of memory.</p>
-          <p class="warn no-gpu" data-zh="此浏览器没有启用 WebGPU。请换用新版 Chrome、Edge 或 Safari，也可以先看短片。">WebGPU is unavailable here. Use a current Chrome, Edge or Safari, or watch the film.</p>
+          <p class="warn no-gpu" data-zh="此浏览器没有启用 WebGPU。请换用新版 Chrome、Edge 或 Safari，或在 ThreeRT 中打开。">WebGPU is unavailable here. Use a current Chrome, Edge or Safari, or open the city in ThreeRT.</p>
         </div>
       </div>
     </section>
@@ -94,6 +98,11 @@ renderer.setAnimationLoop(() =&gt; {
           <input type="range" min="0" max="100" value="50" aria-label="Image comparison divider">
         </div>
       </figure>
+      <div class="launch">
+        <a href="threert://github.com/threert/TokyoRT" class="solid open" data-zh="在 ThreeRT 中打开 ↗">Open in ThreeRT ↗</a>
+        <a href="https://threert.dev/download/" data-zh="下载 ThreeRT：Mac、Windows、iPhone、Android">Get ThreeRT for Mac, Windows, iPhone or Android</a>
+      </div>
+      <p class="warn miss"><span data-zh="没有打开？">Didn’t open?</span> <a href="https://threert.dev/download/" data-zh="安装 ThreeRT 后重试">Install ThreeRT and try again.</a></p>
     </section>
     <section class="wrap route" id="day">
       <div class="intro">

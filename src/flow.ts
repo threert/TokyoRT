@@ -23,7 +23,7 @@ export class Flow {
   /** Where cars and people of their own are about: middle and radius. Nothing is drawn there from here. */ readonly hole = uniform(new THREE.Vector3(0, 0, 0));
   private readonly eye = new THREE.Vector3();
   static async load(base: string): Promise<Flow | undefined> {
-    const r = await fetch(`${base}/flow.json`).catch(() => undefined); if (!r?.ok) return undefined; const index = await r.json() as Index, data = new Float32Array(await (await fetch(`${base}/flow.bin`)).arrayBuffer()); return new Flow(index, data);
+    const r = await fetch(`${base}/flow.json`).catch(() => undefined); if (!r?.ok) return undefined; const index = await r.json() as Index, data = new Float32Array(await (await fetch(`${base}/flow.bin`, { priority: "low" })).arrayBuffer()); return new Flow(index, data);
   }
   private constructor(index: Index, data: Float32Array) {
     const { squares: S, step: STEP } = index, posts: N = ((storage as N)(new THREE.StorageBufferAttribute(data.slice(0, index.posts * 4), 4), "vec4", index.posts)).toReadOnly(), hole: N = this.hole;
@@ -54,6 +54,8 @@ export class Flow {
       this.squares.push({ box: box.expandByVector(new THREE.Vector3(800, 0, 800)), cars: mesh(shape, body, n, cars), beams: mesh(flat, beam, n, cars), lamps: mesh(dot, lamp, s.lamps[1], points(s.lamps)), beacons: mesh(dot, beacon, s.beacons[1], points(s.beacons)) });
     }
     void fract; void instanceIndex; void vec2;
+    // They come while somebody looks: see compile.ts.
+    for (const m of [body, beam, lamp, beacon]) m.name = "flow";
   }
   private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4();
   /** `simulated`: metres round the eye in which others draw the cars. */

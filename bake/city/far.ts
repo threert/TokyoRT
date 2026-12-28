@@ -1,7 +1,7 @@
 // The kit as it is seen from afar: each part with few triangles, for the merged tiles and for what rays meet.
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import type { MeshData } from "@threert/three/virtual";
-import { SIGN } from "../layers.ts";
+import { FACADE, SIGN } from "../layers.ts";
 
 const S = MeshoptSimplifier as any;
 export const ready = S.ready as Promise<void>;
@@ -12,7 +12,7 @@ export function reduced(m: MeshData, error: number, colour = 0.03, /** Also acro
   // Seams of normals are closed: afar a crease is as good as its bevel.
   let count = 0; const from: number[] = [];
   for (let i = 0; i < n; i++) {
-    const k = how === "bare" ? `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]}` : `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]},${m.surf![i * 4]},${m.surf![i * 4 + 1]},${m.surf![i * 4 + 2]},${m.surf![i * 4 + 3]}${m.surf![i * 4 + 3] === SIGN ? `,${uvs[i * 2]},${uvs[i * 2 + 1]},${m.paint![i * 4 + 1]}` : ""}`;
+    const k = how === "bare" ? `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]}` : `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]},${m.surf![i * 4]},${m.surf![i * 4 + 1]},${m.surf![i * 4 + 2]},${m.surf![i * 4 + 3]}${m.surf![i * 4 + 3] === SIGN ? `,${uvs[i * 2]},${uvs[i * 2 + 1]},${m.paint![i * 4 + 1]}` : /* A wall has its numbers: a corner of two walls is two. */ m.surf![i * 4 + 3] === FACADE ? `,${uvs[i * 2]},${uvs[i * 2 + 1]},${m.paint!.subarray(i * 4, i * 4 + 4)}` : ""}`;
     let j = id.get(k); if (j === undefined) { id.set(k, j = count++); from.push(i); }
     remap[i] = j;
   }

@@ -53,7 +53,9 @@ h2 { font-size: clamp(42px, 5vw, 82px); line-height: 1.07; margin-top: 18px }
 .note, .warn { color: #eee9df; font-size: 12px }
 .note a, .warn a, .text-link, .credits a { text-decoration: underline; text-underline-offset: .22em; text-decoration-color: #aaa7 }
 .warn { display: none; color: #ffcf94; margin-top: 7px }
-.unsupported .no-gpu { display: block }
+.missed .miss, .unsupported .no-gpu { display: block }
+nav .get { color: var(--accent) }
+#compare .launch { margin-top: 26px }
 .wrap:is(section), .sources { padding-block: clamp(62px, 7vw, 132px) }
 .intro { justify-content: space-between; gap: 36px; align-items: flex-end; margin-bottom: 42px }
 .intro > p, .guide p:not(.overline) { color: var(--muted); max-width: 26em; font-size: clamp(15px,1.15vw,19px); line-height: 1.65 }

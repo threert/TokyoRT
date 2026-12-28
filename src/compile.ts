@@ -3,7 +3,7 @@
 // drawn with one that is not there yet is left out of the picture until it is. Small ones, of which much is drawn once and kept
 // (pictures' smaller sizes, the sky's light), are waited for as ever.
 type Later = { label: string; real?: GPURenderPipeline };
-const LARGE = /^renderPipeline_Mesh(Standard|Physical)NodeMaterial/;
+const LARGE = /^renderPipeline_(Mesh(Standard|Physical)NodeMaterial|flow)/;
 /** `pending`: how many are being made. */
 export function compileAside(device: GPUDevice): { pending: number } {
   const state = { pending: 0 }, at_once = device.createRenderPipeline.bind(device);

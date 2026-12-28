@@ -4,17 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>TokyoRT · Play</title>
+  <!--browser-->
   <meta name="description" content="Walk and fly through 251 km² of Tokyo in the browser, streamed as virtual geometry and drawn by three.js.">
   <meta name="theme-color" content="#0b0e12">
   <link rel="canonical" href="https://tokyo.threert.app/play/">
   <meta property="og:title" content="TokyoRT · Play">
   <meta property="og:image" content="https://tokyo.threert.app/card.jpg">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!--/browser-->
   <link rel="stylesheet" href="play.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <!--browser-->
   <a id="home" href="/" aria-label="TokyoRT home"><img src="/favicon.svg" alt="" width="22" height="22">TokyoRT</a>
+  <button type="button" id="app" aria-expanded="false" aria-controls="native"><img src="/favicon.svg" alt="" width="18" height="18"><b>Open in ThreeRT</b><small>ray traced</small></button>
+  <section id="native" class="panel" hidden>
+    <figure><img src="/media/native-800.webp" width="800" height="450" loading="lazy" alt="The same street in ThreeRT, ray traced"><figcaption>ThreeRT, ray traced</figcaption></figure>
+    <h2>This page rasterizes the city</h2>
+    <p>The free ThreeRT app traces the light: soft shadows, wet streets that reflect the signs, light that bounces between walls. It opens this same city and streams it as you go.</p>
+    <div class="ways"></div>
+  </section>
+  <!--/browser-->
   <div id="stats" style="display: none"></div>
   <div id="place"><b></b><span></span></div>
   <div id="stick" aria-hidden="true"><i></i></div>
@@ -41,9 +52,14 @@
       <dt>Gamepad</dt><dd>sticks to walk and look, triggers to go down and up</dd>
     </dl>
   </section>
-  <div id="wait"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small></div>
-  <div id="sorry" class="panel" hidden><b></b><p></p><p><a href="/">Back to TokyoRT</a> · <a href="https://threert.dev/download/">Get ThreeRT</a></p></div>
-  <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="/#credits">all credits</a></div>
+  <div id="wait"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small><!--browser--><div class="aside"><p>Or see it ray traced, in the free app</p><div class="ways"></div></div><!--/browser--></div>
+  <!--browser-->
+  <div id="sorry" class="panel" hidden><b></b><p></p><p>The free ThreeRT app opens the same city, ray traced:</p><div class="ways"></div><p><a href="/">Back to TokyoRT</a> · <a href="/#film">Watch the film</a></p></div>
+  <!--/browser-->
+  <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://tokyo.threert.app/#credits">all credits</a></div>
+  <!--browser-->
+  <script type="module" src="app.js"></script>
   <script type="module" src="start.js"></script>
+  <!--/browser-->
 </body>
 </html>

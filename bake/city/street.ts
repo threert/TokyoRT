@@ -54,7 +54,8 @@ export function street(b: Builder, city: City) {
   furniture(b, city);
 }
 
-function prop(b: Builder, city: City, p: Prop) {
+/** What stands in a street. */
+export function prop(b: Builder, city: City, p: Prop) {
   /* What is tall has no place under a bridge. */ if ((p.kind === 1 || p.kind === 2 || p.kind === 4) && overhead(city, p.x, p.z) < city.ground(p.x, p.z) + (p.kind === 1 ? 12.2 : p.kind === 2 ? 8.6 : 6.6)) return;
   const { rot } = p, d = new Dice(p.x, p.z, p.kind), at = p.kind === 5 || p.kind === 15 ? [p.x, p.z] : stand(city, p.x, p.z); if (!at) return; const [x, z] = at, y = floor(city, x, z), put = (n: string, turn = rot, o = {}) => b.put(n, x, y, z, turn, o);
   if (p.kind === 0) { if (overhead(city, x, z) === Infinity) tree(b, city, { ...p, x, z }, d); }
@@ -97,13 +98,18 @@ export const one = (kind: string, x: number, z: number): string => { const k = n
 /** No two trees of a street are equally green: one stands drier, one in more shade, one has had more of the salt from the road. */
 const leafy = (x: number, z: number, tone: number): number => { const d = new Dice(x, z, 325), k = tone * d.range(0.72, 1.02), warm = d.range(-0.09, 0.13), c = (v: number) => Math.min(255, Math.max(0, Math.round(v * k))); return c(242 * (1 + warm)) << 16 | c(240) << 8 | c(222 * (1 - warm * 1.4)); };
 const SPECIES = ["zelkova", "ginkgo", "camphor", "cherry", "oak"];
-function tree(b: Builder, city: City, p: Prop, d: Dice) {
+/** What grows at a place, and how large it is. In a street some have died: their pit is empty, or a young one stands there. */
+export function grown(p: Prop, d: Dice) {
   // One kind along a street; the parks mix them.
   const block = new Dice(Math.floor(p.x / 170), Math.floor(p.z / 170), 5), park = p.variant > 1, kinds = [[3, "zelkova"], [2.2, "ginkgo"], [0.5, "mast"], [2, "camphor"], [2.6, "oak"], [0.9, "cherry"]] as const, row = block.weigh(kinds), /* One in twenty came later, after its neighbours, and from another nursery. */ late = new Dice(p.x, p.z, 333), kind = one(park ? d.pick(SPECIES) : late.chance(0.05) ? late.weigh(kinds) : row, p.x, p.z);
-  // In a street some have died: their pit is empty, with weeds in it, or a young one stands there, tied to posts.
   const fate = park ? 1 : new Dice(p.x, p.z, 243).next(), gone = fate < 0.035, young = !gone && fate < 0.13;
-  const y = floor(city, p.x, p.z), s = young ? p.scale * d.range(0.5, 0.68) : park ? p.scale * d.range(0.94, 1.2) : Math.max(0.86, p.scale * d.range(0.82, 1.12)), wide = park || young ? s : s * d.range(0.78, 0.94), size = { sx: wide, sy: s, sz: wide }, turn = d.range(0, 6.28), tone = d.range(0.85, 1.1), c = (v: number) => Math.min(255, Math.round(v * tone));
-  if (!gone) b.put(`tree.${kind}`, p.x, y - 0.03, p.z, turn, size); if (!gone) b.put(`leaf.${kind}`, p.x, y - 0.03, p.z, turn, { ...size, tint: leafy(p.x, p.z, tone) });
+  const s = young ? p.scale * d.range(0.5, 0.68) : park ? p.scale * d.range(0.94, 1.2) : Math.max(0.86, p.scale * d.range(0.82, 1.12)), wide = park || young ? s : s * d.range(0.78, 0.94), size = { sx: wide, sy: s, sz: wide }, turn = d.range(0, 6.28), tone = d.range(0.85, 1.1);
+  return { kind, size, turn, gone, young, block, tint: leafy(p.x, p.z, tone) };
+}
+function tree(b: Builder, city: City, p: Prop, d: Dice) {
+  // An empty pit has weeds in it, and a young tree is tied to posts.
+  const { kind, size, turn, gone, young, block, tint } = grown(p, d), y = floor(city, p.x, p.z);
+  if (!gone) b.put(`tree.${kind}`, p.x, y - 0.03, p.z, turn, size); if (!gone) b.put(`leaf.${kind}`, p.x, y - 0.03, p.z, turn, { ...size, tint });
   if (city.kindAt(p.x, p.z) === WALK) {
     // Its pit in the pavement.
     const r = 0.62, k = overRoad(city, p.x, p.z, 0, 3), tx = Math.cos(k), tz = -Math.sin(k), o: V3 = [p.x, y, p.z]; if (young) b.put("prop.stakes", p.x, y, p.z, k + d.range(-0.1, 0.1));

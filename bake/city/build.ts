@@ -35,6 +35,8 @@ export class Builder {
     this.surf.push(m.tint[0], m.tint[1], m.tint[2], m.layer); this.paint.push(m.rough, cavity, edge, m.extra); if (m.far) this.afar.push([i, m.far]);
     return i;
   }
+  /** Another mesh about the same origin. */
+  add(m: MeshData) { const at = this.pos.length / 3; for (const [to, from] of [[this.pos, m.position], [this.nor, m.normal], [this.surf, m.surf!], [this.paint, m.paint!], [this.uv, m.uv!]] as const) for (const v of from) to.push(v); for (const i of m.index) this.idx.push(at + i); }
   /** Light that only rays meet: what the lamps of a room give together. */
   get glows(): Builder { return this.lit ??= new Builder(this.ox, this.oz); } lit?: Builder;
   /** Runs of the index that lie in rooms: nobody sees them from afar. */

@@ -15,18 +15,18 @@ import { RayGroup, ShapeStream, type RayShape, type ReadRange } from "@threert/t
 /** Triangles for rays as shell.ts packs them. */
 type Shell = { offset: number; bytes: number; vertices: number; indices: number; min: [number, number, number]; size: [number, number, number] };
 type Flat = Omit<MeshRecord, "name" | "steps"> & { steps: number[] };
-type Known = { x: number; z: number; mesh: Flat; rays: Shell; /** Where the list of what lies in it is. */ at?: [number, number] };
+type Known = { x: number; z: number; mesh: Flat; /** Of a block: the crowns of its trees. */ leaves?: Flat; rays: Shell; /** Where the list of what lies in it is. */ at?: [number, number] };
 type CellRecord = { x: number; z: number; near: Flat; far: Flat; leaves?: Flat; shade: Shell; side: { offset: number; bytes: number; shells: Shell[]; placed: number; parts: number } };
 type World = { version: number; /** Metres inside which there is room for the parts of all cells. */ near?: number; cell: number; block: number; quarter: number; district: number; pieces: string[]; /** Those that rays meet as they are. */ crowns?: string[]; capacity: number[]; sizes: Record<string, Record<number, number>>; districts: Known[]; quarters: Known[]; /** The cells that there are, x and z in turn, if not all of the city has them. */ detail?: number[]; attribution: string[] };
 
 /** A square of the city that is one mesh from afar: a district (3), a quarter (2) or a block (1). */
 class Square {
-  readonly box: THREE.Box3; readonly record: MeshRecord; readonly shell?: Shell; readonly at?: [number, number];
-  distance = Infinity; part?: VirtualPart; /** The square it lies in. */ parent?: Square; children: Square[] = []; cells: Cell[] = [];
+  readonly box: THREE.Box3; readonly record: MeshRecord; readonly leaves_?: MeshRecord; readonly shell?: Shell; readonly at?: [number, number];
+  distance = Infinity; part?: VirtualPart; leaves?: VirtualPart; /** The square it lies in. */ parent?: Square; children: Square[] = []; cells: Cell[] = [];
   /** What lies in it is drawn in its place. */ open = false; /** Rays meet what lies in it. */ deep = false; /** It is drawn, as itself or as what lies in it. */ on = false;
   rays?: Shade; asked = false; called = false;
   readonly level: number; readonly origin: THREE.Vector3;
-  constructor(level: number, size: number, k: Known) { this.level = level; this.origin = new THREE.Vector3(k.x * size, 0, k.z * size); this.record = full(k.mesh, ["cell", "block", "quarter", "district"][level]); this.box = boxOf(this.record, this.origin); if (k.rays.indices) this.shell = k.rays; this.at = k.at; }
+  constructor(level: number, size: number, k: Known) { this.level = level; this.origin = new THREE.Vector3(k.x * size, 0, k.z * size); this.record = full(k.mesh, ["cell", "block", "quarter", "district"][level]); if (k.leaves) this.leaves_ = full(k.leaves, "crowns"); this.box = boxOf(this.record, this.origin); if (k.rays.indices) this.shell = k.rays; this.at = k.at; }
 }
 /** A shell in the scene of the rays, from `since` on: the number of a frame. They meet it in the frame `lit`. */
 type Shade = { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; triangles: number; shape?: RayShape; since: number; lit: number };
@@ -58,6 +58,8 @@ const PASSING = 0.8;
 const BEFORE = 0.004;
 /** Leaves by the thousand hide an error that would show along the edge of a wall. */
 const FOLIAGE = (globalThis as any).VIEW?.leafy ?? 0.4;
+/** Paint and rims show an error that a wall would not. */
+const PARKED = 3;
 /** Rays from a leaf pass so many metres before they meet anything. To them a bush is a few leaves as large as a hand or two. */
 const THICKET = 0.45;
 /** Metres inside which rays meet what lies in a block, a quarter, a district; and beyond which they meet nothing. A block is
@@ -106,7 +108,7 @@ export class CityStream {
   readonly group = new THREE.Group();
   /** What only rays meet. */
   readonly traced: RayGroup | Shells;
-  readonly stats = { near: 0, far: 0, rays: 0, parts: 0, waiting: 0, changes: 0, missing: 0, squares: 0, /** That rays may meet. */ triangles: 0, /** Shells that are being made ready for rays. */ unlit: 0 };
+  readonly stats = { near: 0, far: 0, rays: 0, parts: 0, waiting: 0, /** Of those, the ones that one stands in. */ close: 0, changes: 0, missing: 0, squares: 0, /** That rays may meet. */ triangles: 0, /** Shells that are being made ready for rays. */ unlit: 0 };
   private readonly districts: Square[] = []; private readonly quarters = new Map<string, Square>();
   /** Those near enough to be looked at in this frame, and the cells among them by distance. */ private readonly live: Square[] = []; private order: Cell[] = []; private around: Cell[] = [];
   /** The kit, by the number of the part, and one of each pool of places. */
@@ -132,7 +134,7 @@ export class CityStream {
 
   private constructor(renderer: THREE.WebGPURenderer, store: VirtualStore, world: World, reads: CityStream["reads"], materials: CityMaterials, o: CityOptions) {
     this.store = store; this.world = world; this.reads = reads; this.materials = materials; this.shapes = new ShapeStream(renderer, { color: LINEAR, first: GLOW });
-    this.raster = !!o.raster; this.deep = this.raster ? SHADOWS.deep : DEEP; this.most_ = this.raster ? SHADOWS.triangles : RAY_TRIANGLES; this.reach = this.last_ = this.raster ? SHADOWS.last : LAST; this.traced = this.raster ? new Shells() : new RayGroup(materials.traced); this.traced.layers.set(RAYS);
+    this.raster = !!o.raster; this.shading = !this.raster; this.deep = this.raster ? SHADOWS.deep : DEEP; this.most_ = this.raster ? SHADOWS.triangles : RAY_TRIANGLES; this.reach = this.last_ = this.raster ? SHADOWS.last : LAST; this.traced = this.raster ? new Shells() : new RayGroup(materials.traced); this.traced.layers.set(RAYS);
     this.tiles = new VirtualBatch(materials.tile, { userData: { threeRTTraced: false }, sizes: [1024, 4096, 16384, 65536], ...SPANS() }); this.canopies = new VirtualBatch(materials.canopy, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, sizes: [2048, 16384], ...SPANS() });
     this.pieces = new VirtualBatch(materials.piece, { userData: { threeRTTraced: false }, instanced: { piece: 4 }, sizes: this.raster ? [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] : [256, 1024, 4096, 16384, 32768] }); this.leaves = new VirtualBatch(materials.leaf, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, instanced: { piece: 4 }, sizes: this.raster ? [256, 1024, 4096, 16384, 32768] : [2048, 16384] });
     this.panes = new Panes(materials.glass, Math.max(16, world.capacity[world.pieces.indexOf("glass.pane")] ?? 0));
@@ -160,13 +162,12 @@ export class CityStream {
     const { tile, canopy, piece, leaf } = this.materials, { sizes, pieces, capacity } = this.world, rooms = [tile, canopy, piece, leaf].map(() => new Map<number, number>());
     /* With a shorter reach there are fewer of all. A browser keeps a word of each cluster that could be there, twice. */ const less = this.raster ? Math.min(1, (this.near / (this.world.near ?? 90)) ** 2 * 0.55) : 1, few = this.raster ? 0.34 : 1; const add = (k: number, bucket: number, n: number) => rooms[k].set(bucket, (rooms[k].get(bucket) ?? 0) + n), leafy = (i: number) => pieces[i].startsWith("leaf"), size = (b: VirtualBatch, g: VirtualGeometry) => b.sizeFor(g.record.steps.at(-1)!.clusters);
     // As many as can be alive at a time: cells within half a kilometre, blocks within one, quarters within three.
-    for (const [k, what, most] of [[0, "near", 56 * few], [0, "far", 420 * few], [1, "leaves", 420 * few], [0, "block", 420], [0, "quarter", 260], [0, "district", 1e9]] as const) for (const [b, n] of Object.entries(sizes[what] ?? {})) add(k, (k ? this.canopies : this.tiles).sizeFor(+b), Math.min(Math.ceil(most), n));
+    for (const [k, what, most] of [[0, "near", 56 * few], [0, "far", 420 * few], [1, "leaves", 420 * few], [1, "crowns", 420], [0, "block", 420], [0, "quarter", 260], [0, "district", 1e9]] as const) for (const [b, n] of Object.entries(sizes[what] ?? {})) add(k, (k ? this.canopies : this.tiles).sizeFor(+b), Math.min(Math.ceil(most), n));
     kit.forEach((g, i) => { if (g) add(leafy(i) ? 3 : 2, size(leafy(i) ? this.leaves : this.pieces, g), Math.max(16, Math.ceil(capacity[i] * less))); });
     [tile, canopy, piece, leaf].forEach((m, k) => { m.userData.threeRTRoom = (clusters: number) => rooms[k].get(clusters); });
     this.tiles.warm(rooms[0].keys()); this.canopies.warm(rooms[1].keys());
-    for (const [k, batch, whats] of [[0, this.passing, ["far", "block", "quarter"]], [1, this.wilting, ["leaves"]]] as const) { batch.material.userData.threeRTRoom = () => 64; this.largest[k] = Math.max(1, ...whats.flatMap(w => Object.keys(sizes[w] ?? {}).map(Number))); batch.warm([this.largest[k]]); }
-    // One crown of each kind stands by, out of the rays' way. What rays read of it is tens of megabytes, too much for the frame in which the first tree comes near.
-    for (const g of this.crowns.values()) this.traced.place(g, new THREE.Matrix4());
+    for (const [k, batch, whats] of [[0, this.passing, ["far", "block", "quarter"]], [1, this.wilting, ["leaves", "crowns"]]] as const) { batch.material.userData.threeRTRoom = () => 64; this.largest[k] = Math.max(1, ...whats.flatMap(w => Object.keys(sizes[w] ?? {}).map(Number))); batch.warm([this.largest[k]]); }
+    if (!this.raster) this.stand_by();
     // Those of one size and one material share a draw and its places.
     const pools = new Map<string, number>(), pool = (key: string, kind: Kind) => { if (!pools.has(key)) pools.set(key, this.pools.push(kind) - 1); kind.pool = pools.get(key)!; return kind; };
     this.kinds = kit.map((g, i) => {
@@ -175,12 +176,17 @@ export class CityStream {
       return pool(`${leafy(i)} ${size(batch, g)}`, { place: (m, at) => copies.place(m, at), value: (c, name, v, at) => copies.value(c, name, v, at), withdraw: c => copies.withdraw(c), get left() { return copies.left; }, pool: 0, round: [hypot(Math.abs(r.center[0]) + r.size[0] / 2, Math.abs(r.center[2]) + r.size[2] / 2), r.center[1] - r.size[1] / 2, r.center[1] + r.size[1] / 2] });
     });
   }
+  /** One crown of each kind stands by, out of the rays' way. What rays read of it is tens of megabytes, too much for the frame in which the first tree comes near. */
+  private stand_by() { for (const g of this.crowns.values()) this.traced.place(g, new THREE.Matrix4()); }
+  /** Where only shadows are made of the shells, the picture is there before them: nothing is read for them until this is called. */
+  shade() { const grow = this.unshaded.splice(0); if (this.shading) return; void Promise.all(grow.map(f => f().catch(e => console.warn(e)))).then(() => { this.stand_by(); this.shading = true; }); }
+  private shading = false; private readonly unshaded: (() => Promise<void>)[] = [];
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   /** Shells of the cells within `reach` metres, as rays meet them. */
   *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z }; }
   /** Is there nothing at all at some place? What stands for it from afar will do. */
-  get bare(): boolean { const none = (s: Square): boolean => s.open ? s.children.some(none) || s.cells.some(c => c.shown === "none") : !this.resident(s.part); return this.districts.some(none); }
+  get bare(): boolean { const none = (s: Square): boolean => s.open ? s.children.some(none) || s.cells.some(c => c.shown === "none") : !this.whole(s); return this.districts.some(none); }
   /** Can one stand here, or is there only what is seen from afar? */
   detailed(x: number, z: number): boolean { const { cell, detail } = this.world; if (!detail) return true; this.streets ??= new Set(Array.from({ length: detail.length / 2 }, (_, i) => `${detail[i * 2]}_${detail[i * 2 + 1]}`)); return this.streets.has(`${Math.floor(x / cell)}_${Math.floor(z / cell)}`); }
   private streets?: Set<string>;
@@ -198,14 +204,14 @@ export class CityStream {
       if (name === "glass.pane") return undefined;
       const r = kit.index.meshes.find(m => m.name === name)!, d = createDecoded(r, 1);
       decodeStep(r, 0, await kit.read(r.offset, r.steps[0].bytes), d);
-      if (this.world.crowns?.includes(name)) this.crowns.set(i, await crown(kit, r, this.raster ? SHADOWS.crown : CROWN));
-      return this.store.geometry(r, kit.read, cutMesh(d, r.steps[0].error), { errorScale: name.startsWith("leaf") ? FOLIAGE : 1 });
+      if (this.world.crowns?.includes(name)) { const grow = async () => { this.crowns.set(i, await crown(kit, r, this.raster ? SHADOWS.crown : CROWN)); }; if (this.raster) this.unshaded.push(grow); else await grow(); }
+      return this.store.geometry(r, kit.read, cutMesh(d, r.steps[0].error), { errorScale: name.startsWith("leaf") ? FOLIAGE : name.startsWith("car.") ? PARKED : 1 });
     }));
   }
 
   /** The distance that a square needs its detail for: its own, or that at which it comes back in place of what lies in it. Well
    *  inside of that it needs nothing. */
-  private shown(s: Square): number { const limit = this.openTo[s.level]; return !s.open ? s.distance : s.distance < limit * 0.7 ? Infinity : Math.max(s.distance, limit * 0.95); }
+  private shown(s: Square): number { const limit = this.openTo[s.level]; /* Over a line what gives way at that distance is not read as finely as it is near by: what takes its place comes the sooner. */ return !s.open ? this.raster && (s.children.length || s.cells.length) ? Math.max(s.distance, limit * 0.8) : s.distance : s.distance < limit * 0.7 ? Infinity : Math.max(s.distance, limit * 0.95); }
 
   /** Before `store.update`, once a frame, `dt` seconds after the last. `ms`: how long it may take over what can wait. */
   update(eye: THREE.Vector3, dt: number, ms = 2) {
@@ -215,7 +221,7 @@ export class CityStream {
     // Drawing and rays take turns: neither is any the worse for a sixtieth of a second.
     const turn = patient ? 0 : this.turns ^= 1;
     if (patient || turn) this.arrange(eye, start, ms, patient);
-    if (patient || !turn) { this.cast(patient); this.release(); }
+    if (patient || !turn) { if (this.shading) this.cast(patient); this.release(); }
     this.haunt(eye, dt); this.passing.update(); this.wilting.update();
     this.tiles.update(); this.canopies.update(); this.pieces.update(); this.leaves.update(); this.panes.update();
     this.measure(eye, this.order);
@@ -243,7 +249,7 @@ export class CityStream {
   /** What is drawn of what. */
   private arrange(eye: THREE.Vector3, start: number, ms: number, patient: boolean) {
     const { stats, live } = this;
-    stats.near = stats.far = stats.rays = stats.parts = stats.waiting = stats.missing = 0;
+    stats.near = stats.far = stats.rays = stats.parts = stats.waiting = stats.close = stats.missing = 0;
     live.length = 0; this.order.length = 0; for (const d of this.districts) this.visit(d, eye);
     stats.squares = live.length; this.order.sort((a, b) => a.distance - b.distance);
     this.approach(start, ms, patient);
@@ -251,10 +257,10 @@ export class CityStream {
     for (let i = live.length - 1; i >= 0; i--) {
       const s = live[i], limit = this.openTo[s.level], want = s.distance < limit * (s.open ? 1.12 : 1);
       // It comes back once it is as fine as it has to be, or at any rate when it is far off.
-      if (!want && s.open && !(this.resident(s.part) && (s.distance > limit * 1.4 || this.store.replaces(s.part!)))) continue;
-      const open: boolean = want && (s.level === 1 ? s.cells.length > 0 && s.cells.every(c => c.shown === "near" || (c.shown === "far" && (s.open || this.store.replaces(c.far!, s.part)))) : s.children.length > 0 && s.children.every(c => c.open || (this.resident(c.part) && (s.open || this.store.replaces(c.part!, s.part)))));
-      if (open === s.open) { if (open && s.part && this.ghosts.length) this.ghosts.find(g => g.of === s.part && g.comes && (g.comes = false)); continue; }
-      if (!patient && s.on && s.part) { if (open) this.ghost(s.part, false); else if (!this.come(s.part)) continue; }
+      if (!want && s.open && !(this.whole(s) && (s.distance > limit * 1.4 || this.store.replaces(s.part!)))) continue;
+      const open: boolean = want && (s.level === 1 ? s.cells.length > 0 && s.cells.every(c => c.shown === "near" || (c.shown === "far" && (s.open || this.store.replaces(c.far!, s.part)))) : s.children.length > 0 && s.children.every(c => c.open || (this.whole(c) && (s.open || this.store.replaces(c.part!, s.part)))));
+      if (open === s.open) { if (open && s.part && this.ghosts.length) for (const g of this.ghosts) if (g.comes && (g.of === s.part || g.of === s.leaves)) g.comes = false; continue; }
+      if (!patient && s.on && s.part) { if (open) { this.ghost(s.part, false); this.ghost(s.leaves, false); } else if (!this.come(s.part, s.leaves)) continue; }
       s.open = open; stats.changes++;
     }
     for (const d of this.districts) this.reveal(d, true);
@@ -265,7 +271,7 @@ export class CityStream {
     if (s.level === 2 && !s.called && s.at && s.distance < limit * 1.35 && this.flying < 16) void this.survey(s);
     // By number, here and in what else goes through all of the city in every frame: a loop over a list makes an object each time.
     for (let k = 0; k < s.children.length; k++) {
-      const c = s.children[k]; if (near && !c.part) c.part = this.stand(this.tiles, c.record, this.reads.afar, c.origin, () => this.shown(c), this.coarse, c.level);
+      const c = s.children[k]; if (near && !c.part) c.part = this.stand(this.tiles, c.record, this.reads.afar, c.origin, () => this.shown(c), this.coarse, c.level); if (near && c.leaves_ && !c.leaves) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.afar, c.origin, () => this.shown(c), FOLIAGE);
       if (c.part || c.asked || c.children.length || c.cells.length) this.visit(c, eye);
     }
     if (s.level === 1) for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k]; c.distance = c.box.distanceToPoint(eye); if (near || c.far) this.order.push(c); }
@@ -274,12 +280,12 @@ export class CityStream {
   private approach(start: number, ms: number, patient: boolean) {
     const { stats, most } = this;
     for (const c of this.order) {
-      if (!c.far) { const from = (eyes: readonly THREE.Vector3[]) => Math.max(c.shown === "near" ? this.near * 0.95 : 0, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))); c.far = this.stand(this.tiles, c.far_, this.reads.far, c.origin, from); if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.far, c.origin, from, FOLIAGE); }
+      if (!c.far) { const from = (eyes: readonly THREE.Vector3[]) => Math.max(c.shown === "near" ? this.near * 0.95 : this.raster && !c.tries ? this.near * 0.6 : 0, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))); c.far = this.stand(this.tiles, c.far_, this.reads.far, c.origin, from); if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.far, c.origin, from, FOLIAGE); }
       const inside = c.distance < this.near * (c.shown === "near" ? 1.2 : 1);
       // Ask for the parts before they are needed.
       if (c.distance < Math.max(this.raysTo, this.near * 2) && !c.asked && this.flying < most) void this.fetch(c);
-      if (c.distance < this.near * 2 && !c.near && c.side) c.near = this.stand(this.tiles, c.near_, this.reads.near, c.origin);
-      if (c.side && !c.rays && c.distance < this.raysTo) c.rays = [...c.side.rays.map(g => this.trace(g, c.origin)), ...this.wooded(c)];
+      if (c.distance < this.near * 2 && !c.near && c.side) c.near = this.stand(this.tiles, c.near_, this.reads.near, c.origin, /* The eye is in the box of the street it stands in, but nothing touches it. */ this.raster ? eyes => Math.max(2.5, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))) : undefined);
+      if (this.shading && c.side && !c.rays && c.distance < this.raysTo) c.rays = [...c.side.rays.map(g => this.trace(g, c.origin)), ...this.wooded(c)];
       if (c.rays && c.side!.rest.length) for (const q of c.side!.rest.splice(0)) void this.wall(c, c.side!, q);
       // After a leap: the parts that stand where nobody is any more are needed here.
       if (c.shown === "near" && c.distance > this.near * 2) this.show(c, this.resident(c.far) ? "far" : "none");
@@ -290,14 +296,14 @@ export class CityStream {
       } else if (want === c.shown && want === "near" && this.ghosts.length) for (const g of this.ghosts) if (g.of === c.far || g.of === c.leaves) g.comes = false;
       // No places left for its parts: as one mesh it is there at least.
       if (c.shown === "none" && far) this.show(c, "far");
-      if (inside && c.shown !== "near" && !c.tries) stats.waiting++;
+      if (inside && c.shown !== "near" && !c.tries) { stats.waiting++; if (c.distance < this.near * 0.4) stats.close++; }
       if (c.shown === "none") stats.missing++; else stats[c.shown]++;
       if (c.rays || c.shade) stats.rays++;
       if (c.slots) stats.parts += c.side!.laid.count;
     }
   }
   private reveal(s: Square, on: boolean) {
-    s.on = on; if (s.part) s.part.visible = on && !s.open; const inner = on && s.open;
+    s.on = on; if (s.part) s.part.visible = on && !s.open; if (s.leaves) s.leaves.visible = on && !s.open; const inner = on && s.open;
     for (let k = 0; k < s.children.length; k++) { const c = s.children[k]; if (c.part || c.on) this.reveal(c, inner); }
     for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k], as = inner ? c.shown : "none"; if (c.far) c.far.visible = as === "far"; if (c.leaves) c.leaves.visible = as === "far"; if (c.near) c.near.visible = as === "near"; }
   }
@@ -323,8 +329,8 @@ export class CityStream {
       if (s.level === 1) for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k]; if (d < limit * 1.15) { if (!c.called) dark.push(c); } else if (c.called && !s.deep && d > limit * 1.4) { if (c.shade) this.untrace(c.shade); c.shade = undefined; c.called = false; } }
       if (s.rays && (far > 1.4 || (s.deep && d < limit * 0.7))) { this.untrace(s.rays); s.rays = undefined; s.asked = false; }
     }
-    wants.sort((a, b) => a.distance - b.distance); for (const s of wants.slice(0, 12)) if (this.shrouds < 32) void this.shroud(s);
-    dark.sort((a, b) => a.distance - b.distance); for (const c of dark) if (this.flying < this.most) void this.dim(c); else break;
+    wants.sort((a, b) => a.distance - b.distance); /* Over a line shadows wait for what throws them. */ const busy = this.raster && this.store.stats.queued > 24; for (const s of wants.slice(0, 12)) if (this.shrouds < (busy ? 2 : 32)) void this.shroud(s);
+    dark.sort((a, b) => a.distance - b.distance); for (const c of dark) if (this.flying < (busy ? 2 : this.most)) void this.dim(c); else break;
     const light = (m: Shade) => { if (ready(m)) m.lit = frame; };
     for (const d of this.districts) if (d.deep) within(d).forEach(light); else if (d.rays) light(d.rays);
     for (const m of this.shades) if (m.shape) m.shape.met = m.lit === frame;
@@ -340,7 +346,7 @@ export class CityStream {
   /** Lets go of what lies far behind. */
   private release() {
     for (const s of this.live) {
-      if (s.level > 1 && !s.open && s.distance > this.openTo[s.level] * 1.3) for (let k = 0; k < s.children.length; k++) { const c = s.children[k]; if (c.part && !c.open) { this.drop(c.part); c.part = undefined; } }
+      if (s.level > 1 && !s.open && s.distance > this.openTo[s.level] * 1.3) for (let k = 0; k < s.children.length; k++) { const c = s.children[k]; if (c.part && !c.open) { this.drop(c.part); if (c.leaves) this.drop(c.leaves); c.part = c.leaves = undefined; } }
       if (s.level === 2 && s.called && s.children.length && s.distance > this.openTo[2] * 2.2 && s.children.every(c => !c.part && !c.rays && !c.cells.some(k => k.far || k.side || k.shade))) { s.children = []; s.called = false; }
       if (s.level === 1) for (let k = 0; k < s.cells.length; k++) {
         const c = s.cells[k]; if (!s.open && s.distance > this.openTo[1] * 1.2 && c.far) { this.show(c, "none"); this.drop(c.far); if (c.leaves) this.drop(c.leaves); c.far = c.leaves = undefined; if (c.shade) this.untrace(c.shade); c.shade = undefined; c.called = c.fine = false; }
@@ -369,6 +375,7 @@ export class CityStream {
     for (let s = 0; s < all.length; s++) all[s] = Math.max(0.05, all[s]);
   }
   private resident(m?: VirtualPart) { return !!m?.geometry.resident; }
+  private whole(s: Square) { return this.resident(s.part) && (!s.leaves || this.resident(s.leaves)); }
 
   /** `nearest`: where it is hidden, the distance at which it may next be seen. It needs no more detail than that. */
   private stand(batch: VirtualBatch, r: MeshRecord, read: ReadRange, origin: THREE.Vector3, nearest?: Nearest, errorScale = 1, size = 0): VirtualPart {

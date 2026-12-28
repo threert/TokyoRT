@@ -4,6 +4,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, truncateSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { DISTRICT, QUARTER, type AfarJob, type AfarResult, type Afar, type Placed } from "./city/afar-worker.ts";
+import { parts } from "./city/cell-worker.ts";
 import { City } from "./city/data.ts";
 import { outlook } from "./city/mass.ts";
 import { crew } from "./crew.ts";
@@ -22,10 +23,10 @@ if (existsSync(list)) for (const line of readFileSync(list, "utf8").split("\n"))
 if (existsSync(bin) && statSync(bin).size > end) truncateSync(bin, end); if (existsSync(list)) truncateSync(list, kept);
 const fd = openSync(bin, "a"), log = openSync(list, "a"); let at = end;
 const append = (bytes: Uint8Array) => { const from = at, pad = (4 - bytes.length % 4) % 4; writeSync(fd, bytes); if (pad) writeSync(fd, new Uint8Array(pad)); at += bytes.length + pad; return from; };
-const put = (level: number, x: number, z: number, { built, rays: { bytes, ...rays } }: Afar) => { built.record.offset = append(built.bytes); writeSync(log, JSON.stringify({ level, x, z, mesh: built.record, rays: { offset: append(bytes), bytes: bytes.length, ...rays } }) + "\n"); };
+const put = (level: number, x: number, z: number, { built, leaves, rays: { bytes, ...rays } }: Afar) => { built.record.offset = append(built.bytes); if (leaves) leaves.record.offset = append(leaves.bytes); writeSync(log, JSON.stringify({ level, x, z, mesh: built.record, ...(leaves && { leaves: leaves.record }), rays: { offset: append(bytes), bytes: bytes.length, ...rays } }) + "\n"); };
 
 const only = process.env.ONLY?.split(",").map(Number), squares = new Map<string, AfarJob>(); for (const { x, z } of city.manifest.tiles) { const X = Math.floor(x * 256 / QUARTER), Z = Math.floor(z * 256 / QUARTER); if (only && (X < only[0] || Z < only[1] || X > only[2] || Z > only[3])) continue; if (!have.has(`2_${X}_${Z}`)) squares.set(`${X}_${Z}`, { x: X, z: Z }); }
-const districts = new Map<string, Placed[]>(), N = DISTRICT / QUARTER, run = new URL("city/afar-worker.ts", import.meta.url), data = { tiles, shared: { raster, firsts, posts: [], views }, mean }; let triangles = 0, done = 0;
+const districts = new Map<string, Placed[]>(), N = DISTRICT / QUARTER, run = new URL("city/afar-worker.ts", import.meta.url), data = { tiles, shared: { raster, firsts, posts: [], views }, mean, kit: new Map([...(await parts(out)).far].filter(([n]) => /^(tree|leaf|road|lamp|prop)\./.test(n))) }; let triangles = 0, done = 0;
 console.log(`read in ${seconds()} s, ${squares.size} quarters to do`);
 await crew<AfarJob, AfarResult>(run, [...squares.values()], (r, j) => {
   triangles += r.triangles; for (const { x, z, ...b } of r.blocks) put(1, x, z, b); if (!r.whole) return; put(2, j.x, j.z, r.whole);

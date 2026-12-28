@@ -5,7 +5,8 @@ import earcut from "earcut";
 import { feet, mark, marks, porch, splash, type FootKind, type Marks } from "./foot.ts";
 import { rail } from "@threert/sculpt";
 import { kit } from "../kit/index.ts";
-import { FACADE, layer } from "../layers.ts";
+import { EMISSIVE, FACADE, layer } from "../layers.ts";
+import { encode } from "../wall-code.ts";
 import { Builder, glassOf, look, raise, type Look, type V3 } from "./build.ts";
 import { behind, type Behind } from "./behind.ts";
 import { room, tradeOf, trading, type Rooms } from "./interior.ts";
@@ -26,7 +27,7 @@ import { lobby, wayside } from "./low.ts";
 import { corner, goods } from "./shopfront.ts";
 import { pictured } from "../kit/interior.ts";
 import { CALM, POSTERS } from "../layers.ts";
-import { inside, outlook, runs, simplify, volumes, within, type Facet, type Pt, type Shape, type Volume } from "./mass.ts";
+import { areaOf, inside, outlook, runs, simplify, volumes, within, type Facet, type Pt, type Shape, type Volume } from "./mass.ts";
 /** What hangs out over the pavement is clad in sheet metal, not laid in brick or tiles. */
 const sheet = (m: Look): Look => m.layer === layer.brick || m.layer === layer.tileBorder ? { ...m, layer: layer.paint, rough: 128 } : m;
 
@@ -113,24 +114,64 @@ export function building(b: Builder, city: City, q: Building) {
   count(above);
 }
 
-/** The same building from half a kilometre: its volumes in the colours of its walls, windows as a pattern. */
+/** What is hung on a building from afar: boxes as large as the parts are. Width, height, depth, tint. */
+const BOXES: Record<string, [number, number, number, number]> = { "roof.condenser": [1.2, 1.7, 0.75, 0xc9cbc8], "roof.tank": [2.3, 2.5, 2.2, 0xd8d6cc], "roof.cubicle": [2.4, 2.4, 1.7, 0xb9bcb8], "roof.tower": [2.4, 2.4, 2.2, 0xb4b9ba], "roof.vent": [0.5, 0.8, 0.3, 0xb0b3b2], "roof.solar": [1.7, 0.6, 0.95, 0x2c3440] };
+const STUFF = new Map<number, number>([[layer.wood, layer.siding], [layer.metal, layer.paint], [layer.sheet, layer.paint], [layer.roofTile, layer.tileBorder]]), CONCRETE = look(0xb4b0a6, layer.concrete, 0.9);
+/** The same building from across a street and further: its volumes, with parapets, balconies and what stands on its roof. The windows
+ *  are the shader's, who gets the bays, the storeys and the use of every wall in numbers (wall-code.ts). */
 export function distant(b: Builder, city: City, q: Building) {
-  const dice = new Dice(q.id, 11), view = outlook(q, city), style = choose(q, city, view, dice, told(city, q), commerce(city, q)), all = q.height < 1.8 ? [] : volumes(q, city, style.shape, new Dice(q.id, 23)), roof = deck(q), tiled = cover(q), plain = (m: Look): Look => ({ ...m, layer: 61 });
-  const sheet = (ring: Pt[], holes: Pt[][], y: number, m: Look) => b.sheet([ring, ...holes].map(r => Float32Array.from(r.flatMap(([x, z]) => [x, y, z]))), plain(m));
+  const dice = new Dice(q.id, 11), view = outlook(q, city), style = choose(q, city, view, dice, told(city, q), commerce(city, q)), all = q.height < 1.8 ? [] : volumes(q, city, style.shape, new Dice(q.id, 23)), roof = deck(q), tiled = cover(q), own = new Dice(q.id, 301);
+  const sheet = (ring: Pt[], holes: Pt[][], y: number, m: Look) => b.sheet([ring, ...holes].map(r => Float32Array.from(r.flatMap(([x, z]) => [x, y, z]))), m);
   if (!all.length || !all[0].facets.length) { for (const p of q.polygons) sheet(simplify(p[0]), p.slice(1).map(simplify), q.base + q.height, roof); return; }
-  const storey = (style.levels[style.levels.length - 1] - style.levels[Math.min(1, style.levels.length - 2)]) / Math.max(1, style.levels.length - 2) || 3.2, body = all.find(v => v.role === "body"), house = style.kind === "house" && !q.surfaces.length && q.polygons.length === 1 && body?.ring?.length === 4;
+  const L = style.levels, n = L.length - 1, storey = n > 1 ? (L[n] - L[1]) / (n - 1) : Math.max(2.4, L[1] - L[0]), body = all.find(v => v.role === "body"), house = style.kind === "house" && !q.surfaces.length && q.polygons.length === 1 && body?.ring?.length === 4;
+  const sheer = style.kind === "glass" || style.kind === "tower" || style.window === "win.curtain" || style.window === "win.fin", use = style.kind === "tower" ? "glass" : style.kind, front = all.filter(v => v.role === "body" || v.role === "top").flatMap(v => v.facets).filter(f => f.street > 0.5).sort((a, c) => c.street * c.w - a.street * a.w)[0];
   for (const v of all) {
-    const wall = v.role === "core" ? style.accent : style.wall, order = style.kind === "glass" || style.kind === "tower" ? 1 : style.order === "bands" ? 0.66 : style.order === "grid" ? 0.33 : 0, edge = house && v.role === "body" ? -0.35 : v.role === "body" || v.role === "top" ? style.edge : 0.3;
+    const wall = v.role === "core" ? style.accent : style.wall, edge = house && v.role === "body" ? -0.35 : v.role === "body" || v.role === "top" ? style.edge : 0.3, thick = 0.18;
     for (const f of v.facets) {
-      const windows = f.blind || v.role === "core" ? 0 : f.street > 0.5 || f.curved || order === 1 ? 1 : f.gap > 1.2 ? 0.5 : 0, m: Look = { tint: wall.tint, layer: FACADE, rough: Math.round(Math.min(1, storey / 6) * 255), cavity: Math.round(Math.min(1, style.bay / 6) * 255), edge: Math.round(windows * 255), extra: Math.round(order * 255) }, P = (u: number, y: number): V3 => [f.x + f.tx * u, y, f.z + f.tz * u], y0 = f.y0 - (v.role === "body" ? 1.5 : 0);
-      if (f.outline && f.outline.length > 2) { const t = earcut(f.outline.flat()), i = f.outline.map(([u, y]) => b.vertex(...P(u, y), f.nx, 0, f.nz, m)); for (let k = 0; k < t.length; k += 3) { const [a, c, e] = [f.outline[t[k]], f.outline[t[k + 1]], f.outline[t[k + 2]]]; if ((c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]) > 0) b.tri(i[t[k]], i[t[k + 1]], i[t[k + 2]]); else b.tri(i[t[k]], i[t[k + 2]], i[t[k + 1]]); } }
-      else b.quad(P(0, y0), P(f.w, y0), P(f.w, f.y1 + edge), P(0, f.y1 + edge), m);
+      const s = v.role === "core" ? style : flank(q, style, v, f, front), P = (u: number, y: number, w = 0): V3 => [f.x + f.tx * u + f.nx * w, y, f.z + f.tz * u + f.nz * w], y0 = f.y0 - (v.role === "body" ? 1.5 : 0), top = f.y1 + (f.outline ? 0 : edge);
+      const street = f.street > 0.5 || !!f.curved, open = f.gap > 1.2, flats = style.kind === "flats" || style.kind === "hotel", ground = Math.abs(f.y0 - q.base) < 1.6;
+      // Homes have the way to their doors on one side and their balconies on the other; behind both there are doors from the floor up.
+      const walked = !f.outline && !f.curved && v.role !== "core" && v.role !== "house" && !f.blind && f.w > 4.2 && n > 2 && f.gap > 2 && (style.kind === "flats" ? street || f.w > 7 : style.plan.kind === "gallery" && street), out = !walked ? 0 : style.kind === "flats" ? (street ? 1.15 : 1.0) : style.plan.d;
+      const bay = Math.min(8.4, f.w / Math.max(1, Math.round(f.w / (flats && walked ? style.kind === "hotel" ? 3.2 : 3.4 : s.bay)))), along = Math.abs(f.tz) > Math.abs(f.tx), t = Math.abs(along ? f.tz : f.tx), windows = f.blind || v.role === "core" || v.role === "house" || f.w < 1.3 ? "none" : street || sheer || walked ? "all" : open ? "few" : "none";
+      const code = encode({ alongZ: along, bay: bay * t, from: along ? f.z : f.x, storey, first: L[Math.min(1, n)], storeys: Math.max(1, n - 1), windows, order: s === style && sheer ? "sheet" : s.order, use, shop: style.shop && street && ground, balcony: walked, stuff: Math.min(15, STUFF.get(wall.layer) ?? wall.layer) });
+      const m: Look = { tint: wall.tint, layer: FACADE, rough: code.paint[0], cavity: code.paint[1], edge: code.paint[2], extra: code.paint[3] }, put = (p: V3) => b.vertex(...p, f.nx, 0, f.nz, m, undefined, undefined, ...code.uv);
+      if (f.outline && f.outline.length > 2) { const t = earcut(f.outline.flat()), i = f.outline.map(([u, y]) => put(P(u, y <= f.y0 + 0.1 ? y0 : y))); for (let k = 0; k < t.length; k += 3) { const [a, c, e] = [f.outline[t[k]], f.outline[t[k + 1]], f.outline[t[k + 2]]]; if ((c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]) > 0) b.tri(i[t[k]], i[t[k + 1]], i[t[k + 2]]); else b.tri(i[t[k]], i[t[k + 2]], i[t[k + 1]]); } }
+      else { const [i, j, k, l] = [put(P(0, y0)), put(P(f.w, y0)), put(P(f.w, top)), put(P(0, top))]; b.tri(i, j, k); b.tri(i, k, l); }
+      // The parapet has a back and a top.
+      if (v.ring && !(house && v.role === "body") && !f.outline && top - f.y1 > 0.15) { const c0 = thick * Math.tan(Math.max(-1.2, Math.min(1.2, f.a0))), c1 = f.w - thick * Math.tan(Math.max(-1.2, Math.min(1.2, f.a1))); if (c1 > c0 + 0.1) { b.quad(P(0, top), P(f.w, top), P(c1, top, -thick), P(c0, top, -thick), COPING); b.quad(P(c1, f.y1 - 0.05, -thick), P(c0, f.y1 - 0.05, -thick), P(c0, top, -thick), P(c1, top, -thick), wall); } }
+      if (walked) {
+        const solid = style.kind === "flats" ? street ? style.balcony !== "bars" : own.chance(0.7) : style.plan.rail === "solid", rail: Look = solid ? own.chance(0.5) ? wall : { ...wall, tint: wall.tint.map(c => Math.min(235, c * 0.55 + 100)) as [number, number, number] } : look(0x9fb0b4, layer.paint, 0.25), from = style.kind === "flats" ? 1 : style.plan.from, a = 0.12, e = f.w - 0.12;
+        for (let k = Math.max(1, from); k < n; k++) { const y = L[k], up = Math.min(1.1, f.y1 - y); if (y < f.y0 + 1 || up < 0.9 || y > f.y1 - 2) continue;
+          b.quad(P(a, y - 0.2, out), P(e, y - 0.2, out), P(e, y + (solid ? up : 0), out), P(a, y + (solid ? up : 0), out), solid ? rail : CONCRETE); b.quad(P(a, y - 0.2, 0), P(e, y - 0.2, 0), P(e, y - 0.2, out), P(a, y - 0.2, out), CONCRETE); b.quad(P(a, y, out), P(e, y, out), P(e, y, 0), P(a, y, 0), CONCRETE);
+          for (const [u, w] of [[a, -1], [e, 1]]) { const A = P(u, y - 0.2, w < 0 ? 0 : out), B = P(u, y - 0.2, w < 0 ? out : 0), C = P(u, y + up, w < 0 ? out : 0), D = P(u, y + up, w < 0 ? 0 : out); b.quad(A, B, C, D, solid ? rail : CONCRETE); }
+          if (solid) { b.quad(P(e, y, out - 0.1), P(a, y, out - 0.1), P(a, y + up, out - 0.1), P(e, y + up, out - 0.1), rail); b.quad(P(a, y + up, out), P(e, y + up, out), P(e, y + up, out - 0.1), P(a, y + up, out - 0.1), COPING); } else for (const [h0, h1] of [[up - 0.05, up], [up * 0.62, up * 0.66], [up * 0.3, up * 0.34]]) { b.quad(P(a, y + h0, out), P(e, y + h0, out), P(e, y + h1, out), P(a, y + h1, out), TRIM); b.quad(P(e, y + h0, out - 0.02), P(a, y + h0, out - 0.02), P(a, y + h1, out - 0.02), P(e, y + h1, out - 0.02), TRIM); }
+          // Walls between one home and the next.
+          if (style.kind === "flats") for (let i = 2; i * bay < f.w - 1; i += 2) { const u = i * bay, h = Math.min(storey - 0.3, 2.2); b.quad(P(u, y, 0), P(u, y, out - 0.1), P(u, y + h, out - 0.1), P(u, y + h, 0), CONCRETE); b.quad(P(u, y, out - 0.1), P(u, y, 0), P(u, y + h, 0), P(u, y + h, out - 0.1), CONCRETE); }
+        }
+      }
+      // A roof over the shops, and boards one over the other for who is upstairs.
+      if (style.shop && street && ground && !f.curved && f.w > 3 && (style.canopy || own.chance(0.45))) { const y = L[1] - 0.45, d = 0.75, c = look(own.pick([0x3b4a42, 0x8a2f2a, 0x2f3f5a, 0xd8d4c8, 0x5a4a3a, 0x1f2224, 0x9aa0a2]), layer.paint, 0.6); b.quad(P(0.2, y - 0.12, d), P(f.w - 0.2, y - 0.12, d), P(f.w - 0.2, y, d), P(0.2, y, d), c); b.quad(P(0.2, y, d), P(f.w - 0.2, y, d), P(f.w - 0.2, y + 0.25, 0), P(0.2, y + 0.25, 0), c); b.quad(P(0.2, y - 0.12, 0), P(f.w - 0.2, y - 0.12, 0), P(f.w - 0.2, y - 0.12, d), P(0.2, y - 0.12, d), c); }
+      if (f === front && style.kind === "zakkyo" && n > 2 && f.w > 3.5 && !f.outline && !f.curved) {
+        const u = own.chance(0.5) ? 0.45 : f.w - 0.45, h = Math.min(storey, 3), w0 = out + 0.12, w1 = w0 + 0.85; for (let k = 1; k < n; k++) { const y = L[k] + 0.25; if (y + h > f.y1 + 0.4 || own.chance(0.12)) continue; const c: Look = look(own.pick(BOARDS), EMISSIVE, 0.4, 0.35);
+          for (const [e, turn] of [[-0.1, false], [0.1, true]] as const) { const A = P(u + e, y, turn ? w1 : w0), B = P(u + e, y, turn ? w0 : w1), C = P(u + e, y + h - 0.12, turn ? w0 : w1), D = P(u + e, y + h - 0.12, turn ? w1 : w0); b.quad(A, B, C, D, c); } b.quad(P(u - 0.1, y, w1), P(u + 0.1, y, w1), P(u + 0.1, y + h - 0.12, w1), P(u - 0.1, y + h - 0.12, w1), TRIM); }
+      }
     }
-    if (v.ring && !(house && v.role === "body") && (v.role !== "body" || !q.surfaces.length)) sheet(v.ring, v.holes ?? [], v.y1 + Math.max(0, edge - 0.6), v.role === "core" || v.role === "bay" ? style.trim : roof);
+    if (v.ring && !(house && v.role === "body") && (v.role !== "body" || !q.surfaces.length)) sheet(v.ring, v.holes ?? [], v.y1, v.role === "core" || v.role === "bay" ? style.trim : roof);
   }
-  if (house) { const p = body!.ring!, c: Pt = [(p[0][0] + p[1][0] + p[2][0] + p[3][0]) / 4, (p[0][1] + p[1][1] + p[2][1] + p[3][1]) / 4], y = q.base + q.height - 0.35, l = (i: number) => Math.hypot(p[(i + 1) % 4][0] - p[i][0], p[(i + 1) % 4][1] - p[i][1]), o = l(0) + l(2) < l(1) + l(3) ? 1 : 0, w = (l(1 - o) + l(3 - o)) / 2, long = (l(o) + l((2 + o) % 4)) / 2, d: Pt = [(p[(1 + o) % 4][0] - p[o][0]) / l(o), (p[(1 + o) % 4][1] - p[o][1]) / l(o)], half = Math.max(0.1, (long - w * 0.6) / 2), h = w * 0.24, O = [0, 1, 2, 3].map(i => { const [x, z] = p[(i + o) % 4]; return [c[0] + (x - c[0]) * 1.08, y, c[1] + (z - c[1]) * 1.08] as V3; }), A: V3 = [c[0] - d[0] * half, y + h, c[1] - d[1] * half], B: V3 = [c[0] + d[0] * half, y + h, c[1] + d[1] * half]; for (const f of [[O[0], O[1], B, A], [O[2], O[3], A, B], [O[1], O[2], B], [O[3], O[0], A]]) b.sheet([Float32Array.from(f.flat())], plain(tiled)); }
-  for (const r of q.surfaces) if (r.roof) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < r.rings[0].length; i += 3) { lo = Math.min(lo, r.rings[0][i]); hi = Math.max(hi, r.rings[0][i]); } b.sheet(r.rings, plain(hi - lo < 0.25 ? roof : tiled)); }
+  if (house) { const p = body!.ring!, c: Pt = [(p[0][0] + p[1][0] + p[2][0] + p[3][0]) / 4, (p[0][1] + p[1][1] + p[2][1] + p[3][1]) / 4], y = q.base + q.height - 0.35, l = (i: number) => Math.hypot(p[(i + 1) % 4][0] - p[i][0], p[(i + 1) % 4][1] - p[i][1]), o = l(0) + l(2) < l(1) + l(3) ? 1 : 0, w = (l(1 - o) + l(3 - o)) / 2, long = (l(o) + l((2 + o) % 4)) / 2, d: Pt = [(p[(1 + o) % 4][0] - p[o][0]) / l(o), (p[(1 + o) % 4][1] - p[o][1]) / l(o)], half = Math.max(0.1, (long - w * 0.6) / 2), h = w * 0.24, O = [0, 1, 2, 3].map(i => { const [x, z] = p[(i + o) % 4]; return [c[0] + (x - c[0]) * 1.08, y, c[1] + (z - c[1]) * 1.08] as V3; }), A: V3 = [c[0] - d[0] * half, y + h, c[1] - d[1] * half], B: V3 = [c[0] + d[0] * half, y + h, c[1] + d[1] * half];
+    for (const f of [[O[0], O[1], B, A], [O[2], O[3], A, B], [O[1], O[2], B], [O[3], O[0], A]]) b.sheet([Float32Array.from(f.flat())], tiled); for (let i = 0; i < 4; i++) { const a = O[i], e = O[(i + 1) % 4], low = (v: V3): V3 => [v[0], v[1] - 0.16, v[2]]; b.quad(low(a), low(e), e, a, TRIM); b.quad(e, a, low(a), low(e), TRIM); }
+    b.sheet([Float32Array.from(O.flatMap(([x, y, z]) => [x, y - 0.16, z]))], TRIM, 0, true); }
+  for (const r of q.surfaces) if (r.roof) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < r.rings[0].length; i += 3) { lo = Math.min(lo, r.rings[0][i]); hi = Math.max(hi, r.rings[0][i]); } b.sheet(r.rings, hi - lo < 0.25 ? roof : tiled); }
+  // What stands on roofs stands where it does from near.
+  if (style.kind !== "house" && q.height > 6) {
+    const walls = all.flatMap(v => v.role === "body" || v.role === "top" ? v.facets : []), taken = (y: number) => (x: number, z: number) => all.some(v => v.ring && v.y0 > y - 0.5 && v.y1 > y + 0.5 && [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([a, c]) => inside(v.ring!, x + a, z + c)));
+    const some = new Builder(b.ox, b.oz); for (const v of all) if (v.ring && (v.role === "body" || v.role === "top") && (v.role === "top" || !all.some(o => o.role === "top")) && !q.surfaces.length) equip(some, city, q, style, { ring: v.ring, y: v.y1 }, walls, new Dice(q.id, 7), taken(v.y1));
+    for (const r of q.surfaces) if (r.roof && r.rings[0].length >= 12) { const R = r.rings[0], ring: Pt[] = []; let lo = Infinity, hi = -Infinity; for (let i = 0; i < R.length; i += 3) { ring.push([R[i], R[i + 2]]); lo = Math.min(lo, R[i + 1]); hi = Math.max(hi, R[i + 1]); } if (hi - lo < 0.25 && Math.abs(areaOf(ring)) > 60) equip(some, city, q, style, { ring, y: hi }, [], new Dice(q.id, Math.round(hi * 3), 7), () => false); }
+    for (const p of some.placed) { const o = BOXES[p.piece]; if (!o) continue; const [w, h, d, tint] = o, c = Math.cos(p.turn), s = Math.sin(p.turn), at = (u: number, y: number, v: number): V3 => [p.x + b.ox + u * w / 2 * c + v * d / 2 * s, p.y + y * h, p.z + b.oz - u * w / 2 * s + v * d / 2 * c], m = look(tint, layer.paint, 0.55); if (h < 0.7 && p.piece !== "roof.solar") continue;
+      for (const [u, v] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const [A, B] = v ? [[-v, v], [v, v]] : [[u, u], [u, -u]]; b.quad(at(A[0], 0, A[1]), at(B[0], 0, B[1]), at(B[0], 1, B[1]), at(A[0], 1, A[1]), m); } b.quad(at(-1, 1, 1), at(1, 1, 1), at(1, 1, -1), at(-1, 1, -1), p.piece === "roof.condenser" ? { ...m, tint: [96, 98, 98] } : m); }
+  }
 }
+const BOARDS = [0xe8e4d8, 0xe8e4d8, 0xd8dcdc, 0xc23a2e, 0x1f4f8f, 0xe0b030, 0x2f7d55, 0x222426, 0xd46a2a, 0x7a2f5a];
 
 /** From where to where the upright edge of a wall goes at one of its ends. */
 const post = (f: Facet, u: number): Pt => { if (!f.outline) return [f.y0, f.y1]; const at = f.outline.filter(p => Math.abs(p[0] - u) < 0.12).map(p => p[1]); return at.length < 2 ? [0, 0] : [Math.min(...at), Math.max(...at)]; };

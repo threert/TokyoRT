@@ -54,11 +54,11 @@ while (memory > MEMORY) {
 const capacity = kit.map((_, k) => room(needed(k, cut[k])));
 // And how many meshes there are of each size, which are drawn together.
 const sizes: Record<string, Record<number, number>> = {}, count = (what: string, r?: MeshRecord) => { if (!r) return; const s = sizes[what] ??= {}, b = BUCKETS[bucketOf(r.steps.at(-1)!.clusters)][0]; s[b] = (s[b] ?? 0) + 1; };
-for (const c of cells) { count("near", c.near); count("far", c.far); count("leaves", c.leaves); } for (const a of afar) count(["", "block", "quarter", "district"][a.level], a.mesh);
+for (const c of cells) { count("near", c.near); count("far", c.far); count("leaves", c.leaves); } for (const a of afar) { count(["", "block", "quarter", "district"][a.level], a.mesh); count("crowns", a.leaves); }
 
 const quarters = new Map<string, { cells: any[]; blocks: any[] }>(), of = (x: number, z: number, n: number) => { const k = `${Math.floor(x / n)}_${Math.floor(z / n)}`; let q = quarters.get(k); if (!q) quarters.set(k, q = { cells: [], blocks: [] }); return q; };
 for (const { x, z, near, far, leaves, shade, side } of cells) of(x, z, QUARTER / CELL).cells.push({ x, z, near: mesh(near), far: mesh(far), ...(leaves && { leaves: mesh(leaves) }), shade, side });
-for (const a of afar) if (a.level === 1) of(a.x, a.z, QUARTER / BLOCK).blocks.push({ x: a.x, z: a.z, mesh: mesh(a.mesh), rays: a.rays });
+for (const a of afar) if (a.level === 1) of(a.x, a.z, QUARTER / BLOCK).blocks.push({ x: a.x, z: a.z, mesh: mesh(a.mesh), ...(a.leaves && { leaves: mesh(a.leaves) }), rays: a.rays });
 const chunks: Buffer[] = []; let offset = 0; const whole = (level: number) => afar.filter(a => a.level === level).map(a => { const node = { x: a.x, z: a.z, mesh: mesh(a.mesh), rays: a.rays }, q = level === 2 ? quarters.get(`${a.x}_${a.z}`) : undefined; if (!q) return node; const b = Buffer.from(JSON.stringify(q)); chunks.push(b); offset += b.length; return { ...node, at: [offset - b.length, b.length] }; });
 const world = { version: 2, near: NEAR, cell: CELL, block: BLOCK, quarter: QUARTER, district: DISTRICT, pieces, crowns, capacity, sizes, districts: whole(3), quarters: whole(2), attribution: new City(tiles).manifest.attribution };
 writeFileSync(join(out, "index.bin"), Buffer.concat(chunks)); writeFileSync(join(out, "world.json"), JSON.stringify(world));
