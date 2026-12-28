@@ -180,8 +180,8 @@ export const WHEELS: Record<Name, { x: [number, number]; z: number; r: number; w
 };
 export const wheels: Record<string, Piece> = Object.fromEntries(Object.entries(WHEELS).map(([n, { r, w }]) => [`wheel.${n}`, { field: wheel(r, w), smooth: true, cell: 0.007 } satisfies Piece]));
 for (const n of others) wheels[`wheel.${n}`] = { smooth: true, load: async () => (await auto(n)).wheel };
-/** The same of the others' cars. */
-export const round = async () => Object.fromEntries(await Promise.all(others.map(async n => [n, (await auto(n)).at] as const)));
+/** The same of a car of the others, `body.fit`: for whoever has just made it, since that takes seconds. */
+export const axles = async (body: string) => { const n = others.find(n => `body.${n}` === body); return n && (await auto(n)).at; };
 /** The lamp on the roof of a cab. */
 wheels["cab.lamp"] = { field: union(box(0.15, 0.13, 0.36, 0.045).at(0, 0.075, 0).paint(P.cabLamp), box(0.2, 0.02, 0.44, 0.008).at(0, 0.01, 0).paint(P.black)), smooth: true, cell: 0.005 };
 void (0 as unknown as Vec3);

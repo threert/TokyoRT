@@ -47,7 +47,7 @@ npm run play
 |---|---|---|---|
 | `setup` | 5 min | the engine and its history, 0.2 GB of models | 1.8 GB |
 | `data` | 4 min | 1.9 GB | 1.8 GB |
-| `bake` | 11 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
+| `bake` | 9 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
 
 The memory goes with the threads: `THREADS=3 npm run bake` takes less of it and more time. A command that is stopped, or that fails for want of a network, goes on where it was when it is run again.
 

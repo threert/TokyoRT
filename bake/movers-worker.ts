@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { buildVirtualMesh, ready } from "@threert/three/virtual/build";
-import { bodies, wheels } from "./kit/cars.ts";
+import { axles, bodies, wheels } from "./kit/cars.ts";
 import { pieceMesh, ready as pieces } from "./kit/piece.ts";
 import { Rig, glb, image, type Gesture } from "./people/rig.ts";
 import { sedan, tesla } from "./people/tesla.ts";
@@ -17,7 +17,7 @@ export default async () => {
       const { piece: name } = job; if (job.layer !== undefined) { const S = 1024, g = glb(job.file!), c = await sharp(image(g, g.json.materials[0].pbrMetallicRoughness.baseColorTexture.index)).resize(S, S).removeAlpha().raw().toBuffer(); return { built: buildVirtualMesh(sedan(job.file!, name.startsWith("body") ? "body" : "wheel", job.layer, c, S), { name, detail: 2, finest: 0.001, weights: { normal: 0.02, uv: 0.8, surf: 0, paint: 0 } }) }; }
       const m = name === "umbrella" ? umbrella() : name === "phone" ? phone() : job.file ? tesla(job.file, name.startsWith("body") ? "body" : "wheel") : await (own[name].load?.() ?? pieceMesh(own[name]));
       /* Lacquer mirrors the street: where the normals of a coarser level are off, what it shows breaks into pieces long before the shape does. */
-      return { built: buildVirtualMesh(m, { name, detail: 2, finest: 0.001, sloppy: true, weights: { normal: name.startsWith("body.") ? 0.15 : 0.03, surf: 0.02, paint: 0.004 } }) };
+      return { axles: await axles(name), built: buildVirtualMesh(m, { name, detail: 2, finest: 0.001, sloppy: true, weights: { normal: name.startsWith("body.") ? 0.15 : 0.03, surf: 0.02, paint: 0.004 } }) };
     }
     let r = rigs.get(job.file);
     if (!r) {
