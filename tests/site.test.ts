@@ -25,3 +25,9 @@ for (const [name, get] of Object.entries({ browser, client })) test(`a ${name} r
   assert.deepEqual(await read(begins[20] + 5, 900), plain.slice(begins[20] + 5, begins[20] + 905)); assert.equal((await read(7, 0)).length, 0);
 });
 test("what is asked for wrongly", async () => { assert.equal((await site("city/3/no.z?part=0-9")).status, 404); assert.equal((await site(`city/3/far.z?part=${z.length}-${z.length + 9}`)).status, 416); assert.deepEqual(rangeOf("bytes=5-", 10), [5, 9]); assert.deepEqual(rangeOf("bytes=-3", 10), [7, 9]); assert.equal(rangeOf("bytes=20-30", 10), "none"); assert.equal(rangeOf("bytes=7-3", 10), undefined); });
+test("the files of the package come as they are: no redirect, nothing put into them", async () => {
+  const asked: string[] = [], ASSETS = { fetch: async (q: Request) => { const { pathname } = new URL(q.url); asked.push(pathname); return pathname.endsWith("/index.html") ? new Response(null, { status: 307, headers: { location: "./" } }) : new Response("page"); } };
+  const get = (path: string) => worker.fetch(new Request(`https://x.test${path}`), { CITY, ASSETS }, { waitUntil: () => {} });
+  for (const f of ["index.html", "game.js"]) { const r = await get(`/threert/v1/${f}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control")!, /no-transform/); }
+  assert.deepEqual(asked, ["/threert/v1/", "/threert/v1/game.js"]);
+});

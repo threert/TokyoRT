@@ -30,6 +30,10 @@ async function check() {
   for (const f of ["world.json", "layers-a-small.bc7", "layers-b-small.bc7", "signs-small.bc7", "terrain.bin", "packed.json", "start.json", "kit.json", "net.json", "layers.json", "signs.json", "movers.json"]) await ask(`${CITY}/${f}`, 200);
   /* A city may read what has not changed from where an earlier one has it. */ const { files } = JSON.parse(await (await fetch(new URL(`${CITY}/packed.json`, SITE))).text()) as { files: Record<string, { in?: string }> };
   for (const f of ["start", "near", "far", "side", "afar", "whole", "index", "kit", "movers"]) await ask(new URL(`${files[f]?.in ? `${files[f].in}/` : ""}${f}.z`, new URL(`${CITY}/`, SITE)).pathname, 206, { range: "bytes=65536-66559" }, r => r.headers.get("content-length") === "1024" && /immutable/.test(r.headers.get("cache-control") ?? ""));
+  /* The package as the app reads it: every file at its own address, without a redirect, with the sum that the list gives. Asked for as a page, which is when something may be put into it. */ const at = (JSON.parse(readFileSync(join(root, "threert.json"), "utf8")) as { package: string }).package;
+  for (const [f, { bytes, sha256 }] of Object.entries((await (await fetch(at + "files.json")).json() as { files: Record<string, { bytes: number; sha256: string }> }).files)) {
+    const r = await fetch(at + f, { redirect: "manual", headers: { accept: "text/html" } }), b = Buffer.from(await r.arrayBuffer()), good = r.status === 200 && b.length === bytes && createHash("sha256").update(b).digest("hex") === sha256; if (!good) bad++; console.log(`${good ? "ok " : "BAD"} ${r.status} ${at + f} ${b.length} of ${bytes}`);
+  }
   if (bad) { console.error(`${bad} of these are wrong`); process.exitCode = 1; }
 }
 const what = process.argv[2]; if (what === "build" || what === "deploy" || what === "package") await make(); if (what === "package" || what === "deploy") pack();

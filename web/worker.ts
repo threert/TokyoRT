@@ -10,6 +10,14 @@ export interface Bucket { head(key: string): Promise<Stored | null>; get(key: st
 export interface Env { CITY: Bucket; ASSETS: { fetch(request: Request): Promise<Response> } }
 
 const FILE = /^\/(city\/[0-9]+\/[a-z0-9-]+\.(?:bin|json|bc7|z)|film\/[a-z0-9-]+\.mp4)$/;
+/** The package for the app, whose files have to arrive byte for byte: the app compares their sums. */
+const PACKAGE = /^\/threert\//;
+/** The static files answer the name of the page with a redirect to its folder: the page itself is given instead. And Cloudflare puts its
+ *  script for statistics into every page that it takes for one, unless the answer forbids changes. */
+async function packaged(q: Request, env: Env, pathname: string): Promise<Response> {
+  const r = await env.ASSETS.fetch(pathname.endsWith("/index.html") ? new Request(new URL("./", q.url), q) : q), headers = new Headers(r.headers);
+  headers.set("cache-control", "no-cache, must-revalidate, no-transform"); for (const [k, v] of Object.entries(cors)) headers.set(k, v); return new Response(r.body, { status: r.status, headers });
+}
 const cors = { "access-control-allow-origin": "*", "access-control-expose-headers": "ETag, Accept-Ranges, Content-Length, Content-Range" };
 
 /** The one range that a request asks of a file of `size` bytes, both ends included. Undefined: all of it. */
@@ -63,6 +71,6 @@ export default {
     const { pathname, search } = new URL(q.url), key = FILE.exec(pathname)?.[1], some = q.method === "GET" && key ? /^\?(part|gzip)=(\d+)-(\d+)(?:-([0-9a-f]{1,8})-(\d+))?$/.exec(search) : null;
     if (q.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-methods": "GET, HEAD, OPTIONS", "access-control-allow-headers": "Range", "access-control-max-age": "86400" } });
     if (q.method !== "GET" && q.method !== "HEAD") return new Response("Method not allowed\n", { status: 405, headers: { ...cors, allow: "GET, HEAD, OPTIONS" } });
-    return key ? some ? part(q, env, key, some, p => context.waitUntil(p)) : city(q, env, key, p => context.waitUntil(p)) : /^\/(city|film)\//.test(pathname) ? missing() : env.ASSETS.fetch(q);
+    return key ? some ? part(q, env, key, some, p => context.waitUntil(p)) : city(q, env, key, p => context.waitUntil(p)) : /^\/(city|film)\//.test(pathname) ? missing() : PACKAGE.test(pathname) ? packaged(q, env, pathname) : env.ASSETS.fetch(q);
   },
 };

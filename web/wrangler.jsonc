@@ -10,8 +10,8 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    // The city, and the film in byte ranges.
-    "run_worker_first": ["/city/*", "/film/*"]
+    // The city, the film in byte ranges, and the package for the app, whose files may not be redirects.
+    "run_worker_first": ["/city/*", "/film/*", "/threert/*"]
   },
   // The baked city, 28 GB as it is packed there, put there once: npx wrangler r2 bucket create tokyort
   "r2_buckets": [{ "binding": "CITY", "bucket_name": "tokyort" }],
