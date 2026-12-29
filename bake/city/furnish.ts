@@ -5,6 +5,9 @@ import { EMISSIVE, layer } from "../layers.ts";
 import { look, type Builder, type Frame, type Look, type V3 } from "./build.ts";
 import { CELL, Dice, WALK, type City } from "./data.ts";
 import { bustle, gates, guide, kerbside, strings } from "./lively.ts";
+import { openApproach } from "../../src/crosswalks.ts";
+import { plaza } from "./plaza.ts";
+import { guidance } from "./guidance.ts";
 import { openGround } from "./open.ts";
 import { yardLife } from "./yards.ts";
 import { sides, zebra, type Kerb, type Side } from "./lanes.ts";
@@ -21,11 +24,18 @@ function depth(city: City, k: Kerb): number { let d = 0.3; while (d < 6 && paved
 export function furnish(b: Builder, city: City) {
   const x0 = b.ox, z0 = b.oz, here = (x: number, z: number) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL, all = sides(city, x0, z0, x0 + CELL, z0 + CELL, 60), feet = sides(city, x0, z0, x0 + CELL, z0 + CELL, 60, true), taken: Spot[] = [], fences: number[][] = [];
   for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 60)) { for (const p of t.props) if (p.kind !== 5 && p.kind !== 15) taken.push({ x: p.x, z: p.z, r: p.kind === 0 ? 0.75 : 0.5 }); for (let i = 0; i < t.walls.length; i += 5) if (t.walls[i + 4] < 0) fences.push([...t.walls.subarray(i, i + 4)]); }
-  const free = (x: number, z: number, r: number) => paved(city, x, z) && !taken.some(t => Math.hypot(t.x - x, t.z - z) < t.r + r), fenced = (x: number, z: number) => fences.some(([ax, az, bx, bz]) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1, f = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l)); return Math.hypot(ax + dx * f - x, az + dz * f - z) < 1.3; }), take = (x: number, z: number, r: number) => taken.push({ x, z, r });
+  const free = (x: number, z: number, r: number) => paved(city, x, z) && !openApproach(x, z, 4.55 + r, 0.32 + r) && !taken.some(t => Math.hypot(t.x - x, t.z - z) < t.r + r), fenced = (x: number, z: number) => fences.some(([ax, az, bx, bz]) => { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1, f = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l)); return Math.hypot(ax + dx * f - x, az + dz * f - z) < 1.3; }), take = (x: number, z: number, r: number) => taken.push({ x, z, r });
+  const first = b.placed.length;
+  plaza(b, city, here, take);
+  guidance(b, city, here, take);
   // Small buildings first: what else there is keeps away from them.
   for (const s of all) { const p = pavilion(city, s, free); if (!p) continue; for (let u = -p.w / 2; u <= p.w / 2 + 0.01; u += p.w / 6) for (let v = 0; v <= p.d + 0.01; v += p.d / 3) take(p.x + p.tx * u - p.nx * v, p.z + p.tz * u - p.nz * v, 1); if (here(p.x, p.z)) hut(b, city, p); }
   gates(b, city, [...feet, ...all], here, free, take);
-  openGround(b, city, free, take); yardLife(b, city, (x, z, r) => !taken.some(t => Math.hypot(t.x - x, t.z - z) < t.r + r) && !fenced(x, z), take);
+  b.trace?.tag(b.placed, first, { location: "forecourt" });
+  openGround(b, city, free, take);
+  const yards = b.placed.length;
+  yardLife(b, city, (x, z, r) => !taken.some(t => Math.hypot(t.x - x, t.z - z) < t.r + r) && !fenced(x, z), take);
+  b.trace?.tag(b.placed, yards, { location: "yard" });
   for (const s of [...feet, ...all]) if (s.busy > 0.3) strings(b, city, s, here);
   for (const s of all) {
     const { dice: d, busy, length: L } = s; if (L < 13 || busy < 0.35) continue;

@@ -1,5 +1,6 @@
 // What makes a quarter look lived in, by how much trade there is: a gate where a lane of shops leaves a wide street, bulbs or pennants
 // over it, banners on its lamps, hedges in troughs, bicycles and maps along the kerb, the yellow line that blind people follow.
+import { arcades } from "../../src/survey/plazas.ts";
 import { row } from "./cycles.ts";
 import { EMISSIVE, layer } from "../layers.ts";
 import { rail } from "@threert/sculpt";
@@ -37,7 +38,8 @@ const tone = (d: Dice) => d.pick([[0xa81f1a, 0xffffff], [0x163c78, 0xffffff], [0
 
 /** Gates over the mouths of the lanes where the shops are. */
 export function gates(b: Builder, city: City, all: Side[], here: Here, free: Free, take: (x: number, z: number, r: number) => void) {
-  const built: [number, number][] = [];
+  const built: [number, number][] = arcades.map(a =>
+    [(a.left[0] + a.right[0]) / 2, (a.left[1] + a.right[1]) / 2]);
   for (const s of all) for (const end of [true, false]) {
     if (s.right || !(end ? s.gives : s.opens && s.edge.oneway) || s.length < 16 || s.busy > 0.7) continue; const name = called(city, s), d = new Dice(Math.round(s.edge.pts[0]), Math.round(s.edge.pts[2]), 173, Math.round(s.length), end ? 0 : 1), market = /街|横丁|商店|銀座|センター/.test(name); if (!d.chance(market ? 0.95 : 0.45)) continue;
     for (let u = 5; u < Math.min(34, s.length - 4); u += 1) {
