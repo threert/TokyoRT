@@ -6,6 +6,7 @@ import { Builder, look, type Look, type V3 } from "../city/build.ts";
 import { Dice } from "../city/data.ts";
 import { EMISSIVE, POSTERS, SHEETS, SIGN, TINTED, SHOPGLASS, layer } from "../layers.ts";
 import { P } from "../mats.ts";
+import { menuTicket } from "../menu.ts";
 import { COLS, DRINKS, LIST, ROWS, ofKind, type Kind } from "../packs.ts";
 import type { Piece } from "./index.ts";
 
@@ -14,6 +15,19 @@ const lamp = (hex: number, power: number): Look => look(hex, EMISSIVE, 0.4, powe
 const HUES = [0xd23b2e, 0xe8a51c, 0xf0d23a, 0x2f8f4a, 0x1d63ad, 0x5fb3d9, 0x6e4aa8, 0xe06a94, 0xf2f0ea, 0xefe6cf, 0x24334d, 0x6b4a30, 0x1c1c1d, 0xa9cf74];
 const GRID: Record<keyof typeof SHEETS, [number, number]> = { packs: [8, 6], bottles: [8, 4], spines: [1, 6], covers: [6, 4], menus: [12, 3], notices: [5, 4], packs2: [8, 6], boards: [4, 2], prices: [4, 8] };
 export type Sheet = keyof typeof SHEETS;
+/** A run of different titles. Use one deck for the whole display, including
+ * posters beside it. Only large displays can exhaust a complete deck. */
+export function distinctCells(s: Sheet,d: Dice) {
+  const [cols,rows]=GRID[s],e=0.002,choices:number[]=[];
+  return (): [number,number,number,number]=>{
+    if(!choices.length)for(let i=0;i<cols*rows;i++)choices.push(i);
+    const k=d.int(choices.length),key=choices[k];
+    choices[k]=choices[choices.length-1];
+    choices.pop();
+    const x=key%cols,y=Math.floor(key/cols);
+    return [x/cols+e,y/rows+e,(x+1)/cols-e,(y+1)/rows-e];
+  };
+}
 /** Where a cell of a sheet is, as uv; `n` cells side by side. */
 export function cellOf(s: Sheet, d: Dice, n = 1, m = 1): [number, number, number, number] { const [c, r] = GRID[s], i = d.int(Math.max(1, c - n + 1)), j = d.int(Math.max(1, r - m + 1)), e = 0.002; return [i / c + e, j / r + e, (i + n) / c - e, (j + m) / r - e]; }
 export const pictured = (k: number, glow = 0, rough = 0.4): Look => ({ ...look(0xffffff, SIGN, rough), extra: Math.round(glow * 255), cavity: k });
@@ -73,6 +87,8 @@ function goods(b: Builder, x0: number, x1: number, y: number, z: number, h: numb
 }
 /** A card with a price: one for the edge of a shelf, or a large one that shouts. */
 const priced = (d: Dice, loud = false): [number, number, number, number] => { const i = d.int(4), j = d.int(4) + (loud ? 4 : 0), e = 0.0015; return [i / 4 + e, j / 8 + e, (i + 1) / 4 - e, (j + 1) / 8 - e]; };
+// Bespoke shelving uses the same products and printed price cards as the kit.
+export { packAt, priced };
 /** The strip of prices along a shelf's edge. */
 const tags = (b: Builder, x0: number, x1: number, y: number, z: number, d: Dice, flip = false) => { box(b, x0, x1, y - 0.035, y, Math.min(z, z + (flip ? -0.006 : 0.006)), Math.max(z, z + (flip ? -0.006 : 0.006)), WHITE, 0, flip ? "f" : "b"); const m = pictured(SHEETS.prices, 0, 0.5); for (let x = x0 + 0.04; x < x1 - 0.07; x += d.range(0.09, 0.2)) front(b, x, x + 0.058, y - 0.032, y - 0.003, flip ? z - 0.008 : z + 0.008, m, priced(d), flip); };
 /** Cards stuck to the edge of a shelf, and none of them straight. */
@@ -174,7 +190,7 @@ const cassette = made(22, b => { box(b, -0.45, 0.45, -0.04, 0, -0.45, 0.45, WHIT
 /** Notices stuck to the inside of a window; z = 0 is the glass. */
 const notices = made(23, (b, d) => { for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { if (d.chance(0.12)) continue; const x = -0.62 + i * 0.25, y = 0.75 + j * 0.34; front(b, x, x + 0.22, y, y + 0.31, -0.004, pictured(SHEETS.notices, 0.12, 0.6), cellOf("notices", d)); } });
 /** Paper strips of dishes along a wall. */
-const strips = made(24, (b, d) => { for (let i = 0; i < 10; i++) { const x = -0.6 + i * 0.12, y = 1.7 + d.range(-0.01, 0.01); front(b, x, x + 0.095, y, y + 0.36, 0.006, pictured(SHEETS.menus, 0, 0.8), cellOf("menus", d)); } });
+const strips = made(24, (b, d) => { for (let i = 0; i < 10; i++) { const x = -0.6 + i * 0.12, y = 1.7 + d.range(-0.01, 0.01); front(b, x, x + 0.095, y, y + 0.36, 0.006, pictured(SHEETS.menus, 0, 0.8), menuTicket(2,i)); } });
 const cartons = made(25, (b, d) => { let y = 0; for (let i = 0; i < 4; i++) { const w = d.range(0.2, 0.28), h = d.range(0.2, 0.32), x = d.range(-0.05, 0.05); box(b, x - w, x + w, y, y + h, -0.2, 0.2, KRAFT, 0.004, i ? "" : "d"); box(b, x - 0.03, x + 0.03, y + h, y + h + 0.001, -0.2, 0.2, paint(0xc8b48a, 0.3)); y += h; } });
 
 const skin = P.cream, body = blend(0.03, ellipsoid(0.155, 0.2, 0.1).at(0, 1.3, 0), ellipsoid(0.12, 0.16, 0.09).at(0, 1.08, 0), ellipsoid(0.165, 0.14, 0.12).at(0, 0.93, 0), cylinder(0.042, 0.14).at(0, 1.52, 0), ellipsoid(0.075, 0.11, 0.09).at(0, 1.66, 0.01), ...[-1, 1].flatMap(s => [tube([[s * 0.17, 1.42, 0], [s * 0.23, 1.15, 0], [s * 0.21, 0.88, 0.06]], [0.045, 0.036, 0.024]), tube([[s * 0.08, 0.9, 0], [s * 0.09, 0.5, 0.01], [s * 0.1, 0.08, 0]], [0.082, 0.052, 0.032])])).paint(skin);
