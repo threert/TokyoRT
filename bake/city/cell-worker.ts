@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { cycleShells, includeCycles, cycleContacts } from "./cycle-light.ts";
 import { createDecoded, cutMesh, decodeStep, type MeshData, type PackIndex } from "@threert/three/virtual";
 import { buildVirtualMesh, ready as builderReady, type Built } from "@threert/three/virtual/build";
 import { Builder, concat, placedMesh } from "./build.ts";
@@ -10,7 +11,7 @@ import { cached, sources } from "../cached.ts";
 import { building } from "./building.ts";
 import { crowned } from "../layers.ts";
 import { mend } from "./foot.ts";
-import { CELL, City, type Shared } from "./data.ts";
+import { CELL, City, LOT, WALK, type Shared } from "./data.ts";
 import { bulk, allowed, flat, met, ready as farReady, reduced, shadowing, sparse } from "./far.ts";
 import { furnish } from "./furnish.ts";
 import { ground } from "./ground.ts";
@@ -20,13 +21,21 @@ import { rails } from "./rail.ts";
 import { overhead } from "./room.ts";
 import { shell, type Shell } from "./shell.ts";
 import { slopes } from "./open.ts";
+import type { PlacementTrace, Stage } from "./placement.ts";
+import { closeDetail } from "./walk-detail.ts";
+import { floorFields } from "./floor-field.ts";
+import { installCases } from "./food-case.ts";
+import { receive } from "./receiving.ts";
+import { diningShadows, finishDining } from "./dining-light.ts";
+import { clearWindows } from "./parking.ts";
+import { keepEntrances } from "./thresholds.ts";
 import { soil } from "./soil.ts";
 import { signs } from "./signs.ts";
 import { street } from "./street.ts";
 
 export type CellJob = { x: number; z: number; /** The hash of what is there already. */ was?: string };
-export type CellResult = { /** Of all that it is made from. */ hash?: string; /** It came out as it was, and was not worked on. */ same?: boolean; near?: Built; far?: Built; /** The leaves of the far mesh: a crowd, simplified in its own way. */ leaves?: Built; /** What rays meet, in four quarters. */ rays?: Shell[]; /** What rays meet of it from further off. */ shade?: Shell; placed: Uint8Array; parts: number; counts: Uint16Array; triangles: { near: number; far: number; rays: number; shade: number }; ms: number[] };
-export type CellData = { tiles: string; out: string; shared: Shared; pieces: string[]; parts: Parts; draft?: boolean };
+export type CellResult = { floors?:import("../../src/street-format.ts").FloorPixels[]; cases?:import("../../src/street-format.ts").DisplayCase[]; loads?:import("../../src/street-format.ts").Delivery[]; /** Of all that it is made from. */ hash?: string; /** It came out as it was, and was not worked on. */ same?: boolean; near?: Built; far?: Built; /** The leaves of the far mesh: a crowd, simplified in its own way. */ leaves?: Built; /** What rays meet, in four quarters. */ rays?: Shell[]; /** What rays meet of it from further off. */ shade?: Shell; placed: Uint8Array; parts: number; counts: Uint16Array; triangles: { near: number; far: number; rays: number; shade: number }; ms: number[] };
+export type CellData = { walkLighting?: boolean | string; tiles: string; out: string; shared: Shared; pieces: string[]; parts: Parts; draft?: boolean };
 /** The kit with few triangles, in memory that the threads share. */
 export type Parts = { far: Map<string, MeshData>; ray: Map<string, MeshData>; /** A hash of each. */ hash: Map<string, string> };
 /** Bytes of a placed part: position and turn (4 floats), scale (3 floats), tint, piece and seed (16 bits each), the slope of the ground under it along x and z (16 bits each, signed, of 1). */
@@ -36,45 +45,102 @@ const GROUNDED = /^(road\.(dots|bars|grate|manhole|valve)|car\.|open\.(stop|flap
 
 export default async (data: CellData) => {
   await builderReady; await farReady;
-  const city = new City(data.tiles, data.shared), mean = (JSON.parse(readFileSync(join(data.out, "signs.json"), "utf8")) as { mean: number[][] }).mean;
+  const city = new City(data.tiles, data.shared);
+  const cycles=data.walkLighting?await cycleShells(data.out):undefined;
+  const { mean, programs } = JSON.parse(readFileSync(join(data.out, "signs.json"), "utf8")) as {
+    mean: number[][]; programs?: Record<string, number>;
+  };
   const { far, ray, hash: marks } = data.parts, levels = data.draft ? 0 : undefined, recipe = sources(new URL("far.ts", import.meta.url), new URL("shell.ts", import.meta.url)) + JSON.stringify(mean), number = new Map(data.pieces.map((n, i) => [n, i]));
-  return ({ x, z, was }: CellJob): CellResult => {
+  return ({ x, z, was }: CellJob, trace?: PlacementTrace): CellResult => {
     const t0 = performance.now(), x0 = x * CELL, z0 = z * CELL, b = new Builder(x0, z0);
-    compose(b, city, x, z, far);
-    const t1 = performance.now(), own = b.mesh(), placed = new Uint8Array(b.placed.length * PLACED_BYTES), f = new Float32Array(placed.buffer), u = new Uint32Array(placed.buffer), h = new Uint16Array(placed.buffer), g = new Int16Array(placed.buffer);
+    b.walkLighting = data.walkLighting === true || data.walkLighting === `${x}_${z}`;
+    b.programs = programs;
+    if (trace) b.trace = trace;
+    const loads=compose(b, city, x, z, far);
+    trace?.finish(b.placed);
+    const t1 = performance.now(), { mesh: own, detail, floors } = floorFields(b, b.mesh());
+    const placed = new Uint8Array(b.placed.length * PLACED_BYTES), f = new Float32Array(placed.buffer), u = new Uint32Array(placed.buffer), h = new Uint16Array(placed.buffer), g = new Int16Array(placed.buffer);
     const counts = new Uint16Array(data.pieces.length);
     b.placed.forEach((p, i) => { const n = number.get(p.piece); if (n === undefined) throw new Error(`No part ${p.piece}`); f.set([p.x, p.y, p.z, p.turn, p.sx, p.sy, p.sz], i * 10); u[i * 10 + 7] = p.tint; h[i * 20 + 16] = n; counts[n]++; h[i * 20 + 17] = Math.round(p.seed * 65535); if (p.slope) for (const k of [0, 1]) g[i * 20 + 18 + k] = Math.round(p.slope[k] * 32767); });
     if (!own.index.length) return { placed, counts, parts: 0, triangles: { near: 0, far: 0, rays: 0, shade: 0 }, ms: [t1 - t0] };
-    const sum = createHash("sha1").update(recipe); for (const m of [own, ...(b.lit ? [b.lit.mesh()] : [])]) for (const v of Object.values(m)) if (ArrayBuffer.isView(v)) sum.update(v as Uint8Array); sum.update(placed); counts.forEach((n, i) => { if (n) sum.update(marks.get(data.pieces[i])!); }); const hash = sum.digest("base64url"), size = { near: 0, far: 0, rays: 0, shade: 0 };
+    const close=b.walkLighting?diningShadows(b.placed):undefined;
+    if(close && cycles){
+      includeCycles(b.placed,cycles,close);
+      cycleContacts(close,floors);
+    }
+    const sum = createHash("sha1").update(recipe);
+    if(close?.size){
+      sum.update("dining-rays-2");
+      for(const mesh of new Set(close.values()))for(const a of Object.values(mesh))if(ArrayBuffer.isView(a))sum.update(a as Uint8Array);
+    }
+    for (const m of [own, ...(b.lit ? [b.lit.mesh()] : [])])
+      for (const v of Object.values(m)) if (ArrayBuffer.isView(v)) sum.update(v as Uint8Array);
+    sum.update(placed);
+    if (loads) sum.update(JSON.stringify(loads));
+    counts.forEach((n, i) => { if (n) sum.update(marks.get(data.pieces[i])!); });
+    if (detail.length) sum.update("display-cut-2");
+    if (floors.length) {
+      sum.update("floor-light-1");
+      for (const { rgba, ...plane } of floors) sum.update(JSON.stringify(plane)).update(rgba);
+    }
+    const hash = sum.digest("base64url"), size = { near: 0, far: 0, rays: 0, shade: 0 };
     if (hash === was) return { hash, same: true, placed, counts, parts: 0, triangles: size, ms: [performance.now() - t0] };
-    const name = `${x}_${z}`, near = buildVirtualMesh(own, { name, levels, finest: NEAR, weights: { normal: 0.01, surf: 0.12, paint: 0.09, uv: 0.02 } }), t2 = performance.now();
+    if (trace) throw new Error(`Replay does not match the installed cell ${x}_${z}`);
+    const name = `${x}_${z}`, near = closeDetail(own, detail, name, levels, NEAR), t2 = performance.now();
     const slim = trim(b.mesh(false), FINE), merged = concat([slim, ...b.placed.filter(p => !leafy(p) && !p.piece.startsWith("in.")).map(p => placedMesh(far.get(p.piece)!, p))]);
     const all = buildVirtualMesh(merged, { name, levels, error: FINE, weights: { normal: 0.02, surf: 0.1, paint: 0.012, uv: 0.02 } }), crowd = b.placed.filter(p => leafy(p) && !weed(p)), leaves = crowd.length ? buildVirtualMesh(concat(crowd.map(p => placedMesh(far.get(p.piece)!, p))), { name, levels, aggregate: 0.3, finest: 0.22 }) : undefined, t3 = performance.now();
     // Rays start on what is drawn: the ground and the walls are kept to a centimetre, the parts on them are not. Where the
     // merged mesh is drawn, one shell of everything is enough that is as good as that mesh.
-    const some = (l: MeshData[]) => concat(l.filter(m => m.index.length)), solid = b.placed.filter(p => !thin.has(p.piece) && !weed(p) && p.piece !== "glass.pane"), lit = b.lit ? [b.lit.mesh()] : [], walls = met(own), rays = some([...walls, ...solid.filter(p => ray.has(p.piece)).map(p => placedMesh(ray.get(p.piece)!, p)), ...lit]);
+    const some = (l: MeshData[]) => concat(l.filter(m => m.index.length)), solid = b.placed.filter(p => (!thin.has(p.piece) || close?.has(p)) && !weed(p) && p.piece !== "glass.pane"), lit = b.lit ? [b.lit.mesh()] : [], walls = met(own, undefined, detail), rays = some([...walls, ...solid.filter(p => close?.has(p) || ray.has(p.piece)).map(p => placedMesh(close?.get(p) ?? ray.get(p.piece)!, p)), ...lit]);
     const crown = () => { const { record: r, bytes } = leaves!, d = createDecoded(r, r.steps.length); r.steps.forEach((s, k) => decodeStep(r, k, bytes.subarray(s.offset, s.offset + s.bytes), d));
       // Hedges and shrubs are smaller than the triangles that are left of them here: they would stand in their own shadow.
       const m = cutMesh(d, 0.9), P = m.position, tall = (i: number) => P[i * 3 + 1] > city.ground(P[i * 3] + x0, P[i * 3 + 2] + z0) + 1.8, index = []; for (let i = 0; i < m.index.length; i += 3) { const [a, c, e] = m.index.subarray(i, i + 3); if (tall(a) || tall(c) || tall(e)) index.push(a, c, e); }
       return { ...m, index: Uint32Array.from(index) };
     };
     const shade = some([reduced(bulk(some([...walls, ...solid.filter(p => !leafy(p) && !p.piece.startsWith("in.")).map(p => placedMesh(far.get(p.piece)!, p))]), 0.35), SHADE, 0.01), ...(leaves ? [crown()] : []), ...lit]), t4 = performance.now();
-    return { hash, near, far: all, leaves, rays: quartered(rays).map(q => shell(q, mean)), shade: shell(shade, mean), placed, counts, parts: b.placed.length, triangles: { near: own.index.length / 3, far: merged.index.length / 3, rays: rays.index.length / 3, shade: shade.index.length / 3 }, ms: [t1 - t0, t2 - t1, t3 - t2, t4 - t3] };
+    return { hash, loads, floors: floors.length ? floors : undefined, cases:b.cases.length?b.cases:undefined, near, far: all, leaves, rays: quartered(rays).map(q => shell(q, mean)), shade: shell(shade, mean), placed, counts, parts: b.placed.length, triangles: { near: own.index.length / 3, far: merged.index.length / 3, rays: rays.index.length / 3, shade: shade.index.length / 3 }, ms: [t1 - t0, t2 - t1, t3 - t2, t4 - t3] };
   };
 };
 /** All that stands in a cell. `owners`: which runs of the index are whose building. */
 export function compose(b: Builder, city: City, x: number, z: number, far: Map<string, MeshData>, owners?: [from: number, to: number, id: number, parts: number][]) {
   const x0 = x * CELL, z0 = z * CELL;
+  let start = b.placed.length;
+  const record = (stage: Stage) => {
+    b.trace?.tag(b.placed, start, { stage });
+    start = b.placed.length;
+  };
   ground(b, city);
-  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL)) for (const q of t.buildings) if (q.x >= x0 && q.x < x0 + CELL && q.z >= z0 && q.z < z0 + CELL && !replaced(q)) { const from = b.idx.length, parts = b.placed.length; building(b, city, q); owners?.push([from, b.idx.length, q.id, parts]); }
-  mend(b, city); signs(b, city); street(b, city); furnish(b, city); slopes(b, city); rails(b, city); beneath(b, city, far); highway(b, city); landmarks(b, city, x0, z0, CELL, false); footing(b, city, far);
+  const groundEnd=b.idx.length;
+  record("ground");
+  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL)) for (const q of t.buildings) if (q.x >= x0 && q.x < x0 + CELL && q.z >= z0 && q.z < z0 + CELL && !replaced(q)) { const from = b.idx.length, parts = b.placed.length; building(b, city, q); b.trace?.tag(b.placed, parts, { building: q.id }); owners?.push([from, b.idx.length, q.id, parts]); }
+  record("building");
+  mend(b, city); record("boundary");
+  signs(b, city); record("signs");
+  street(b, city); record("street");
+  furnish(b, city); record("furnishing");
+  slopes(b, city); record("slope");
+  rails(b, city); record("rail");
+  beneath(b, city, far);
+  start = b.placed.length;
+  highway(b, city); record("highway");
+  landmarks(b, city, x0, z0, CELL, false); record("landmark");
+  const bounds = footing(b, city, far);
+  keepEntrances(b.placed, (x,z) => {
+    const X = x+x0, Z = z+z0, kind = city.kindAt(X,Z);
+    if ((kind === WALK || kind === LOT) && !city.buildingAt(X,Z) && !city.onRoad(X,Z)) return city.ground(X,Z);
+  }, bounds);
   // Nobody leaves a car on a bank.
   { const over = b.placed.filter(p => { if (!p.piece.startsWith("car.")) return true; const X = p.x + x0, Z = p.z + z0, c = Math.cos(p.turn) * 1.7, s = Math.sin(p.turn) * 1.7, y = city.ground(X, Z); return [[c, -s], [-c, s], [s * 0.5, c * 0.5], [-s * 0.5, -c * 0.5]].every(([u, v]) => Math.abs(city.ground(X + u, Z + v) - y) < 0.3); }); if (over.length < b.placed.length) b.placed.splice(0, b.placed.length, ...over); }
   for (const p of b.placed) if (GROUNDED.test(p.piece)) {
     const e = p.piece.startsWith("car.") ? 1.4 : 0.25, X = p.x + x0, Z = p.z + z0; if (Math.abs(p.y - city.ground(X, Z)) > 0.2) continue;
     const g = [city.ground(X + e, Z) - city.ground(X - e, Z), city.ground(X, Z + e) - city.ground(X, Z - e)].map(v => Math.max(-0.35, Math.min(0.35, v / e / 2))); p.slope = [g[0], g[1]];
   }
+  clearWindows(b,city,bounds,groundEnd);
+  const loads=receive(b,city,bounds,groundEnd);
+  finishDining(b);
+  installCases(b,groundEnd);
   if (!(globalThis as { noSoil?: boolean }).noSoil) soil(b, city, far);
+  return loads;
 }
 /** Under an elevated road or a railway there is no room for what is taller than its girders: trees, lamps and poles. */
 function beneath(b: Builder, city: City, kit: Map<string, MeshData>) {
@@ -112,6 +178,7 @@ function footing(b: Builder, city: City, kit: Map<string, MeshData>) {
   }
   if (process.env.FOOTING) console.error(`footing: ${b.placed.filter(p => LOOSE.test(p.piece)).length} loose, ${moved} moved, ${gone.size} gone`);
   if (gone.size) { const kept = b.placed.filter(p => !gone.has(p)); b.placed.length = 0; b.placed.push(...kept); }
+  return box;
 }
 /** The kit with few triangles: for the merged mesh and for rays. */
 export async function parts(out: string): Promise<Parts> {

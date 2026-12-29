@@ -2,8 +2,16 @@
 import * as THREE from "three/webgpu";
 import { RAYS } from "./shade.ts";
 import { Town } from "./town.ts";
+import { world } from "./material.ts";
+import { walkPicture } from "./walk-picture.ts";
 
 const V = { eye: [120, 40, -400], look: [120, 36, -350], fov: 60, hour: 14, sun: undefined as undefined | [number, number], wet: 0, exposure: 1, pixels: 1, hybrid: {}, base: "/city", ...(globalThis as any).VIEW };
+if(V.walkLighting)V.picture={...walkPicture,...V.picture};
+if(V.displayPower)world.display.value.fromArray(V.displayPower);
+if(V.luster!==undefined)world.luster.value=V.luster;
+if(V.showcasePower)world.showcase.value.fromArray(V.showcasePower);
+if(V.diningPower)world.dining.value.fromArray(V.diningPower);
+if(V.thresholdPower)world.threshold.value.fromArray(V.thresholdPower);
 const town = await Town.load(V), { camera, clock, renderer } = town; (globalThis as any).TOWN = town;
 if (V.sun) clock.fixed = (new THREE.Vector3(Math.cos(V.sun[0]) * Math.cos(V.sun[1]), Math.sin(V.sun[1]), Math.sin(V.sun[0]) * Math.cos(V.sun[1])));
 camera.position.set(...(V.eye as [number, number, number])); camera.lookAt(...(V.look as [number, number, number])); town.scene.updateMatrixWorld(); camera.updateMatrixWorld();
@@ -18,23 +26,161 @@ if (V.parade && town.movers) {
 }
 /** One picture after the other: { file, eye: [x, metres over the ground, z], look: the same, fov, hour or sun }. Each is taken when all
  *  that belongs there has come and the light has settled for `rest` frames, or after `most`. */
-type Shot = { /** The camera's own idea of white: how much too warm, how much too green. */ own?: [number, number]; file: string; eye: number[]; look: number[]; fov?: number; hour?: number; sun?: [number, number]; wet?: number; cover?: number; mist?: number; /** Cars that stand there and no others: metres ahead, metres to the right, degrees that they are turned away from the view, kind, colour. */ cars?: [number, number, number, number, number][] };
+type Shot = { /** Actual surface elevation in metres, including paving. */ footing?:number; /** Multiplier on the camera meter. 0.5 is one stop darker. */ exposure?: number; /** The camera's own idea of white: how much too warm, how much too green. */ own?: [number, number]; file: string; eye: number[]; look: number[]; fov?: number; hour?: number; sun?: [number, number]; wet?: number; cover?: number; mist?: number; /** Cars that stand there and no others: metres ahead, metres to the right, degrees that they are turned away from the view, kind, colour. */ cars?: [number, number, number, number, number][] };
 const drive = town.movers?.traffic.update;
-const shots: Shot[] = V.shots ?? [], rest: number = V.rest ?? 48, most: number = V.most ?? 300; let turn = 0, since = 0, calm = 0, wait = rest, light = "", ago = 0, began = performance.now();
-const place = (s: Shot) => { go([s.eye[0], s.eye[1], s.eye[2], s.look[0], s.look[1], s.look[2], s.fov ?? 55, s.hour ?? V.hour]); clock.fixed = s.sun && new THREE.Vector3(Math.cos(s.sun[0]) * Math.cos(s.sun[1]), Math.sin(s.sun[1]), Math.sin(s.sun[0]) * Math.cos(s.sun[1])); if (s.wet !== undefined) clock.wet = s.wet; { const [w, g] = s.own ?? [0, 0]; town.picture.own.value.set(1 + w, 1 + g, 1 - w); } if (s.cover !== undefined) { clock.turn({ name: "", cover: s.cover, rain: 0, mist: s.mist ?? clock.mist }); clock.cover = s.cover; clock.mist = clock.goal.mist; clock.sky.jump(); } if (town.movers) park(s); /* The probes of the whole neighbourhood learn of a sun that has jumped a few at a time. */ const now = `${s.sun ?? s.hour ?? V.hour} ${s.cover} ${s.mist}`; wait = light && now !== light ? rest * 4 : rest; light = now; since = calm = 0; began = performance.now(); };
+const shots: Shot[] = V.shots ?? [], rest: number = V.rest ?? 48, most: number = V.most ?? 300; let firstDetail = 0, rayMisses = 0, turn = 0, since = 0, calm = 0, wait = rest, light = "", ago = 0, began = performance.now();
+const place = (s: Shot) => { town.exposure = s.exposure ?? V.exposure; go([s.eye[0], s.eye[1], s.eye[2], s.look[0], s.look[1], s.look[2], s.fov ?? 55, s.hour ?? V.hour],s.footing); clock.fixed = s.sun && new THREE.Vector3(Math.cos(s.sun[0]) * Math.cos(s.sun[1]), Math.sin(s.sun[1]), Math.sin(s.sun[0]) * Math.cos(s.sun[1])); if (s.wet !== undefined) clock.wet = s.wet; { const [w, g] = s.own ?? [0, 0]; town.picture.own.value.set(1 + w, 1 + g, 1 - w); } if (s.cover !== undefined) { clock.turn({ name: "", cover: s.cover, rain: 0, mist: s.mist ?? clock.mist }); clock.cover = s.cover; clock.mist = clock.goal.mist; clock.sky.jump(); } if (town.movers) park(s); /* The probes of the whole neighbourhood learn of a sun that has jumped a few at a time. */ const now = `${s.sun ?? s.hour ?? V.hour} ${s.cover} ${s.mist}`; wait = light && now !== light ? rest * 4 : rest; light = now; since = calm = 0; began = performance.now(); };
 function park({ eye: [x, , z], look: [a, , b], cars }: Shot) {
-  const { traffic } = town.movers!; if (!cars) { traffic.update = drive!; /* A minute of traffic, for a street as it is and not as it fills. */ const { net } = town.movers!; for (let k = 0; k < (V.run ?? 60) * 10; k++) { drive!.call(traffic, x, z, 0.1); net.time += 0.1; } /* To tell what movement does to a picture. */ if (V.freeze === true) traffic.update = () => {}; return; } traffic.update = () => {}; const h = Math.atan2(b - z, a - x), c = Math.cos(h), s = Math.sin(h);
+  if (V.parade) return;
+  const { traffic, crowd, net } = town.movers!;
+  if (!cars) {
+    traffic.update = drive!;
+    // Warm the two simulations against the same lights, just as in play.
+    // Advancing only cars teleports pedestrians across a change of phase.
+    const eye = camera.position;
+    crowd.eye[0] = x; crowd.eye[1] = z; crowd.eye[2] = eye.y;
+    const at = (i: number): [number, number] => [crowd.people[i].x, crowd.people[i].z];
+    const seconds = (Array.isArray(V.run) ? V.run[turn] : V.run) ?? 60;
+    const cue = V.walkAt?.[turn];
+    // The camera can be in the middle of the road for a survey view.
+    // Let traffic run before the camera arrives, then wait for the signal.
+    if (cue != null) crowd.eye[2] = 1e6;
+    const advance = () => {
+      drive!.call(traffic, x, z, 0.1, crowd.near, at, cue == null ? eye.y : 1e6);
+      crowd.update(x, z, 0.1, traffic);
+      net.time += 0.1;
+    };
+    for (let k = 0; k < seconds * 10; k++) advance();
+    if (cue != null) {
+      const j = net.junctions[net.junctionAt(x, z)], clock = j?.crossing;
+      if (!clock || !(cue >= 0 && cue < clock.cycle - clock.enter)) throw new Error("Invalid walk cue");
+      const goal = clock.enter + cue;
+      for (let k = 0; k <= clock.cycle * 20; k++) {
+        const phase = (net.time + j.shift) % clock.cycle;
+        if (phase >= goal && phase < goal + 0.101) break;
+        if (k === clock.cycle * 20) throw new Error("Never reached walk phase");
+        advance();
+      }
+    }
+    if (V.freeze === true) traffic.update = () => {};
+    return;
+  }
+  traffic.update = () => {}; const h = Math.atan2(b - z, a - x), c = Math.cos(h), s = Math.sin(h);
   traffic.cars.forEach((q, i) => { q.live = i < cars.length; if (!q.live) return; const [d, r, turn, kind, tint] = cars[i], w = h + turn * Math.PI / 180, X = x + c * d - s * r, Z = z + s * d + c * r; Object.assign(q, { kind, tint, born: turnOf(), fx: X + Math.cos(w) * 1.4, fz: Z + Math.sin(w) * 1.4, bx: X - Math.cos(w) * 1.4, bz: Z - Math.sin(w) * 1.4, fy: NaN, by: NaN, bend: 0, a: 0, v: 5, turns: 0, gone: 1.7 * i }); });
 }
 let births = 1e6; const turnOf = () => ++births;
+type Clip = { /** One surface elevation per captured frame. */ footing?:number[]; /** Independent look targets on a moving walk, one per frame. */ looks?:number[][]; linear?: boolean; fps: number; frames: number; prefix: string; eye: number[]; look: number[] };
+const clip: Clip | undefined = V.clip;
+if (clip?.looks && (clip.looks.length !== clip.frames ||
+    clip.looks.some(p => p.length !== 3 || !p.every(Number.isFinite)))) throw new Error("The walk needs one valid target for every frame");
+let priming = 0;
+function prime(path: Clip) {
+  // An opening shot can turn a whole block into four streamed cells.
+  // Visit the far end first so the capture includes the whole move,
+  // without advancing anyone on the road as the disk catches up.
+  if (town.movers) town.movers.paused = true;
+  if (priming === 0) {
+    const s = shots[0];
+    go([...path.eye, ...(path.looks?.[path.frames-1] ?? path.look), s.fov ?? 55, s.hour ?? 14],path.footing?.[path.frames-1]);
+  }
+  town.frame(1 / 60, 20);
+  priming++;
+  if ((priming >= 35 && town.settled && !(town.city.streetsClient && town.city.stats.settling)) || priming >= most) {
+    console.log("clip primed", priming, town.city.stats.home, town.city.stats.missing);
+    priming = -1;
+  }
+}
+let clipRaster=0;
+const clipPaths = new Map<string, number>();
+const film = { frames: 0, missing: 0, untraced: 0, blocked: 0, errors: 0, waiting: 0, offSite: 0,
+  uncached: 0, settling: 0, unlit: 0 };
+function record(path: Clip) {
+  // Each file comes from a separate, fixed-time game frame. Camera movement
+  // never re-seeds or clears the crowd and never jumps the signal clock.
+  const sys = (globalThis as any).__native.sys, from = shots[0];
+  const u = film.frames / (path.frames - 1), t = path.linear ? u : u * 0.25 + 0.75 * u * u * (3 - 2 * u);
+  const blend = (a: number[], b: number[]) => a.map((v, i) => v + t * (b[i] - v));
+  go([...blend(from.eye, path.eye), ...(path.looks?.[film.frames] ?? blend(from.look, path.look)), from.fov ?? 55, from.hour ?? 14],path.footing?.[film.frames]);
+  town.frame(1 / path.fps, 20);
+  const s = town.city.stats;
+  if (V.lightingAudit) {
+    const h=renderer.hybridStats;
+    if (!h?.active) clipRaster++;
+    const mode = h?.active ? [h.renderWidth,h.renderHeight,h.upscaler,h.reflectionMode,h.diffuseBounces].join("/") : "raster";
+    clipPaths.set(mode, (clipPaths.get(mode) ?? 0)+1);
+  }
+  if (s.missing || s.untraced || s.blocked || !s.home)
+    console.log("clip load", film.frames, s.missing, s.untraced, s.blocked, s.home);
+  film.missing += +!!s.missing;
+  film.untraced += +!!s.untraced;
+  film.blocked += +!!s.blocked;
+  film.waiting += +!!s.waiting;
+  film.uncached += +!!s.uncached;
+  film.settling += +!!s.settling;
+  film.unlit += +!!s.unlit;
+  film.offSite += +!s.home;
+  film.errors = Math.max(film.errors, town.city.streetsClient?.errors ?? 0);
+  sys.shot(path.prefix + String(film.frames).padStart(4, "0") + ".png");
+  if (++film.frames === path.frames) {
+    console.log("clip state", JSON.stringify({ fps: path.fps, ...film, ...(V.lightingAudit?{rasterFrames:clipRaster, renderPaths:Object.fromEntries(clipPaths)}:{}) }));
+    sys.exit(film.errors || film.missing || film.untraced || film.blocked || film.offSite ||
+      film.waiting || film.uncached || film.settling || film.unlit ? 1 : 0);
+  }
+}
 function album() {
-  const sys = (globalThis as any).__native.sys; if (turn >= shots.length) return; if (since === 0) place(shots[turn]);
+  const sys = (globalThis as any).__native.sys;
+  if (clip && priming >= 0) return prime(clip);
+  if (turn >= shots.length) {
+    if (clip) record(clip);
+    return;
+  }
+  if (since === 0) {
+    place(shots[turn]);
+    // For fixed-pose comparisons the disk warm-up must not advance traffic.
+    if ((clip || V.lockActors) && town.movers) town.movers.paused = true;
+  }
   const t = performance.now(); if (V.trace && since > 0) console.log(`  ${since} +${(t - ago).toFixed(0)} ms waiting ${town.report.waiting} missing ${town.report.missing} behind ${town.report.behind} unlit ${town.city.stats.unlit}`); ago = t;
   // Nobody walks or drives right before the lens.
-  if (town.movers) { const { x, z } = camera.position; for (const p of town.movers.crowd.people) if (p.live && Math.hypot(p.x - x, p.z - z) < 6) p.live = false; if (!shots[turn].cars) for (const c of town.movers.traffic.cars) if (c.live && Math.hypot(c.fx - x, c.fz - z) < 7) c.live = false; }
+  if (town.movers && !V.parade) { const { x, z } = camera.position; for (const p of town.movers.crowd.people) if (p.live && Math.hypot(p.x - x, p.z - z) < (V.clear ?? 6)) p.live = false; if (!shots[turn].cars) for (const c of town.movers.traffic.cars) if (c.live && Math.hypot(c.fx - x, c.fz - z) < (V.carClear ?? 7)) c.live = false; }
   if (V.freeze > 0 && V.freeze !== true && calm >= wait - V.freeze) town.movers!.traffic.update = () => {};
-  /* What moves is taken as at sixty frames a second. */ town.frame(calm < wait - 20 ? 1 / 30 : 1 / 60, 20); since++; calm = town.settled && (town.report.pressure < 1.03 || since > 220) ? calm + 1 : 0; if (calm < wait && since < most) return;
-  const r = town.report; sys.shot(shots[turn].file); console.log(`shot ${shots[turn].file.split("/").at(-1)} ${since} frames, ${((performance.now() - began) / 1000).toFixed(1)} s, near ${r.near} far ${r.far} missing ${r.missing} waiting ${r.waiting} behind ${r.behind} pressure ${r.pressure.toFixed(2)}`); since = 0; if (++turn === shots.length) sys.exit(0);
+  // Screen programmes should start at the same time on slow and fast disks.
+  if (clip || V.lockActors || V.programTime !== undefined) world.time.value = V.programTime ?? 0;
+  /* What moves is taken as at sixty frames a second. */ town.frame(calm < wait - 20 ? 1 / 30 : 1 / 60, 20); since++;
+  const feed = town.city.streetsClient;
+  if (feed) {
+    const s = town.city.stats;
+    if (s.home && !firstDetail) firstDetail = since;
+    if (s.untraced) rayMisses++;
+    if (V.before && since === V.before && !s.home) sys.shot(shots[turn].file.replace(/\.png$/, "-before.png"));
+    if (V.audit && since % 100 === 0) console.log("street frame", since, s.home, s.near, s.untraced, s.blocked, feed.pending, feed.errors);
+  }
+  const complete = !feed || (!(V.allStreets && feed.pending) && !(V.audit && town.city.stats.settling));
+  calm = town.settled && complete && (town.report.pressure < 1.03 || since > 220) ? calm + 1 : 0;
+  if (calm < wait && since < most) return;
+  if (feed) {
+    console.log("street state", JSON.stringify({ firstDetail, rayMisses, pending: feed.pending, errors: feed.errors, ...town.city.stats, settled: calm >= wait }));
+    firstDetail = rayMisses = 0;
+  }
+  if (V.lightingAudit) {
+    const stats = renderer.hybridStats;
+    if (stats) {
+      const { active, rasterReason, pipelineSource, screenProbes, bounce, diffuseBounces, tracedSky,
+        raySampling, radianceCache, reflectionMode, lights, triangles, renderWidth, renderHeight, upscaler } = stats;
+      console.log("lighting state", JSON.stringify({active,rasterReason,pipelineSource,screenProbes,bounce,diffuseBounces,tracedSky,
+        raySampling,radianceCache,reflectionMode,lights,triangles,renderWidth,renderHeight,upscaler,
+        sun:clock.sun.intensity,ambient:clock.ambient,level:clock.level,night:clock.night}));
+    }
+  }
+  if (V.audit && town.movers) {
+    const { crowd, net, traffic } = town.movers;
+    const signal = net.junctionAt(camera.position.x, camera.position.z);
+    console.log("actors", net.time.toFixed(2), signal < 0 ? -1 : net.walks(signal, 0), crowd.people.filter(p => p.live).length, crowd.people.filter(p => p.live && p.trip?.started).length, traffic.cars.filter(c => c.live).length);
+  }
+  const r = town.report; sys.shot(shots[turn].file); console.log(`shot ${shots[turn].file.split("/").at(-1)} ${since} frames, ${((performance.now() - began) / 1000).toFixed(1)} s, near ${r.near} far ${r.far} missing ${r.missing} waiting ${r.waiting} behind ${r.behind} pressure ${r.pressure.toFixed(2)}`); since = 0;
+  if (++turn === shots.length) {
+    if (clip && town.movers) town.movers.paused = false;
+    if (!clip) sys.exit(0);
+  }
 }
 let f = 0, t0 = performance.now();
 /** Who has the memory: by kind of mesh how many there are, what they would like without anything short, what they are given, and what they have, in MB. */
@@ -52,7 +198,16 @@ function census() {
   console.log(`rays: shells, M triangles, M vertices, M triangles in use\n${[...shells].map(([n, k]) => `${n.padEnd(14)} ${k.map((v, i) => v.toFixed(i ? 2 : 0).padStart(8)).join("")}`).join("\n")}\n${JSON.stringify(Object.fromEntries(Object.entries((town.renderer as any).hybridStats ?? {}).filter(([k]) => /triangles|instances|Bytes/.test(k))))}`);
 }
 /** One place after the other, `stay` frames each: [x, metres over the ground, z, the same of what it looks at, lens, hour]. */
-const stops: number[][] = V.stops ?? [], stay: number = V.stay ?? 150, go = ([x, up, z, a, b, c, fov = 60, hour = 14]: number[]) => { const h = (p: number, q: number) => town.net.height(p, q); camera.position.set(x, h(x, z) + up, z); camera.lookAt(a, h(a, c) + b, c); camera.fov = fov; clock.hour = hour; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); };
+const stops: number[][] = V.stops ?? [], stay: number = V.stay ?? 150, go = ([x, up, z, a, b, c, fov = 60, hour = 14]: number[], footing?:number) => {
+  const base=town.net.height(x,z);
+  // The traffic height field follows the road. A survey made from the
+  // sidewalk uses the top of the paving and preserves the lens angle.
+  const ground=footing??base;
+  camera.position.set(x, ground + up, z);
+  camera.lookAt(a, town.net.height(a,c) + b + (ground-base), c);
+  camera.fov=fov; clock.hour=hour;
+  camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+};
 renderer.setAnimationLoop(shots.length ? album : () => {
   if (stops.length && f % stay === 0 && f / stay < stops.length) { go(stops[f / stay]); console.log(`stop ${f / stay} at frame ${f}`); }
   town.frame(1 / 30, 20); if (V.census && f === V.census) census();

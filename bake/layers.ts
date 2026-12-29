@@ -14,6 +14,14 @@ export type Layer = (typeof LAYERS)[number][0];
 export const layer = Object.fromEntries(LAYERS.map(([n], i) => [n, i])) as Record<Layer, number>;
 /** Layers past the textures: surfaces with a shader of their own. */
 export const GLASS = 40, EMISSIVE = 41, SIGN = 42, SHOPGLASS = 43, MARKING = 44, /** Walls seen from far off, their windows drawn by the shader. */ FACADE = 45, /** Lenses of vehicles: dark by day, lit at night. */ BEAM = 46, /** Windows of a train: people inside, seen when it is dark. */ CABIN = 47, /** Paint that lamps shine on at night, as strong as `extra` says. */ FLOOD = 48, /** The crown of a tree from afar. */ TUFT = 49, /** Roads and pavements from afar: lamps light them at night. */ STREET = 50, /** Paint on the walls of rooms: no rain ever ran down it. */ INDOOR = 51;
+/** Close displays have a fixed light strip. The two UVs carry diffuse
+ * transfer from that strip and access to the opening, respectively. */
+export const CASE_WAX=52, CASE_PLATE=53, CASE_WOOD=54, CASE_DECK=55, CASE_STRIP=56;
+/** Wood, paint or tile receiving light from fixed, individually placed
+ * room lamps. The fourth paint byte holds the finish (low 6 bits),
+ * whether lit by spotlights (bit 6) and whether a floor (bit 7).
+ * On floors paint.r is the local board direction modulo a half-turn. */
+export const DINING=57;
 /** What is behind a window, by the first four bits of its seed: nothing, lamps, blinds all let down to about one height or each to its own,
  *  slats one above the other and the same turned open, slats that stand, all of it closed, whitened panes, an empty room, curtains, lace,
  *  cupboards and boxes against the glass, blackened panes, paper on a grid of wood, tables under warm lamps. */
