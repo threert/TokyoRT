@@ -3,10 +3,12 @@ import { buildVirtualMesh, ready } from "@threert/three/virtual/build";
 import { axles, bodies, wheels } from "./kit/cars.ts";
 import { pieceMesh, ready as pieces } from "./kit/piece.ts";
 import { Rig, glb, image, type Gesture } from "./people/rig.ts";
+import { handShape } from "./people/grasp.ts";
+import { planted, soles } from "./people/stride.ts";
 import { sedan, tesla } from "./people/tesla.ts";
 import { phone, umbrella } from "./people/umbrella.ts";
 
-export type Job = { piece: string; file?: string; /** Its picture's. */ layer?: number } | { file: string; layer: number; gesture: Gesture; k: number; count: number };
+export type Job = { piece: string; file?: string; /** Its picture's. */ layer?: number } | { file: string; layer: number; gesture: Gesture; k: number; count: number; keepPose?: boolean };
 /** How far a vertex can have come from the pose before, in metres along each axis: a byte of `paint` for each. */
 export const REACH = 0.2;
 const own = { ...bodies, ...wheels }, rigs = new Map<string, { rig: Rig; colour: Uint8Array }>(), S = 512;
@@ -27,9 +29,19 @@ export default async () => {
       rigs.set(job.file, r = { rig, colour }); }
     }
     const plain = PLAIN.test(job.file);
-    const p = r.rig.pose(job.gesture, job.k / job.count), from = r.rig.pose(job.gesture, (job.k + job.count - 1) % job.count / job.count).position, came = new Uint8Array(p.position.length / 3 * 4);
+    // Truncating each pose at 4.5 mm collapses different eyelid and lip
+    // edges at each step. Retain the input mesh at the finest level for
+    // nearby walkers. The ordinary coarser steps remain available.
+    const finest = plain ? .002 : job.keepPose ? 0 : .0045;
+    const p = r.rig.pose(job.gesture, job.k / job.count, !plain);
+    const old = r.rig.pose(job.gesture, (job.k + job.count - 1) % job.count / job.count, !!p.closed);
+    const from = old.position, came = new Uint8Array(p.position.length / 3 * 4);
     for (let i = 0; i < came.length / 4; i++) for (let a = 0; a < 3; a++) came[i * 4 + a] = 128 + Math.max(-127, Math.min(127, Math.round((from[i * 3 + a] - p.position[i * 3 + a]) / REACH * 127)));
-    return { rig: { name: r.rig.name, height: r.rig.height, speed: r.rig.speed, seconds: r.rig.seconds, ...(plain && { plain }) }, hold: p.hold, built: buildVirtualMesh({ position: p.position, normal: p.normal, ...(!plain && { uv: r.rig.uv }), surf: r.colour, paint: came, index: r.rig.index }, { name: `${r.rig.name}.${job.gesture}.${job.k}`, finest: plain ? 0.002 : 0.0045, weights: plain ? { normal: 0.006, surf: 0.1, paint: 0 } : { normal: 0.006, uv: 0.05, surf: 0, paint: 0 } }) };
+    const surf = p.closed && old.closed ?
+      handShape(r.colour,came,p.position,p.closed,from,old.closed) : r.colour;
+    return { rig: { name: r.rig.name, height: r.rig.height, speed: r.rig.speed, seconds: r.rig.seconds, ...(plain && { plain }) }, hold: p.hold, grips:p.grips, feet: soles(r.rig, p.position),
+      plant: job.gesture === "walk" || job.gesture === "umbrella" ? planted(from, p.position) : undefined,
+      built: buildVirtualMesh({ position: p.position, normal: p.normal, ...(!plain && { uv: r.rig.uv }), surf, paint: came, index: r.rig.index }, { name: `${r.rig.name}.${job.gesture}.${job.k}`, finest, weights: plain ? { normal: 0.006, surf: 0.1, paint: 0 } : { normal: 0.006, uv: 0.05, surf: 0, paint: 0 } }) };
   };
 };
 

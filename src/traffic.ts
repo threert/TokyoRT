@@ -1,7 +1,8 @@
 // Cars on the lanes: each keeps its distance from the one ahead (the intelligent driver model, Treiber et al. 2000),
 // stops at red lights and before whoever is in its way, and turns as a car does, its back wheels following its front.
+import { atJunction } from "./crosswalks.ts";
 import { hypot } from "./hypot.ts";
-import { Near, random, type Lane, type Net } from "./net.ts";
+import { Near, WALK, random, type Lane, type Net } from "./net.ts";
 
 export type Kind = { piece: string; /** Its skin is a picture. */ skin?: boolean; /** A lamp on its roof: so high, so far to the front. */ cab?: [number, number]; length: number; weight: number; tints: number[]; bus?: boolean };
 export type Car = {
@@ -29,12 +30,21 @@ const AHEAD = 15, STEP = 2, HALF = 1.05;
 export class Traffic {
   readonly cars: Car[] = [];
   private readonly net: Net; private readonly rnd = random(77); private readonly near = new Near(12); private readonly at = new Float32Array(5); /** Who decides in this frame: one of so many. */ private turnOf = 0; private readonly queue = new Map<number, number[]>();
+  private readonly ends = new Near(96);
   private pool: [number, number][] = []; private sum = 0; private hx = Infinity; private hz = Infinity;
   /** x, z of the points ahead of every car, and how many of them it can reach. */ private readonly ways: Float32Array; private readonly reachable: Uint8Array;
   readonly count: number; readonly reach: number;
   /** The viewer: x, z and height, how fast they go, the height of the ground under them. Whoever stands on the road is not driven through. */ readonly eye = { x: 0, y: 1e6, z: 0, vx: 0, vy: 0, vz: 0, ground: 0 };
   /** Which way the viewer looks, and the radius of a round of the road before them that is kept free: 0 for none. A film sets it, for a camera on the road: nobody drives into that round, whoever is in it goes on. */ readonly view = { x: 0, z: 0, clear: 0 };
-  constructor(net: Net, count = 130, reach = 320) { this.net = net; this.count = count; this.reach = reach; this.ways = new Float32Array(count * AHEAD * 2); this.reachable = new Uint8Array(count); for (let i = 0; i < count; i++) this.cars.push({ kind: 0, tint: 0, lane: 0, side: 0, s: 0, v: 0, route: [], sides: [], ex: 0, ez: 0, fx: 0, fz: 0, bx: 0, bz: 0, ox: 0, oz: 0, stuck: 0, live: false, born: 0, gap: 60, lead: 0, rank: 0, why: "", who: -1, line: -1, red: 0, fy: NaN, by: NaN, a: 0, gone: 0, bend: 0, turns: 0, headway: 1.25, room: 2.2, pace: 1, aside: 0 }); }
+  constructor(net: Net, count = 130, reach = 320) {
+    // Index both ends. A long lane may begin outside the active neighborhood.
+    net.lanes.forEach((lane, i) => {
+      if (lane.length < 8) return;
+      const p = lane.line;
+      this.ends.add(i, p[0], p[1]);
+      this.ends.add(i, p[p.length - 3], p[p.length - 2]);
+    });
+    this.net = net; this.count = count; this.reach = reach; this.ways = new Float32Array(count * AHEAD * 2); this.reachable = new Uint8Array(count); for (let i = 0; i < count; i++) this.cars.push({ kind: 0, tint: 0, lane: 0, side: 0, s: 0, v: 0, route: [], sides: [], ex: 0, ez: 0, fx: 0, fz: 0, bx: 0, bz: 0, ox: 0, oz: 0, stuck: 0, live: false, born: 0, gap: 60, lead: 0, rank: 0, why: "", who: -1, line: -1, red: 0, fy: NaN, by: NaN, a: 0, gone: 0, bend: 0, turns: 0, headway: 1.25, room: 2.2, pace: 1, aside: 0 }); }
 
   /** How far a road turns off at the end of another, in radians: to the right is more than 0. */
   private turn(a: Lane, b: Lane) { const n = a.line.length, h = Math.atan2(b.line[4] - b.line[1], b.line[3] - b.line[0]) - Math.atan2(a.line[n - 2] - a.line[n - 5], a.line[n - 3] - a.line[n - 6]); return Math.atan2(Math.sin(h), Math.cos(h)); }
@@ -55,11 +65,25 @@ export class Traffic {
   private enter(c: Car, x: number, z: number, from: number, to: number): boolean {
     const { lanes } = this.net;
     // Lanes that are in reach, the wide roads' first: looked up again when the eye has moved.
-    if (hypot(x - this.hx, z - this.hz) > 40) { this.hx = x; this.hz = z; this.pool = []; this.sum = 0; lanes.forEach((l, i) => { const p = l.line, n = p.length; if (l.length < 8 || Math.min(hypot(p[0] - x, p[1] - z), hypot(p[n - 3] - x, p[n - 2] - z)) > to) return; this.sum += l.length * l.lanes * (l.wide ? 8 : 0.5); this.pool.push([i, this.sum]); }); }
+    if (hypot(x - this.hx, z - this.hz) > 40) {
+      this.hx = x; this.hz = z; this.pool = []; this.sum = 0;
+      const candidates = new Set<number>();
+      this.ends.each(x, z, to, i => candidates.add(i));
+      // Keep the original order for repeatable routes and recordings.
+      for (const i of [...candidates].sort((a, b) => a - b)) {
+        const l = lanes[i], p = l.line, n = p.length;
+        if (Math.min(hypot(p[0] - x, p[1] - z), hypot(p[n - 3] - x, p[n - 2] - z)) > to) continue;
+        this.sum += l.length * l.lanes * (l.wide ? 8 : 0.5);
+        this.pool.push([i, this.sum]);
+      }
+    }
     for (let k = 0; k < 16 && this.pool.length; k++) {
       const t0 = this.rnd() * this.sum; let a0 = 0, b0 = this.pool.length - 1; while (a0 < b0) { const m = a0 + b0 >> 1; if (this.pool[m][1] < t0) a0 = m + 1; else b0 = m; }
       const i = this.pool[a0][0], l = lanes[i];
       const s = this.rnd() * l.length, side = Math.floor(this.rnd() * l.lanes), a = this.at; this.net.place(l, s, side, a); const e = hypot(a[0] - x, a[1] - z); if (e < from || e > to) continue;
+      // At load time a random position in the middle of a scramble may put
+      // a moving car among people already crossing with the light.
+      if (this.net.surveyed && !l.up && atJunction(a[0], a[1], 5)) continue;
       // Whoever comes into the picture from afar mostly comes this way: the others would only thin it out.
       if (from > 0 && a[2] * (x - a[0]) + a[3] * (z - a[1]) < e * 0.2 && this.rnd() < 0.75) continue;
       let clear = true; this.near.each(a[0], a[1], 12, o => { const q = this.cars[o]; if (q.live && hypot(q.fx - a[0], q.fz - a[1]) < 11 && !(Math.abs(q.fy - a[4]) > 3) && Number.isNaN(q.fy) === Number.isNaN(a[4])) clear = false; }); if (!clear) continue;
@@ -85,8 +109,27 @@ export class Traffic {
       if (!c.live || !mine(i)) return; const l = net.lanes[c.lane], g = KINDS[c.kind], row = queue.get(c.lane * 8 + c.side), k = row?.indexOf(i) ?? -1, left = l.length - c.s; c.gap = 60; c.lead = l.speed; c.why = "free"; c.who = -1;
       if (row && k >= 0 && k + 1 < row.length) { const o = cars[row[k + 1]]; c.gap = o.s - c.s - KINDS[o.kind].length - 0.4; c.lead = o.v; c.why = "queue"; c.who = row[k + 1]; }
       else for (let q = 0, d = left; q < c.route.length && d < 50; d += net.lanes[c.route[q++]].length) { const f = queue.get(c.route[q] * 8 + c.sides[q]); if (f) { const o = cars[f[0]]; c.gap = d + o.s - KINDS[o.kind].length - 0.4; c.lead = o.v; c.why = "queue"; c.who = f[0]; break; } }
-      const arms = net.arms[l.to]; let light = 2; c.line = arms > 2 && left < 30 ? left - (l.light >= 0 ? l.wide ? 9 : 6 : 4.5) : -1;
-      if (l.light >= 0) { const n = l.line.length, stop = left - (l.wide ? 9 : 6); light = net.state(l.light, Math.atan2(l.line[n - 2] - l.line[n - 5], l.line[n - 3] - l.line[n - 6])); if (light < 2 && stop > -1.5 && (light === 0 || stop > c.v * c.v / 5) && stop < c.gap) { c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "red"; c.who = -1; } }
+      const arms = net.arms[l.to];
+      let signal = l, remaining = left;
+      // The stop line can be on the approach *before* a short map edge. Brake
+      // there instead of waiting for the front axle to pass the zebra.
+      if (l.light < 0 && left < 48) for (const k of c.route) {
+        const next = net.lanes[k];
+        remaining += next.length;
+        if (next.stop !== undefined) { signal = next; break; }
+        if (next.light >= 0 || remaining >= 48) break;
+      }
+      if (signal === l) remaining = left;
+      const stop = remaining - (signal.stop ?? (signal.wide ? 9 : 6));
+      let light = 2;
+      c.line = signal.stop !== undefined ? stop : arms > 2 && left < 30 ? left - (l.light >= 0 ? l.wide ? 9 : 6 : 4.5) : -1;
+      if (signal.light >= 0) {
+        const p = signal.line, n = p.length;
+        light = net.state(signal.light, Math.atan2(p[n - 2] - p[n - 5], p[n - 3] - p[n - 6]));
+        if (light < 2 && stop > -1.5 && (light === 0 || stop > c.v * c.v / 5) && stop < c.gap) {
+          c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "red"; c.who = -1;
+        }
+      }
       // Nobody drives onto a crossing that they cannot leave: behind it there must be room for the whole car.
       if (c.line > -1 && left < 24 && c.route.length) { const stop = c.line; { let d = 0, q = 0; const over = (n: Lane) => n.wide ? 9 : 6; for (; q < c.route.length; q++) { const n = net.lanes[c.route[q]], f = queue.get(c.route[q] * 8 + c.sides[q]); if (f) { const o = cars[f[0]]; if (o.v < 1.5 && d + o.s - KINDS[o.kind].length < g.length + over(n)) { if (stop < c.gap) { c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "full"; c.who = f[0]; } } break; } d += n.length; if (d > g.length + over(n)) break; } } }
       // On the crossing already, waiting for long, on the main road, straight on: in this order they go first.
@@ -99,6 +142,15 @@ export class Traffic {
     cars.forEach((c, i) => {
       if (!c.live) return; const g = KINDS[c.kind]; if (mine(i)) this.decide(c, i, walkers, person);
       this.go(c, g, dt);
+    });
+    if (net.surveyed) net.holdCrossings(dt, ([x0, z0, x1, z1]) => {
+      // The corners are pavements. The first and last metres on the arms
+      // are stop bars where a queue must be able to stand without a veto.
+      const inside = (x: number, z: number) =>
+        x > x0 + 2 && x < x1 - 2 && z > z0 + 2 && z < z1 - 2;
+      return cars.some(c => c.live && !net.lanes[c.lane].up &&
+        !(c.line >= -0.2 && net.lanes[c.lane].stop !== undefined) &&
+        (inside(c.fx, c.fz) || inside(c.bx, c.bz)));
     });
   }
   /** How hard it brakes or pulls: for whoever is ahead or in its way. */
@@ -120,7 +172,10 @@ export class Traffic {
       const clear = wide * wide; for (let k = 0; k < reachable[i]; k++) for (let e = 0; e < reachable[o]; e++) { const dx = ways[mine + k * 2] - ways[theirs + e * 2], dz = ways[mine + k * 2 + 1] - ways[theirs + e * 2 + 1]; if (dx * dx + dz * dz >= clear) continue; if (c.rank > q.rank || (k * STEP + g.length) / Math.max(2.5, c.v) + 1 < e * STEP / Math.max(1, q.v)) return; stop(along > 0.8 ? k * STEP - g.length * 0.2 - 1.2 : before(k * STEP - g.length * 0.2 - 1.2), along > 0.8 ? v : 0, "way", o); return; }
     });
     // People on the way.
-    if (walkers && person && !l.up && (!l.wide || left < 16 || c.s < 14)) walkers.each(c.fx, c.fz, 14, o => { const [px, pz] = person(o); for (let k = 0; k < Math.min(reachable[i], 7); k++) if (hypot(px - ways[mine + k * 2], pz - ways[mine + k * 2 + 1]) < 1.35) { if ((px - c.fx) * hx + (pz - c.fz) * hz > 0.2) stop(k * STEP - g.length * 0.2 - 1, 0, "walker", -1); break; } });
+    if (walkers && person && !l.up && (!l.wide || left < 16 || c.s < 14)) walkers.each(c.fx, c.fz, 14, o => { const [px, pz] = person(o);
+      // A person waiting behind the measured kerb is not on the road.
+      if (net.surveyed && net.kind(px, pz) === WALK && atJunction(px, pz)) return;
+      for (let k = 0; k < Math.min(reachable[i], 7); k++) if (hypot(px - ways[mine + k * 2], pz - ways[mine + k * 2 + 1]) < 1.35) { if ((px - c.fx) * hx + (pz - c.fz) * hz > 0.2) stop(k * STEP - g.length * 0.2 - 1, 0, "walker", -1); break; } });
     // The viewer, where the roof of a car would reach them now or in the two seconds to come: whoever comes down to the road finds it free.
     const { eye, view } = this, R = view.clear, floor = Number.isNaN(c.fy) ? eye.ground : c.fy; if (eye.y - floor > -1 && eye.y - floor < 12 && Math.abs(eye.x - c.fx) < 40 && Math.abs(eye.z - c.fz) < 40) for (let t = 0; t <= 2; t += 0.5) {
       const x = eye.x + eye.vx * t, z = eye.z + eye.vz * t, up = eye.y + eye.vy * t - floor; if (up < -1 || up > 3.8) continue;

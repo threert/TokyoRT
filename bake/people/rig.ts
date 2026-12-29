@@ -7,7 +7,8 @@ import * as THREE from "three";
 export const glb = (file: string) => { const b = readFileSync(file), n = b.readUInt32LE(12); return { json: JSON.parse(b.subarray(20, 20 + n).toString()), bin: b.subarray(28 + n) }; };
 export function accessor({ json, bin }: ReturnType<typeof glb>, i: number): any {
   const a = json.accessors[i], v = json.bufferViews[a.bufferView], k = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 } as Record<string, number>)[a.type], T: any = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType as 5126], e = T.BYTES_PER_ELEMENT, stride = v.byteStride ?? k * e, at = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0), out = new T(a.count * k);
-  for (let q = 0; q < a.count; q++) out.set(new T(bin.buffer.slice(at + q * stride, at + q * stride + k * e)), q * k);
+  if (stride === k * e && !(at % e)) out.set(new T(bin.buffer, at, a.count * k));
+  else for (let q = 0; q < a.count; q++) out.set(new T(bin.buffer.slice(at + q * stride, at + q * stride + k * e)), q * k);
   return a.normalized ? Float32Array.from(out, (x: number) => x / (e === 1 ? 255 : 65535)) : out;
 }
 export const image = ({ json, bin }: ReturnType<typeof glb>, t: number) => { const v = json.bufferViews[json.images[json.textures[t].source].bufferView]; return bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength); };
@@ -59,9 +60,36 @@ export class Rig {
     for (let i = 0; i < n; i++) { const p = [0, 0, 0], q = [0, 0, 0]; for (let k = 0; k < 4; k++) { const a = this.weights[i * 4 + k]; if (!a) continue; const j = this.joints[i * 4 + k]; v.fromArray(this.position, i * 3).applyMatrix4(m[j]); w.fromArray(this.normal, i * 3).applyMatrix3(nm[j]).normalize(); p[0] += v.x * a; p[1] += v.y * a; p[2] += v.z * a; q[0] += w.x * a; q[1] += w.y * a; q[2] += w.z * a; } position.set(p, i * 3); const l = Math.hypot(...q) || 1; normal.set(q.map(x => x / l), i * 3); }
     return { position, normal };
   }
+  // The knuckles form the hinge. Resolve its axis in the current hand
+  // frame so that the fingers fold into the palm on either arm, even
+  // when the wrist swings through a large angle. No shoulder IK changes.
+  private grasp(local:Local[],side:"Left"|"Right") {
+    const sign=side==="Right"?1:-1, f=side+"Finger";
+    for(const i of ["0","01","02","1","2","3","4","11","12","21","22","31","32","41","42"])
+      if(this.bone(f+i)<0)return;
+    const joint=(i:number)=>this.spot(local,f+i);
+    const middle=joint(2).lerp(joint(3),.42);
+    const hinge=joint(1).sub(joint(4)).normalize().multiplyScalar(sign);
+    const down=middle.clone().sub(this.spot(local,side+"Hand")).normalize();
+    const palm=hinge.clone().cross(down).normalize();
+    if(hinge.lengthSq()<.9 || palm.lengthSq()<.9)return;
+    const pivot=middle.clone().addScaledVector(palm,.022).addScaledVector(down,.007);
+    for(let i=1;i<=4;i++){
+      const finger=f+i;
+      const bend=(suffix:string,a:number)=>this.turn(local,finger+suffix,
+        new THREE.Quaternion().setFromAxisAngle(hinge,a));
+      bend("",.69+.035*i);
+      bend("1",1.07+.026*i);
+      bend("2",.55);
+    }
+    // The thumb crosses the index finger, retaining the loop.
+    this.reach(local,f+"01",f+"02",pivot.clone().addScaledVector(palm,.017).addScaledVector(hinge,sign*.012));
+    return pivot;
+  }
+
   /** The body in a gesture, `phase` (0 to 1) of its time: feet on the ground, body over the origin. `hold`: where an
    *  umbrella or a phone is held, and the way it points. */
-  pose(gesture: Gesture, phase: number): { position: Float32Array; normal: Float32Array; hold?: number[] } {
+  pose(gesture: Gesture, phase: number, withGrip=false): { position: Float32Array; normal: Float32Array; hold?: number[]; grips?:number[]; closed?:Float32Array } {
     const walks = gesture === "walk" || gesture === "umbrella", local = this.at(walks ? this.seconds * phase : 0), wave = (k: number, at = 0) => Math.sin((phase * k + at) * 2 * Math.PI), about = (x: number, y: number, z: number, a: number) => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(x, y, z), a);
     if (!walks) {
       const mean = (i: number, path: string) => { const t = this.tracks.find(t => t.node === i && t.path === path); if (!t) return undefined; const n = t.v.length / 3, s = new THREE.Vector3(); for (let k = 0; k < n; k++) s.x += t.v[k * 3] / n, s.y += t.v[k * 3 + 1] / n, s.z += t.v[k * 3 + 2] / n; return s; };
@@ -79,7 +107,28 @@ export class Rig {
     }
     const p = this.shape(this.matrices(local)), n = p.position.length / 3; let low = Infinity, sz = 0; for (let i = 0; i < n; i++) { low = Math.min(low, p.position[i * 3 + 1]); sz += p.position[i * 3 + 2] / n; } for (let i = 0; i < n; i++) { p.position[i * 3 + 1] -= low; p.position[i * 3 + 2] -= sz; }
     if (hold) { hold[1] -= low; hold[2] -= sz; hold = hold.map(v => Math.round(v * 1e4) / 1e4); }
-    return { ...p, hold };
+    // A bag hangs at the first joints of the fingers, below the wrist.
+    // Subtract exactly the same floor and travel as the skinned vertices.
+    const grips:number[]=[];
+    for(const side of ["Left","Right"]){
+      const a=side+"Finger1", c=side+"Finger3";
+      if(this.bone(a)<0 || this.bone(c)<0)return {...p,hold};
+      const hand=this.spot(local,a).lerp(this.spot(local,c),.5);
+      for(const t of [hand.x,hand.y-low,hand.z-sz])grips.push(Math.round(t*1e4)/1e4);
+    }
+    if(!withGrip)return {...p,hold,grips};
+    for(const side of ["Left","Right"] as const){
+      const free=side==="Left"?gesture!=="umbrella"&&gesture!=="shelter":gesture!=="phone";
+      const point=free?this.grasp(local,side):this.spot(local,side+"Hand");
+      if(!point)return {...p,hold,grips:grips.slice(0,6)};
+      for(const t of [point.x,point.y-low,point.z-sz])grips.push(Math.round(t*1e4)/1e4);
+    }
+    const closed=this.shape(this.matrices(local)).position;
+    for(let i=0;i<n;i++){
+      closed[i*3+1]-=low;
+      closed[i*3+2]-=sz;
+    }
+    return { ...p,hold,grips,closed };
   }
   /** Of each vertex: how far it belongs to the chest and arms, to the legs, to the head and to the feet. */
   regions(of = (bone: string) => /neck|Head|head/.test(bone) ? 2 : /ToeBase|Foot/.test(bone) ? 3 : /Leg$|Hips/.test(bone) ? 1 : 0): Uint8Array {
