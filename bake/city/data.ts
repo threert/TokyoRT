@@ -1,16 +1,22 @@
+import { inSplay } from "../../src/crosswalks.ts";
+import { stepHeight } from "../../src/terrain.ts";
+import { pedestrianPaths, Promenades } from "../../src/promenade.ts";
+import { sample } from "./survey.ts";
 // The surveyed city: compiled tiles, terrain, and a raster of what is where, shared by all threads.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Park } from "./open.ts";
 import { grade } from "./grade.ts";
 import { decodeTile } from "./tileformat.js";
+import { applyRegister,type Register,type Tenant } from "./tenants.ts";
+import { seatFascia } from "./shop-signs.ts";
 
 export const CELL = 64;
 export type Ring = Float32Array;
 export type Building = { usage: number; storeys: number; flags: number; base: number; height: number; hint: number; polygons: Ring[][]; surfaces: { roof: boolean; rings: Float32Array[] }[]; id: number; x: number; z: number };
 export type Area = { kind: number; code: number; polygons: Ring[][] };
 export type Prop = { kind: number; variant: number; rot: number; x: number; z: number; scale: number };
-export type Sign = { style: number; color: number; x: number; y: number; z: number; nx: number; nz: number; w: number; h: number; text: string };
+export type Sign = { tenant?:Tenant; caption?:string; style: number; color: number; x: number; y: number; z: number; nx: number; nz: number; w: number; h: number; text: string };
 export type Tile = { tx: number; tz: number; buildings: Building[]; areas: Area[]; props: Prop[]; wires: Float32Array; walls: Float32Array; signs: Sign[] };
 export type Rail = { railway: string; name: string; layer: number; bridge: number; tracks: number; pts: number[] };
 export type Manifest = { tileSize: number; bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; terrain: { file: string; x0: number; z0: number; step: number; w: number; h: number; min: number; max: number }; tiles: { x: number; z: number; file: string }[]; decks: { pts: number[]; half: number }[]; attribution: string[] };
@@ -19,14 +25,14 @@ export type Manifest = { tileSize: number; bounds: { minX: number; maxX: number;
 export const LOT = 0, ROAD = 1, WALK = 2, ISLAND = 3, GREEN = 4, WATER = 5, RAIL = 6, SEA = 7, /** A lot that is let as a car park. */ PARK = 8;
 /** How high the sea stands: between the tides. */
 export const TIDE = 0.35;
-export type Raster = { x0: number; z0: number; w: number; h: number; ground: Uint8Array; /** Number of the building that stands there, 0 for none. */ building: Uint32Array; /** Its top, in decimetres. */ top: Uint16Array; /** Metres to a place. */ step: number; /** The ground of each area as `grade.ts` leaves it, and the level of its waters. */ lands?: { heights: Float32Array; water: Float32Array; steps: Float32Array }[] };
+export type Raster = { rows?: Uint32Array; ends?: Uint16Array | Uint32Array; x0: number; z0: number; w: number; h: number; ground: Uint8Array; /** Number of the building that stands there, 0 for none. */ building: Uint32Array; /** Its top, in decimetres. */ top: Uint16Array; /** Metres to a place. */ step: number; /** The ground of each area as `grade.ts` leaves it, and the level of its waters. */ lands?: { heights: Float32Array; water: Float32Array; steps: Float32Array }[] };
 export const STEP = 0.5;
 /** What the threads need of the whole city, so that each only reads the tiles it works on. */
 export type Shared = { /** What the first buildings look out on, four numbers each, as the bake of the cells sees it. */ views?: Float32Array; raster: Raster; /** The number of the first building of each tile. */ firsts: Record<string, number>; /** Posts of traffic lights that the map leaves out. */ posts: Prop[]; /** See `open.ts`. */ parks?: Park[] };
 
 /** How far up a building goes: the highest of its roofs that is more than a lift's. The register's height is often that of the
  *  lower part only, 21 m for a tower of 212, or of what stood there before. It holds where the two agree. */
-function storeyed(q: Building): number {
+export function storeyed(q: Building): number {
   const roofs = q.surfaces.filter(s => s.roof).map(({ rings: [r] }) => { let area = 0, low = Infinity, high = -Infinity; for (let i = 0; i < r.length; i += 3) { const j = (i + 3) % r.length; area += (r[i] * r[j + 2] - r[j] * r[i + 2]) / 2; low = Math.min(low, r[i + 1]); high = Math.max(high, r[i + 1]); } return { area: Math.abs(area), low: low - q.base, high: high - q.base }; }), all = roofs.reduce((n, r) => n + r.area, 0);
   let sum = 0; for (const r of roofs.sort((a, b) => b.low - a.low)) if ((sum += r.area) > all * 0.05) return r.low > q.height + 4 ? r.low : r.high > 2 && r.high < q.height - 4 ? r.high : q.height;
   return q.height;
@@ -47,6 +53,18 @@ export class City {
   readonly manifest: Manifest;
   private readonly lands: { t: Manifest["terrain"]; heights: Float32Array; water?: Float32Array; steps?: Float32Array }[] = [];
   private readonly tiles = new Map<string, Tile | null>();
+  private readonly occupants=new Map<number,Register["tiles"]>();
+  private tenantTile(k:number,dir:string,key:string,q:Tile) {
+    if(!q.signs.length)return;
+    let tiles=this.occupants.get(k);
+    if(!tiles){
+      const file=join(dir,"tenants.json");
+      const reg:Register|undefined=existsSync(file)?JSON.parse(readFileSync(file,"utf8")):undefined;
+      tiles=reg?.version===1?reg.tiles:{};
+      this.occupants.set(k,tiles);
+    }
+    applyRegister(q.signs,tiles[key]);
+  }
   private readonly shared?: Shared; /** The tiles of each area, and how many buildings of a tile are of which. */ private readonly own: { x: number; z: number }[][]; private readonly counts = new Map<string, number[]>();
   raster!: Raster; /** The sea in each tile, by its key. */ private readonly sea = new Map<string, Ring[][]>();
 
@@ -68,6 +86,9 @@ export class City {
   }
   /** The survey's ground runs up over the banks that carry railways, and with it the streets that pass below. Near tracks that lie
    *  well over the streets round them the ground is that of the streets, from one side to the other: what holds the tracks are walls. */
+  private paths?: Promenades;
+  get promenades() { return this.paths ??= new Promenades(pedestrianPaths(this.read("walks.json"))); }
+
   private level() {
     const lines = this.read("rails.json").flat() as Rail[], NEAR = 14;
     for (const { t, heights } of this.lands) {
@@ -92,6 +113,8 @@ export class City {
   /** A file that lies beside the tiles, of every area that has it. */
   read(name: string): any[] { return this.dirs.flatMap(d => { const f = join(d, name); return existsSync(f) ? [JSON.parse(readFileSync(f, "utf8"))] : []; }); }
 
+  get terrains() { return this.lands.map(l => ({ ...l.t, heights: l.heights })); }
+
   /** The first area's terrain, as the streets are laid on it. */
   get heights(): Float32Array { return this.lands[0].heights; }
 
@@ -108,7 +131,7 @@ export class City {
     if (!q) return y; let m = 0, lo = 0, hi = 0;
     for (const [k, g] of [[o, (1 - a) * (1 - b)], [o + 1, a * (1 - b)], [o + t.w, (1 - a) * b], [o + t.w + 1, a * b]]) { const v = q[k * 2]; if (v === v) { m += g; lo += v * g; hi += q[k * 2 + 1] * g; } } if (m < 1e-6) return y;
     // A step: flat below, flat above, and between them a face that leans back a little.
-    lo /= m; hi /= m; const u = Math.min(1, Math.max(0, (y - lo) / (hi - lo))), wide = Math.min(1, Math.max(0.09, (hi - lo) / (t.step * 3.2))), s = Math.min(1, Math.max(0, (u - 0.5) / wide + 0.5)); return y + (lo + (hi - lo) * s - y) * Math.min(1, m * 1.6);
+    return stepHeight(y, t.step, m, lo, hi);
   }
   /** Whether the ground of a square of the survey, given by a place in it, has a step in it. */
   stepped(x: number, z: number): boolean {
@@ -125,10 +148,13 @@ export class City {
     for (const [k, dir] of this.dirs.entries()) {
       const file = join(dir, `t_${key}.bin`); if (!existsSync(file)) continue;
       const b = readFileSync(file), q = decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) as unknown as Tile; counts[k] = q.buildings.length;
+      this.tenantTile(k,dir,key,q);
       if (!t) t = q; else { t.buildings.push(...q.buildings); t.areas.push(...q.areas); t.props.push(...q.props); t.signs.push(...q.signs); t.wires = Float32Array.from([...t.wires, ...q.wires]); t.walls = Float32Array.from([...t.walls, ...q.walls]); }
     }
     const sea = this.sea.get(key); if (!t && sea) t = { tx, tz, buildings: [], areas: [], props: [], wires: new Float32Array(0), walls: new Float32Array(0), signs: [] };
     if (!t) { this.tiles.set(key, null); return null; } if (sea) t.areas.push({ kind: 7, code: 1, polygons: sea });
+    // Use the same mounting height for the board, wall cutouts and tenant.
+    if (this.shared) t.signs = t.signs.map(s => seatFascia(s, (x, z) => this.ground(x, z)));
     // Scraps of paving that the roads cut off: what they lie on is the houses' own ground, and paved as such.
     for (const a of t.areas) if (a.kind === 11) a.polygons = a.polygons.filter(p => surface(p[0]) > 25);
     t.buildings.forEach((q, i) => {
@@ -179,21 +205,42 @@ export class City {
     r.lands = this.lands.map(l => { const { water, steps } = grade(l, r, ways); l.heights = own(l.heights); l.water = own(water); l.steps = own(steps); return { heights: l.heights, water: l.water, steps: l.steps }; });
     return r;
   }
-  private index(x: number, z: number) { const r = this.raster, i = Math.floor((x - r.x0) / r.step), j = Math.floor((z - r.z0) / r.step); return i < 0 || j < 0 || i >= r.w || j >= r.h ? -1 : j * r.w + i; }
-  kindAt(x: number, z: number) { const i = this.index(x, z); return i < 0 ? LOT : this.raster.ground[i]; }
+  private index(x: number, z: number) { return sample(this.raster, x, z); }
+  kindAt(x: number, z: number) { if (inSplay(x, z)) return ROAD; const i = this.index(x, z); return i < 0 ? LOT : this.raster.ground[i]; }
   /** Whether a point is on a carriageway, to the centimetre: the raster is half a metre wide. */
   onRoad(x: number, z: number) {
+    if (inSplay(x, z)) return true;
     let road = false;
     for (const t of this.around(x, z, x, z, 1)) {
-      let boxes = this.boxes.get(t); if (!boxes) { boxes = []; for (const a of t.areas) if ([0, 1, 2, 3, 11, 16].includes(a.kind)) for (const p of a.polygons) { const o = [Infinity, Infinity, -Infinity, -Infinity]; for (let k = 0; k < p[0].length; k += 2) { o[0] = Math.min(o[0], p[0][k]); o[1] = Math.min(o[1], p[0][k + 1]); o[2] = Math.max(o[2], p[0][k]); o[3] = Math.max(o[3], p[0][k + 1]); } boxes.push({ o, p, road: a.kind <= 1 }); } this.boxes.set(t, boxes); }
-      for (const { o, p, road: r } of boxes) if (x >= o[0] && x <= o[2] && z >= o[1] && z <= o[3] && !(r && road)) {
+      let boxes = this.boxes.get(t);
+      if (!boxes) {
+        boxes = new Map(); this.boxes.set(t, boxes);
+        for (const a of t.areas) if ([0, 1, 2, 3, 11, 16].includes(a.kind)) for (const p of a.polygons) {
+          const o = [Infinity, Infinity, -Infinity, -Infinity];
+          for (let k = 0; k < p[0].length; k += 2) {
+            o[0] = Math.min(o[0], p[0][k]); o[1] = Math.min(o[1], p[0][k+1]);
+            o[2] = Math.max(o[2], p[0][k]); o[3] = Math.max(o[3], p[0][k+1]);
+          }
+          // Only the one-metre overlap of the adjacent tiles is queried.
+          const n = this.manifest.tileSize, box = { o, p, road: a.kind <= 1 };
+          const x0 = Math.floor(Math.max(o[0], t.tx * n - 1) / 16), x1 = Math.floor(Math.min(o[2], (t.tx + 1) * n + 1) / 16);
+          const z0 = Math.floor(Math.max(o[1], t.tz * n - 1) / 16), z1 = Math.floor(Math.min(o[3], (t.tz + 1) * n + 1) / 16);
+          for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+            const key = i * 65536 + j, list = boxes.get(key);
+            if (list) list.push(box); else boxes.set(key, [box]);
+          }
+        }
+      }
+      const local = boxes.get(Math.floor(x / 16) * 65536 + Math.floor(z / 16));
+      if (!local) continue;
+      for (const { o, p, road: r } of local) if (x >= o[0] && x <= o[2] && z >= o[1] && z <= o[3] && !(r && road)) {
         let is = false; for (const ring of p) for (let k = 0, n = ring.length; k < n; k += 2) { const l = (k + 2) % n, a = ring[k + 1], b = ring[l + 1]; if (a <= z !== b <= z && ring[k] + (z - a) / (b - a) * (ring[l] - ring[k]) > x) is = !is; }
         if (is) { if (!r) return false; road = true; }
       }
     }
     return road;
   }
-  private readonly boxes = new Map<Tile, { o: number[]; p: Ring[]; road: boolean }[]>();
+  private readonly boxes = new WeakMap<Tile, Map<number, { o: number[]; p: Ring[]; road: boolean }[]>>();
   buildingAt(x: number, z: number) { const i = this.index(x, z); return i < 0 ? 0 : this.raster.building[i]; }
   /** Height above the sea of whatever building is there, 0 if none. */
   topAt(x: number, z: number) { const i = this.index(x, z); return i < 0 ? 0 : this.raster.top[i] / 10; }

@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { area, codes, degrees } from "./areas.ts";
 import { download, node, root } from "./step.ts";
+if (process.argv[2] === "tokyo") { await import("./tokyo.ts"); process.exit(0); }
 const name = process.argv[2] ?? "shibuya", { squares, heap } = area(name), box = degrees(squares), data = join(root, "data"), raw = `data/city/raw/${name}`, tiles = `data/city/tiles/${name}`, pbf = "data/pbf/tokyo.osm.pbf", there = (f: string) => existsSync(join(root, f));
 if (!there("engine/tools/city/pipeline/compile.mjs")) { console.error("The engine is missing: npm run setup"); process.exit(1); }
 
@@ -24,5 +25,6 @@ const { bounds: b } = JSON.parse(readFileSync(join(root, tiles, "manifest.json")
 if (!there(`${tiles}/coast.json`)) node("the sea", "bake/source/coast.ts", [pbf, `${tiles}/coast.json`, ...corners], { heap: 9000 });
 if (!there(`${tiles}/facts.json`)) node("stations and buildings by name", "bake/source/facts.ts", [pbf, `${tiles}/facts.json`, ...corners], { heap: 9000 });
 if (!there(`${tiles}/walks.json`)) node("streets on foot", "tools/walks.mjs", [`${raw}/osm_extra.json`, tiles]);
+if (!there(`${tiles}/tenants.json`)) node("ground-floor businesses","bake/source/tenants.ts",[pbf,tiles],{heap:9000});
 const size = (d: string): number => readdirSync(d, { withFileTypes: true }).reduce((s, e) => s + (e.isDirectory() ? size(join(d, e.name)) : statSync(join(d, e.name)).size), 0);
 console.log(`\n${name} is ready: ${(size(join(root, raw)) / 1e9).toFixed(1)} GB of survey data, ${(size(join(root, tiles)) / 1e6).toFixed(0)} MB compiled. Next: npm run bake${name === "shibuya" ? "" : ` -- ${name}`}`);

@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PARTS, area } from "./areas.ts";
+import { pedestrians } from "./people.ts";
 import { node, root } from "./step.ts";
 const words = process.argv.slice(2), option = (n: string) => words.filter(w => w.startsWith(`--${n}=`)).map(w => w.slice(n.length + 3)), said = words.filter(w => !w.startsWith("--")), name = said[0] ?? "shibuya"; area(name);
 const parts = said.length > 1 ? said.slice(1) : ["bridge"], city = option("city")[0] ?? "city", tiles = `data/city/tiles/${name}`, at = (f: string) => join(resolve(root, city), f), has = (f: string) => existsSync(at(f));
@@ -18,8 +19,8 @@ if (was && was !== name) { console.error(`${city}/ is a city of the area "${was}
 const once = (f: string, what: string, script: string, args: string[], heap?: number) => { if (!has(f)) node(what, script, args, { heap }); };
 once("layers.json", "surfaces", "bake/textures.ts", ["data/scans", city]); once("signs.json", "signs and posters", "bake/signs.ts", [city]);
 node("parts", "bake/kit.ts", [city], { heap: 8000 });
-const own = ["model-y.glb", "sedan.glb"].map(f => join(root, "models", f)).filter(existsSync), walkers = option("with").map(f => resolve(f)); for (const f of walkers) if (!existsSync(f)) { console.error(`${f} is not there`); process.exit(1); }
-if (!has("movers.json") || walkers.length) node("cars and people", "bake/movers.ts", [city, ...own, ...walkers], { heap: 8000 });
+const own = ["model-y.glb", "sedan.glb"].map(f => join(root, "models", f)).filter(existsSync), walkers = await pedestrians(words, 0);
+if (!has("movers.json") || walkers.length || option("people").length) node("cars and people", "bake/movers.ts", [city, ...own, ...walkers], { heap: 8000 });
 once("walk.bin", "lanes and pavements", "bake/net.ts", [tiles, city], 8000); once("flow.json", "traffic from the air", "bake/flow.ts", [tiles, city, "1"], 8000); once("screens.json", "screens", "bake/screens.ts", [tiles, city, "1"], 8000); once("horizon.bin", "the land to the horizon", "bake/horizon.ts", ["data/horizon", city]);
 node("the area from afar", "bake/afar.ts", [tiles, city, "1"], { heap: 8000 });
 node("cells", "bake/city.ts", [tiles, city], { heap: 8000, env: boxes.length ? { ONLY: boxes.map(b => b.join(",")).join(" ") } : {} });

@@ -1,9 +1,14 @@
 // The signboards of the survey, and those a street like this has besides: boards over shops, blades of lit boxes one to
 // a floor, lettering on parapets, posters. Every letter is geometry.
+import { atStair } from "../../src/plazas.ts";
+import { storeFinish,storeTitle } from "./portal.ts";
+import { fittedCase } from "../../src/survey/shopfronts.ts";
+import { onObservedWall } from "../../src/elevations.ts";
 import { CALM, EMISSIVE, POSTERS, SIGN, layer } from "../layers.ts";
 import { rail } from "@threert/sculpt";
 import { look, type Builder, type Frame, type Look, type V3 } from "./build.ts";
 import { CELL, Dice, type City, type Sign } from "./data.ts";
+import { goodsOf } from "./merchandise.ts";
 import { advert } from "./adverts.ts";
 import { stand, steelOf, walk } from "./steel.ts";
 import { FONTS, write, type Plane } from "./text.ts";
@@ -40,7 +45,7 @@ function shown(b: Builder, p: Plane, text: string, u0: number, v0: number, u1: n
   b.quad(G(u0, v0), G(u1, v0), G(u1, v1), G(u0, v1), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: q.layer }, q.layer, cut(q, (u1 - u0) / (v1 - v0))); return true;
 }
 /** A sign on a wall with a name on its face. `t` is the reader's right. */
-export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: number, depth: number, text: string, [ground, ink]: [number, number], font: number, vertical = false, form: Form = "box") {
+export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: number, depth: number, text: string, [ground, ink]: [number, number], font: number, vertical = false, form: Form = "box", surveyed = false) {
   ground = aged(ground, new Dice(p.o[0] + u, v, p.o[2], 261)); const at = frameOf(p), glows = bright(ground), g: Look = { ...glows ? lit(ground, 0.42) : paint(ground), cavity: soot(p.o[0] + u, v, p.o[2]) }, ink_ = (c: number): Look => ({ ...glows ? paint(c) : lit(c, 0.6), cavity: g.cavity }), o: V3 = p.o, on = (d: number): Plane => ({ ...p, o: [o[0] + p.nx * d, o[1], o[2] + p.nz * d] });
   if (form === "letters") {
     // Letters that stand by themselves before a plain ground.
@@ -54,6 +59,24 @@ export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: 
   }
   const r = form === "pill" ? Math.min(w, h) * 0.499 : Math.min(0.085, Math.min(w, h) * 0.16), line = outlineOf(u, v, w, h, r);
   b.sweep(line, RIM(0, depth), CASE, { at }); b.face(at, line, -0.02, depth, g);
+  // A known tenant should never inherit an invented phone number, opening
+  // time, logo or a different shop's pre-printed artwork.
+  if (surveyed) {
+    if (!vertical && w>h*8 && goodsOf(text)==="capsules") {
+      const front=on(depth+.003);
+      write(b,front,text,u,v,w*.30,h*.70,{font,raise:.014,look:ink_(ink),side:SIDE});
+      write(b,front,"カプセルトイ",u-w*.294,v,w*.205,h*.32,{font:1,raise:.009,look:ink_(ink)});
+      const shells=[0xde6353,0x3fc6c3,0xffc848,0x9a6aae,0x276aba];
+      for (const [a,e,s,i] of [[-.451,.06,.263,0],[-.153,-.014,.12,1],[.173,.21,.16,2],[.237,-.17,.22,3],[.324,.08,.295,4],[.43,-.11,.192,1]]){
+        const r=h*s;
+        b.plate(at,u+w*a,v+h*e,r*2,r*2,depth+.002,depth+.018,r*.99,.003,ink_(shells[i]));
+      }
+      return;
+    }
+    write(b, on(depth + 0.002), text, u, v, w * 0.87, h * 0.67,
+      { font, raise: 0.017, vertical, look: ink_(ink), side: SIDE });
+    return;
+  }
   // Half of those who sell something have had the whole of it printed.
   const film = !!text && !vertical && form === "box" && h > 0.42 && new Dice(p.o[0] + u, v, p.o[2], 347).chance(0.62) ? fascia(text, (w - 0.05) / (h - 0.05)) : undefined;
   if (film) { const G = (a: number, c: number): V3 => [o[0] + p.tx * a + p.nx * (depth + 0.0015), o[1] + c, o[2] + p.tz * a + p.nz * (depth + 0.0015)], W = w / 2 - 0.025, H = h / 2 - 0.025; b.quad(G(u - W, v - H), G(u + W, v - H), G(u + W, v + H), G(u - W, v + H), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: film.sheet }, film.sheet, film.uv); return; }
@@ -82,7 +105,7 @@ export function signs(b: Builder, city: City) {
   const x0 = b.ox, z0 = b.oz, hung: Sign[] = [];
   // A picture over another picture, or most of the great ones on plain walls, are more than a street has.
   const names: Sign[] = [], extra = (s: Sign) => { if (s.text) { if (s.style === 1) { if (names.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 1 && Math.abs(o.y - s.y) < (o.h + s.h) / 2 + 0.05)) return true; names.push(s); } return false; } const d = new Dice(s.x, s.z, s.y, 3); if (s.w * s.h > 45 && s.style !== 6 && d.chance(0.55)) return true; if (hung.some(o => o.nx * s.nx + o.nz * s.nz > 0.9 && Math.abs((o.x - s.x) * s.nx + (o.z - s.z) * s.nz) < 1 && Math.abs((o.x - s.x) * s.nz - (o.z - s.z) * s.nx) < (o.w + s.w) / 2 && Math.abs(o.y - s.y) < (o.h + s.h) / 2)) return true; hung.push(s); return false; };
-  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 4)) for (const s of t.signs) if (s.x >= x0 && s.x < x0 + CELL && s.z >= z0 && s.z < z0 + CELL && !extra(s)) sign(b, city, s);
+  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 4)) for (const s of t.signs) if (s.x >= x0 && s.x < x0 + CELL && s.z >= z0 && s.z < z0 + CELL && !(s.text?.endsWith("駅") && atStair(s.x, s.z, 3)) && !onObservedWall(s.x, s.z, s.nx, s.nz) && !extra(s)) sign(b, city, s);
 }
 function sign(b: Builder, city: City, s: Sign) {
   const d = new Dice(s.x, s.y, s.z), colors = COLORS[s.color] ?? COLORS[2], p: Plane = { o: [s.x + s.nx * 0.13, 0, s.z + s.nz * 0.13], tx: s.nz, tz: -s.nx, nx: s.nx, nz: s.nz };
@@ -95,7 +118,17 @@ function sign(b: Builder, city: City, s: Sign) {
   }
   // Two rails between the wall and the case, held every metre and a half.
   if (s.style !== 6 && s.w > 0.8) for (const e of [-0.3, 0.3]) { const P = (a: number, o: number): V3 => [s.x + p.tx * a + s.nx * o, s.y + s.h * e, s.z + p.tz * a + s.nz * o], n = Math.max(1, Math.round(s.w / 1.5)); b.beam(P(-s.w / 2 + 0.06, 0.1), P(s.w / 2 - 0.06, 0.1), 0.04, 0.05, STEEL); for (let i = 0; i <= n; i++) { const a = (s.w - 0.3) * (i / n - 0.5); b.beam(P(a, -0.03), P(a, 0.09), 0.05, 0.05, STEEL); } }
-  if (s.text) { board(b, p, 0, s.y, s.w, s.h, 0.14, s.text, colors, fontFor(s.text, d), false, formFor(d)); return; }
+  const title=s.style===0 && s.text?fittedCase(s)?.displayText:undefined;
+  if(title){
+    const half=s.w*.5;
+    b.slab(p.o,p.tx,p.tz,-half,half,s.y-s.h*.5,s.y+s.h*.5,-.024,.125,look(colors[0],layer.metal,.39,.28),{bevel:.014});
+    write(b,{...p,o:[p.o[0]+p.nx*.129,0,p.o[2]+p.nz*.129]},title,0,s.y,
+      Math.min(3.71,s.w-.115),s.h*.581,{font:1,look:lit(colors[1],.37),raise:.027});
+    return;
+  }
+  const finish=s.style===0&&s.text?storeFinish(s.text,s.tenant):undefined;
+  if(finish){storeTitle(b,p,s.y,s.w,s.h,s.caption??s.text,finish);return;}
+  if (s.text) { board(b, p, 0, s.y, s.w, s.h, 0.14, s.caption??s.text, colors, fontFor(s.text, d), false, "box", true); return; }
   const low = s.y - s.h / 2, roof = city.topAt(s.x - s.nx * 1.3, s.z - s.nz * 1.3), foot = s.style === 6 ? low - roof > 0.2 && low - roof < 7 ? roof : low - 0.4 : undefined;
   poster(b, p, s, d, { foot }); if (s.style !== 6 && s.w > 4 && low - city.ground(s.x + s.nx, s.z + s.nz) > 4.5) walk(b, { x: s.x, z: s.z, tx: p.tx, tz: p.tz, nx: s.nx, nz: s.nz }, -s.w / 2 - 0.1, s.w / 2 + 0.1, low - 0.3, 0.05, 0.85, steelOf(d));
 }

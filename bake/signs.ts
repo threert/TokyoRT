@@ -5,12 +5,25 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { Dice } from "./city/data.ts";
 import { pathOf } from "./city/text.ts";
+import { menuLine } from "./menu.ts";
 import { bc7 } from "./bc7.ts";
 import { CALM, POSTERS, SHEETS } from "./layers.ts";
 import { PHOTOS, SHOWS } from "./photos.ts";
 import { draw, label } from "./packs.ts";
 import { FIRMS, KINDS, PLATES as NUMBERS, STRIPE } from "./kit/numbers.ts";
+import { campaigns } from "./campaigns.ts";
 import { fascias } from "./fascia.ts";
+import { retailArt } from "./retail-art.ts";
+import { districtName } from "../src/survey/lamps.ts";
+import { SPECIALTIES } from "./shop-cards.ts";
+import { shopArt } from "./shop-art.ts";
+import { DISPLAYS } from "./display-cards.ts";
+import { displayArt } from "./display-art.ts";
+import { MARKET } from "./market-labels.ts";
+import { marketArt } from "./market-art.ts";
+import { directoryArt } from "./arcade-art.ts";
+import { DIRECTORY, directoryPages } from "./arcade-cards.ts";
+import { STOCK } from "./retail-cards.ts";
 
 const S = 1024, out = process.argv[2] ?? "city";
 mkdirSync(out, { recursive: true });
@@ -105,7 +118,12 @@ const SHEET: Record<keyof typeof SHEETS, (d: Dice) => string> = {
       const g = d.pick(["#ffffff", "#ffffff", "#fdfbe8", "#fff04d"]), bars = Array.from({ length: 22 }, (_, i) => d.chance(0.6) ? rect(x + w * 0.05 + i * 4, y + h * 0.7, d.pick([1.6, 2.6, 3.2]), h * 0.2, "#26262a") : "").join(""); return rect(x, y, w, h, "#d9d9d4") + rect(x + 3, y + 3, w - 6, h - 6, g) + txt(t, x + w * 0.05, y + h * 0.2, w * 0.7, h * 0.17, 3, "#26262a", { align: "left" }) + bars + txt(`${c}`, x + w * 0.68, y + h * 0.6, w * 0.46, h * 0.46, 1, d.chance(0.5) ? "#d8201a" : "#1c1a18") + txt("円", x + w * 0.94, y + h * 0.7, w * 0.08, h * 0.16, 1, "#1c1a18");
     });
   },
-  menus: d => { const dish = ["焼鳥 五本", "冷奴", "枝豆", "刺身盛合せ", "唐揚げ", "もつ煮", "餃子", "おでん", "生ビール", "日本酒 一合", "ハイボール", "出し巻玉子", "ポテサラ", "ホッケ", "梅茶漬", "焼おにぎり"]; return rect(0, 0, S, S, "#5a4030") + grid(d, 12, 3, (x, y, w, h) => rect(x + 5, y + 8, w - 10, h - 16, d.pick(["#f7efd9", "#fbf6e8", "#f3e3b8", "#ffe9a8"])) + txt(d.pick(dish), x + w / 2, y + h * 0.4, w * 0.5, h * 0.64, 9, "#1c1512", { v: true }) + txt(`${d.pick([280, 380, 480, 580, 680])}`, x + w / 2, y + h * 0.85, w * 0.66, h * 0.09, 9, "#b3201c")); },
+  menus: d => rect(0,0,S,S,"#5a4030")+grid(d,12,3,(x,y,w,h)=>{
+    const {dish,price}=menuLine(Math.round(y/h),Math.round(x/w));
+    return rect(x+5,y+8,w-10,h-16,d.pick(["#f7efd9","#fbf6e8","#f3e3b8","#ffe9a8"]))+
+      txt(dish,x+w/2,y+h*.4,w*.55,h*.64,9,"#1c1512",{v:true})+
+      txt(String(price),x+w/2,y+h*.85,w*.69,h*.09,9,"#b3201c");
+  }),
   notices: d => grid(d, 5, 4, (x, y, w, h) => { const c = d.pick(["#1c4fa0", "#c62828", "#1b7f4b", "#e07b00"]); return rect(x + 6, y + 6, w - 12, h - 12, "#fdfdf9") + rect(x + 6, y + 6, w - 12, h * 0.16, c) + txt(d.pick(["賃貸 1K", "売マンション", "テナント募集", "2LDK 南向", "求人", "駅5分", "新築"]), x + w / 2, y + h * 0.1, w * 0.8, h * 0.11, 1, "#fff") + `<path d="M${x + w * 0.14} ${y + h * 0.28}h${w * 0.5}v${h * 0.2}h${w * 0.2}v${h * 0.18}h${-w * 0.7}ZM${x + w * 0.4} ${y + h * 0.28}v${h * 0.38}M${x + w * 0.14} ${y + h * 0.48}h${w * 0.5}" fill="none" stroke="#333" stroke-width="4"/>` + txt(`${d.range(6, 19).toFixed(1)}万円`, x + w / 2, y + h * 0.82, w * 0.8, h * 0.14, 0, c); }),
 };
 type Art = { svg: string; /** A photograph under it. */ photo?: string };
@@ -136,6 +154,15 @@ if (list.length !== NUMBERS) throw new Error(`The plates are sheet ${NUMBERS} fo
 list[NUMBERS] = { svg: numbers(new Dice(NUMBERS, 5)) }; list[FIRMS] = { svg: hauliers() };
 // The printed boards of shops, after all the others, whose numbers the shader knows.
 list.push(...(await fascias()).map(svg => ({ svg })));
+// Append after the shop sheets to keep every pre-existing UV and layer index.
+const programs = Object.fromEntries(Object.entries(campaigns).map(([name, draw]) =>
+  [name, list.push({ svg: draw() }) - 1]));
+for (const photo of PHOTOS) programs["photo." + photo.id] = photo.layer;
+programs[STOCK] = list.push({ svg: retailArt() }) - 1;
+for (let i=0;i<directoryPages;i++) programs[DIRECTORY+i] = list.push({ svg: directoryArt(i) }) - 1;
+programs[MARKET] = list.push({svg:marketArt(districtName)}) - 1;
+programs[DISPLAYS] = list.push({svg:displayArt()}) - 1;
+programs[SPECIALTIES] = list.push({svg:shopArt()}) - 1;
 const bin = Buffer.alloc(list.length * S * S * 4), mean: number[][] = [];
 await Promise.all(list.map(async ({ svg, photo }, i) => {
   const own = i >= PHOTOS[0].layer, about = PHOTOS.find(p => p.id === photo), file = join(import.meta.dirname, `photos/${photo}.jpg`), over = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${svg}</svg>`);
@@ -147,7 +174,7 @@ await Promise.all(list.map(async ({ svg, photo }, i) => {
 }));
 // New files: the old ones may be linked from other directories.
 for (const f of ["signs.bin", "signs.bc7", "signs.json", "signs.jpg"]) rmSync(join(out, f), { force: true });
-writeFileSync(join(out, "signs.bc7"), (await bc7(bin, S, list.length)).bin); writeFileSync(join(out, "signs.json"), JSON.stringify({ size: S, layers: list.length, mean, packed: true }));
+writeFileSync(join(out, "signs.bc7"), (await bc7(bin, S, list.length)).bin); writeFileSync(join(out, "signs.json"), JSON.stringify({ size: S, layers: list.length, mean, packed: true, programs }));
 const n = 8, t = 200, thumbs = await Promise.all(list.map((_, i) => sharp(bin.subarray(i * S * S * 4, (i + 1) * S * S * 4), { raw: { width: S, height: S, channels: 4 } }).flip().resize(t, t).png().toBuffer()));
 await sharp({ create: { width: n * t, height: Math.ceil(list.length / n) * t, channels: 3, background: "#000" } }).composite(thumbs.map((input, i) => ({ input, left: i % n * t, top: Math.floor(i / n) * t }))).jpeg({ quality: 90 }).toFile(join(out, "signs.jpg"));
 if (process.env.SHOW) await sharp(bin.subarray(+process.env.SHOW * S * S * 4, (+process.env.SHOW + 1) * S * S * 4), { raw: { width: S, height: S, channels: 4 } }).flip().removeAlpha().jpeg({ quality: 90 }).toFile(join(out, "show.jpg"));
