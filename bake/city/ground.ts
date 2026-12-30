@@ -1,5 +1,7 @@
 // The ground of a cell as faces that do not overlap: road, gutters, kerbs, pavements, painted lines, lots, green.
 // Kerbs and gutters are swept along the edge of the pavement; everything follows the terrain.
+import { inBlock, stairRing, stairs as entrances, atStair } from "../../src/plazas.ts";
+import { approaches } from "../../src/crosswalks.ts";
 import { layer, MARKING } from "../layers.ts";
 import { Builder, fraction, look, type Look } from "./build.ts";
 import { CELL, Dice, LOT, TIDE, ROAD, WALK, type City } from "./data.ts";
@@ -12,6 +14,8 @@ import { painted } from "./street.ts";
 import { BEHIND, block, railing, ROOTED, STEEP, walls } from "./walls.ts";
 import { aprons } from "./aprons.ts";
 import { yards } from "./yards.ts";
+import { shopPaving } from "./shop-paving.ts";
+import { promenadeRise } from "../../src/promenade.ts";
 
 const KERB = 0.15, KERB_W = 0.16, GUTTER_W = 0.42, LOT_Y = 0.1;
 const rings = (p: Float32Array[]): Pt[][] => p.map(r => { const o: Pt[] = []; for (let i = 0; i < r.length; i += 2) { const q: Pt = [snap(r[i]), snap(r[i + 1])], l = o[o.length - 1]; if (!l || l[0] !== q[0] || l[1] !== q[1]) o.push(q); } return o; }).filter(r => r.length > 2);
@@ -47,13 +51,31 @@ export function ground(b: Builder, city: City) {
     const kind = a.kind; if (kind === 9 && r.length === 1 && p[0].length === 8) continue;
     add(kind <= 1 ? "road" : kind === 2 ? "walk" : kind === 3 ? "island" : kind === 5 || kind === 6 ? "green" : kind === 7 ? a.code === 1 ? "sea" : "water" : kind === 8 ? "court" : kind === 9 ? "white" : kind === 10 ? "yellow" : kind === 11 || kind === 16 ? "plaza" : kind === 14 ? "tactile" : kind === 13 ? "parking" : "other", r);
   }
+  // Give a measured crossing room at the kerb. Cut out the old paving *and* the
+  // raised warning tiles, then let the usual kerb, drain and asphalt passes run.
+  for (const { extent: [a, c, d, e], splay } of approaches) {
+    if (a > x1 + m || c > z1 + m || d < x0 - m || e < z0 - m) continue;
+    for (const ring of splay) {
+      const patch: Pt[][] = [ring.map(([x, z]) => [snap(x), snap(z)])];
+      add("road", patch);
+      for (const k of ["walk", "island", "tactile"]) if (take[k]?.length) take[k] = minus(union(take[k]), [patch]);
+    }
+  }
   for (const q of lanes(city, x0, z0, x1, z1)) if (q.some(([x, z]) => x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m)) add("white", [q.map(([x, z]): Pt => [snap(x), snap(z)])]);
+  // Leave the upper kerb and pavement connected while placing the drains.
+  // Only the final surface loses the opening inside each station's tiled rim.
+  const wells: Multi = entrances.filter(s => inBlock(s, x0, z0, CELL, CELL)).map(s =>
+    [stairRing(s, 0.095).map(([x, z]): Pt => [snap(x), snap(z)])]);
+  const cut = (area: Multi) => wells.length && area.length ? minus(area, wells) : area;
   const get = (k: string, area = wide) => within(union(take[k] ?? []), area);
   const island0 = minus(get("island"), get("walk")), first = union([...get("walk"), ...island0]), way = get("road"), cracks = slits(first, (x, z) => !inside(x, z, first) && !inside(x, z, way));
   const walk = cracks.length ? minus(union([...get("walk"), ...cracks]), island0) : get("walk"), island = island0, raised = union([...walk, ...island]), road = closed(minus(way, raised), raised);
   // Along the edge of what is raised, where a road is on the other side.
   const patches: { area: Multi; look: Look }[] = [], seals: Multi = [], kerbs: Multi = [], gutters: Multi = [], dice = new Dice(x0, z0, 3);
   const height = (x: number, z: number) => city.ground(x, z), land = city.manifest.terrain, grid: Grid = [land.step / 2, land.x0, land.z0];
+  const promenades = city.promenades;
+  const roadTop = (x: number,z: number) => height(x,z)+promenades.lift(x,z);
+  const channel = ([x,z]: Pt) => GUTTER_W-(GUTTER_W-0.105)*promenades.lift(x,z)/promenadeRise;
   const inRoad = (x: number, z: number) => inside(x, z, road);
   for (const poly of raised) for (const ring of poly) {
     const pts = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring, n = pts.length;
@@ -71,7 +93,7 @@ export function ground(b: Builder, city: City) {
       const [mx, mz] = along(0.5, 0);
       if (mx < x0 - m + 0.01 || mx > x1 + m - 0.01 || mz < z0 - m + 0.01 || mz > z1 + m - 0.01) continue;
       if (![0.25, 0.5, 0.75].some(t => inRoad(...along(t, 0.12)))) continue;
-      const a1 = off(i, KERB_W), b1 = off(j, KERB_W), a2 = off(i, -GUTTER_W), b2 = off(j, -GUTTER_W);
+      const a1 = off(i, KERB_W), b1 = off(j, KERB_W), a2 = off(i, -channel(p)), b2 = off(j, -channel(q));
       kerbs.push([[p, q, b1, a1]]); gutters.push([[p, q, b2, a2]]);
       if (mx < x0 || mx >= x1 || mz < z0 || mz >= z1) continue;
       const e0 = off(i, 0.022), e1 = off(j, 0.022), stones = Math.max(1, Math.round(len / 0.6));
@@ -95,7 +117,7 @@ export function ground(b: Builder, city: City) {
         if ([[u0, w0], [u0 + l, w0], [u0 + l, w1], [u0, w1], [u0 + l / 2, w1], [u0 + l / 2, (w0 + w1) / 2]].every(([u, w]) => inRoad(...P(u, w)))) patch(P, u0, u0 + l, w0, w1, patches, seals, dice);
       }
       // Grates in the gutter, and the guard pipe on the kerb of the wide roads.
-      if (len > 0.8 && dice.chance(len / 24)) { const [gx, gz] = along(0.5, 0.21); b.put("road.grate", gx, height(gx, gz) + 0.004, gz, Math.atan2(-(q[1] - p[1]), q[0] - p[0])); }
+      if (len > 0.8 && dice.chance(len / 24)) { const [gx, gz] = along(0.5, 0.21); b.put("road.grate", gx, roadTop(gx, gz) + 0.004, gz, Math.atan2(-(q[1] - p[1]), q[0] - p[0])); }
     }
   }
   const kerb = kerbs.length ? within(union(kerbs), wide) : [], gutter = gutters.length ? minus(within(union(gutters), wide), raised) : [];
@@ -117,43 +139,60 @@ export function ground(b: Builder, city: City) {
   /** The ground, and behind the stones of a wall a little lower: where a wall turns, what is behind it must not come through. */
   const deep = !stepped.length ? height : (x: number, z: number) => { const e = 0.2, rise = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / e / 2, by = Math.min(1, Math.max(0, (rise - 0.75) / 0.35)); return height(x, z) - (by && [[1, 1], [1, -1], [-1, 1], [-1, -1]].every(([u, v]) => city.stepped(x + u * 0.6, z + v * 0.6)) ? 0.34 * by : 0); };
   const faces = (area: Multi, y: number, m: Look | ((x: number, z: number) => Look), g: Grid, steepest = STEEP) => {
+    area = cut(area);
     if (!stepped.length) { drape(b, within(area, box), (x, z) => height(x, z) + y, m, g); return; } drape(b, minus(within(area, box), stepped), (x, z) => height(x, z) + y, m, g);
     const at = (x: number, z: number) => typeof m === "function" ? m(x, z) : m;
     const inner = within(both(area, stepped), box); drape(b, inner, (x, z) => deep(x, z) + y, (x, z) => { const e = 0.2, rise = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / e / 2; if (rise < 0.26) return at(x, z); if (rise < steepest) { const t = turf(x, z), n = uneven(x * 0.7, z * 0.7, 4, 0.3); return coated(GROUND.grass, (0.7 + 0.18 * t) * n, 0.2, [98, 90, 62], 0.9 * Math.max(0, 1 - 1.1 * t)); } return BEHIND; }, [0.5, land.x0, land.z0]);
   };
-  const lay = (area: Multi, y: number, m: Look | ((x: number, z: number) => Look)) => drape(b, within(area, box), (x, z) => height(x, z) + y, m, grid);
+  const lay = (area: Multi, y: number, m: Look | ((x: number, z: number) => Look), level=height) =>
+    drape(b, within(cut(area), box), (x, z) => level(x, z) + y, m, grid);
   // What is painted on a road or let into it takes the place of the road, at the same height: nothing lies on anything.
-  const slabs: Multi = []; verge(b, road, raised, box, height, dice, slabs); const bed = slabs.length ? within(minus(union(slabs), raised), box) : [];
+  const slabs: Multi = []; verge(b, road, raised, box, height, roadTop, dice, slabs); const bed = slabs.length ? within(minus(union(slabs), raised), box) : [];
   const lined = [white, yellow, bed], red = minus(within(within(union(coloured(city, x0, z0, x1, z1).map(q => [q.map(([x, z]): Pt => [snap(x), snap(z)])])), box), box), raised, roadGutter, ...lined), wide2 = red.length ? both(red, road) : [];
-  // Lanes that are closed to cars: small stones, a band of dark ones every few metres.
+  // The shop street is laid continuously through the survey segments.
   const lanes2 = malls(city, x0, z0, x1, z1), mall = lanes2.length ? minus(within(both(union(lanes2.map(m => [m.ring.map(([x, z]): Pt => [snap(x), snap(z)])])), road), box), roadGutter, white, yellow, bed) : [];
   for (const c of filled(city, x0, z0, CELL)) seals.push([c.map(([x, z]): Pt => [snap(x), snap(z)])]);
   // Whole lengths of a lane that were laid anew, under what was dug up since; and round a lid that was lifted.
-  const ringOf = (r: Pt[]): Pt[][] => [r.map(([x, z]): Pt => [snap(x), snap(z)])], laid = (age: number) => look(TARS[Math.min(TARS.length - 1, Math.floor(age * TARS.length))], layer.asphalt, 0.95), lids = covers(city, x0, z0);
+  const ringOf = (r: Pt[]): Pt[][] => [r.map(([x, z]): Pt => [snap(x), snap(z)])], laid = (age: number) => look(TARS[Math.min(TARS.length - 1, Math.floor(age * TARS.length))], layer.asphalt, 0.95), lids = covers(city, x0, z0).filter(l => !wells.length || !atStair(l.x, l.z, 0.4));
   patches.unshift(...renewed(city, x0, z0, x1, z1).map(r => { seals.push(...r.seams.map(ringOf)); return { area: [ringOf(r.ring)], look: laid(r.age) }; }));
   for (const l of lids) if (l.cut) patches.push({ area: [ringOf(Array.from({ length: l.round ? 22 : 4 }, (_, i): Pt => { const a = l.round ? i / 22 * 6.2832 : l.turn + 0.785 + i * 1.5708, r = l.round ? l.cut! : l.cut! * 1.25; return [l.x + Math.cos(a) * r, l.z + Math.sin(a) * r]; }))], look: laid(l.age) });
   const tyres = rubber(city, x0, z0, x1, z1).map(r => ({ area: minus(within([ringOf(r.ring)], box), raised, white, yellow, roadGutter, bed, wide2, mall), gone: r.gone })).filter(r => r.area.length);
   const rubbed = union(tyres.flatMap(t => t.area)), lines = minus(within(union(seals), box), raised, white, yellow, roadGutter, bed, wide2, mall, rubbed), above: Multi[] = [roadGutter, white, yellow, bed, lines, wide2, mall, rubbed], open = [...patches].reverse().map(p => { const area = minus(within(p.area, box), raised, ...above); above.push(area); return { area, look: p.look }; });
   // What traffic and weather have done to it, by the half metre; to paint and patches by the hand's width.
-  const soft = (area: Multi, G: number, m: (x: number, z: number) => Look) => drape(b, within(area, box), height, m, [G, x0, z0], true), DUST: [number, number, number] = [122, 114, 100];
+  const soft = (area: Multi, G: number, m: (x: number, z: number) => Look) => drape(b, within(area, box), roadTop, m, [G, x0, z0], true), DUST: [number, number, number] = [122, 114, 100];
   const wheels = (t: ReturnType<typeof tar>) => ({ rough: Math.round(255 * (0.92 - 0.6 * Math.min(1, t.use))), extra: Math.round(127 * Math.min(2, t.off)) });
   const driven = (m: Look) => (x: number, z: number): Look => { const t = tar(city, x, z); return { ...coated(m, t.by, 0, DUST, t.dust * 0.3), ...wheels(t) }; }, paint = (m: Look, more = 0) => (x: number, z: number): Look => { const w = worn(city, x, z, more), t = tar(city, x, z); return { ...coated(m, 0.8 + 0.2 * t.by, w), ...wheels(t) }; };
   // Trodden and rained on: darker where it is not swept, along walls and at the foot of posts.
   const trod = (m: Look) => (x: number, z: number): Look => { const n = uneven(x * 0.31, z * 0.31, 9, 0.17); let by = 0; for (const [u, v] of [[0.55, 0], [-0.55, 0], [0, 0.55], [0, -0.55]]) if (city.buildingAt(x + u, z + v)) by++; return coated(m, n * (by ? 0.9 : 1), (by ? 0.16 : 0) + 0.3 * Math.max(0, 1.03 - n), DUST, 0.25 * Math.max(0, n - 1)); };
   // A street is as old as the last time it was laid.
   const plain = minus(road, ...above); soft(plain, 0.5, (x, z) => { const l = laneAt(city, x, z), age = l ? fraction(Math.sin((l.piece.id % 4096) * 12.9 + 3.1) * 437.5) : 0.7, old = l && l.busy < 0.7 ? 0.35 + 0.65 * age : 0.75 * age, m = GROUND.road, t = m.tint.map((c, k) => c + (GROUND.worn.tint[k] - c) * old) as [number, number, number]; return driven({ ...m, tint: t })(x, z); });
-  soft(minus(roadGutter, white, yellow, bed), 0.5, (x, z) => { const t = tar(city, x, z); return coated(GROUND.gutter, 0.86 + 0.14 * t.by, 0.25 + 0.3 * t.dust); }); lay(bed, -0.03, BED);
+  soft(minus(roadGutter, white, yellow, bed), 0.5, (x, z) => { const t = tar(city, x, z); return coated(GROUND.gutter, 0.86 + 0.14 * t.by, 0.25 + 0.3 * t.dust); }); lay(bed, -0.03, BED, roadTop);
   soft(minus(white, raised, bed), 0.25, paint(GROUND.white)); soft(minus(yellow, raised, bed), 0.25, paint(GROUND.yellow, 0.2)); soft(wide2, 0.25, paint(RED, 0.06));
   if (mall.length) {
-    const cross = lanes2.length ? bandsOf(lanes2.map(m => m.ring)) : [], dark = cross.length ? both(mall, union(cross.map(q => [q.map(([x, z]): Pt => [snap(x), snap(z)])]))) : [], tone = MALLS[Math.floor(fraction(Math.sin(lanes2[0].at[0] * 7.7) * 311.7) * MALLS.length)];
-    soft(minus(mall, dark), 0.7, (x, z) => trod(tone[0])(x, z)); soft(dark, 0.7, (x, z) => trod(tone[1])(x, z));
+    const laid = trod(look(0xb59886,layer.paverBlock,0.92));
+    soft(mall,0.5,(x,z)=>{
+      const m = laid(x,z);
+      m.extra = promenades.bond(x,z);
+      return m;
+    });
   }
-  lay(lines, 0, SEAL); { const none = [] as Multi; let done = none; for (const t of tyres) { const area = done.length ? minus(t.area, done) : t.area; done = union([...done, ...t.area]); soft(area, 0.25, (x, z) => ({ ...RUBBER, cavity: Math.round(255 * t.gone(x, z)), ...wheels(tar(city, x, z)) })); } } for (const p of open) soft(p.area, 0.5, driven(p.look));
+  lay(lines, 0, SEAL, roadTop); { const none = [] as Multi; let done = none; for (const t of tyres) { const area = done.length ? minus(t.area, done) : t.area; done = union([...done, ...t.area]); soft(area, 0.25, (x, z) => ({ ...RUBBER, cavity: Math.round(255 * t.gone(x, z)), ...wheels(tar(city, x, z)) })); } } for (const p of open) soft(p.area, 0.5, driven(p.look));
   if (banded.length) { const banding = (a: Multi) => both(a, banded); lay(banding(minus(walk, kerb, tactile)), KERB, GROUND.band); lay(banding(plaza), KERB - 0.03, GROUND.band); }
-  drape(b, within(minus(walk, kerb, tactile, banded), box), (x, z) => height(x, z) + KERB, trod(paving), [0.8, x0, z0], true); lay(tactile, KERB - 0.004, paving); lay(minus(island, kerb), KERB, GROUND.lot);
+  const beside = trod(paving);
+  drape(b, within(cut(minus(walk, kerb, tactile, banded)), box), (x,z)=>height(x,z)+KERB, (x,z)=>{
+    const m = beside(x,z), f = promenades.lift(x,z)/promenadeRise;
+    return f>0 ? coated(m,1+0.07*f,0,[188,167,145],0.81*f) : m;
+  }, [0.8,x0,z0],true); lay(tactile, KERB - 0.004, paving); lay(minus(island, kerb), KERB, GROUND.lot);
   if (asphalt.length) { const tyre = (m: Look, by = 0) => (x: number, z: number): Look => { const n = uneven(x * 0.45, z * 0.45, 5, 0.2); return coated(m, n * (0.93 + 0.12 * fraction(Math.sin(Math.floor(x / 5) * 9.7 + Math.floor(z / 5) * 5.3) * 91.7)), by + 0.25 * Math.max(0, 1.1 - n)); }; drape(b, minus(asphalt, bayed), (x, z) => height(x, z) + LOT_Y, tyre(GROUND.worn), [1, x0, z0], true); drape(b, bayed, (x, z) => height(x, z) + LOT_Y, tyre(GROUND.white, 0.36), [0.5, x0, z0], true); }
   const rows = plaza.length ? climbs(city, x0, z0, x1, z1) : [], flight = rows.length ? within(both(minus(plaza, banded), union(rows)), box) : []; stairs(b, city, flight, KERB - 0.03, [0.5, x0, z0]);
   faces(minus(plaza, banded, flight), KERB - 0.03, GROUND.walks[3], grid, CLIFF); { /* Each plot has the floor that its owner gave it. */ let open = minus(lot, asphalt); const cast = (area: Multi, m: Look) => { for (const poly of area) faces([poly], LOT_Y, { ...m, extra: squared(poly, x0, z0) }, grid); };
+    if(open.length) {
+      const paving=shopPaving(city,x0,z0,open);
+      if(paving.length) {
+        open=minus(open,paving);
+        drape(b,paving,(x,z)=>height(x,z)+LOT_Y,trod(look(0x99938a,layer.paverBlock,0.92)),[0.36,x0,z0],true);
+      }
+    }
     if (open.length) for (const y of yards(city, x0, z0).yards) {
       const line = y.area.map(q => q.map(r => r.map(([x, z]): Pt => [snap(x), snap(z)]))), mine = both(open, line); if (!mine.length) continue; open = minus(open, line);
       if (y.floor === "slab") cast(mine, y.look); else drape(b, mine, (x, z) => height(x, z) + LOT_Y, y.floor === "paved" ? trod(y.look) : (x, z) => { const n = uneven(x * 0.45, z * 0.45, 5, 0.2); return coated(y.look, n, 0.1 + 0.25 * Math.max(0, 1.1 - n)); }, [1.6, x0, z0], true);
@@ -164,15 +203,11 @@ export function ground(b: Builder, city: City) {
     if (fresh.length) banks(b, fresh, deck, green.length > 0, city, (x, z) => city.water(x, z), box, m, grid); if (tidal.length) banks(b, tidal, deck, false, city, () => TIDE, box, m, grid);
   }
   // The step between a road and the ground beside it where there is no pavement.
-  step(b, road, box, height, grid, { free: (x, z) => !inside(x, z, raised) }); step(b, raised, box, height, grid, { low: LOT_Y - (stepped.length ? 0.42 : 0.05), top: KERB, edging: GROUND.edging, at: (x, z) => inside(x, z, lot) || inside(x, z, court) }); verge(b, road, raised, box, height, dice);
+  step(b, road, box, height, grid, { free: (x, z) => !inside(x, z, raised) }); step(b, raised, box, height, grid, { low: LOT_Y - (stepped.length ? 0.42 : 0.05), top: KERB, edging: GROUND.edging, at: (x, z) => inside(x, z, lot) || inside(x, z, court) }); verge(b, road, raised, box, height, roadTop, dice);
   tiles(b, take.tactile ?? [], height, x0, z0, x1, z1);
-  for (const l of lids) b.put(l.part, l.x, city.ground(l.x, l.z) + 0.004 + (l.walk ? KERB : 0), l.z, l.turn); if (stepped.length) walls(b, city, LOT_Y);
+  for (const l of lids) b.put(l.part, l.x, (l.walk ? height(l.x,l.z)+KERB : roadTop(l.x,l.z))+0.004, l.z, l.turn); if (stepped.length) walls(b, city, LOT_Y);
 }
 
-/** What lanes are paved with, and the bands across them. */
-const MALLS: [Look, Look][] = [[look(0xa08674, layer.paverBlock, 0.92), look(0x5f5651, layer.paverBlock, 0.9)], [look(0xa39d92, layer.stonePave, 0.9), look(0x67625c, layer.stonePave, 0.88)], [look(0x9b9288, layer.paverBlock, 0.92), look(0x8a5a48, layer.paverBlock, 0.92)], [look(0x8f8d8a, layer.stonePave, 0.9), look(0xb7ab98, layer.stonePave, 0.9)]];
-/** Bands across strips, every five metres and a half from where each begins. */
-const bandsOf = (strips: Pt[][]): Pt[][] => strips.flatMap(([a, c, d, e]) => { const l = Math.hypot(c[0] - a[0], c[1] - a[1]), t = [(c[0] - a[0]) / l, (c[1] - a[1]) / l], out: Pt[][] = []; for (let s = 2; s < l - 1; s += 5.5) out.push([[a[0] + t[0] * s, a[1] + t[1] * s], [a[0] + t[0] * (s + 0.45), a[1] + t[1] * (s + 0.45)], [e[0] + t[0] * (s + 0.45), e[1] + t[1] * (s + 0.45)], [e[0] + t[0] * s, e[1] + t[1] * s]]); void d; return out; }).filter((q, i, all) => !all.slice(0, i).some(o => { const S = (p: Pt, r: Pt, c: Pt) => (r[0] - p[0]) * (c[1] - p[1]) - (r[1] - p[1]) * (c[0] - p[0]); return Math.hypot(q[0][0] + q[3][0] - o[0][0] - o[3][0], q[0][1] + q[3][1] - o[0][1] - o[3][1]) < 4 || (S(q[0], q[3], o[0]) * S(q[0], q[3], o[3]) < 0 && S(o[0], o[3], q[0]) * S(o[0], o[3], q[3]) < 0); }));
 /** Where the land ends at water: a wall of concrete, dark and green up to where the tide comes, a coping along its top; about ponds and
  *  moats, that have green beside them, one of great stones that leans back. What crosses it is a deck: a girder at each side, open below. */
 function banks(b: Builder, wet: Multi, deck: Multi, rock: boolean, city: City, level: (x: number, z: number) => number, box: Pt[][], m: number, grid: Grid) {
@@ -261,7 +296,7 @@ function slits(area: Multi, gap: (x: number, z: number) => boolean, any = false)
 }
 /** Where a lot meets the road without a pavement: a row of edging stones, and before it the gutter's slabs, one by one.
  *  With `cut` nothing is laid: it gets the ground that the slabs will take, for the road to end there. */
-function verge(b: Builder, road: Multi, raised: Multi, box: Pt[][], height: (x: number, z: number) => number, d: Dice, cut?: Multi) {
+function verge(b: Builder, road: Multi, raised: Multi, box: Pt[][], height: (x: number, z: number) => number, roadTop: (x:number,z:number)=>number, d: Dice, cut?: Multi) {
   const [[x0, z0], , [x1, z1]] = box[0], tone = (m: Look, t: number): Look => ({ ...m, tint: m.tint.map(c => Math.min(255, c * t)) as [number, number, number] });
   for (const poly of road) for (const ring of poly) {
     const pts = ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring, n = pts.length; if (n < 3) continue;
@@ -273,7 +308,10 @@ function verge(b: Builder, road: Multi, raised: Multi, box: Pt[][], height: (x: 
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, p = pts[i], q = pts[j], len = Math.hypot(q[0] - p[0], q[1] - p[1]), mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2; if (len < 0.02 || !cut && (mx < x0 || mx >= x1 || mz < z0 || mz >= z1)) continue;
       const ox = -dir[i][1] * left, oz = dir[i][0] * left; if (inside(mx - ox * 0.05, mz - oz * 0.05, raised) || !inRings(mx + ox * 0.05, mz + oz * 0.05, poly)) continue;
-      const W = inRings(mx + ox * 2.2, mz + oz * 2.2, poly) ? 0.38 : inRings(mx + ox * 0.5, mz + oz * 0.5, poly) ? 0.2 : 0, k = Math.max(1, Math.round(len / 0.6)), g = Math.min(0.2, 0.004 / len), line = (w: number) => { const s = off(i, w), e = off(j, w); return (t: number, y: number): [number, number, number] => { const x = s[0] + (e[0] - s[0]) * t, z = s[1] + (e[1] - s[1]) * t; return [x, height(x, z) + y, z]; }; };
+      const W = inRings(mx + ox * 2.2, mz + oz * 2.2, poly) ? 0.38 : inRings(mx + ox * 0.5, mz + oz * 0.5, poly) ? 0.2 : 0, k = Math.max(1, Math.round(len / 0.6)), g = Math.min(0.2, 0.004 / len), line = (w: number) => { const s = off(i, w), e = off(j, w); return (t: number, y: number): [number, number, number] => { const x = s[0] + (e[0] - s[0]) * t, z = s[1] + (e[1] - s[1]) * t; // In a pedestrian street the channel rises to the lot.
+        const land = height(x,z), rise = roadTop(x,z)-land;
+        const up = w<=-0.12 ? 0 : y<0.05 ? rise : Math.max(0,rise-0.076);
+        return [x, land+y+up, z]; }; };
       if (cut) { if (W) { const at = (i: number, w: number): Pt => off(i, w).map(snap) as Pt; cut.push([[at(i, -0.004), at(j, -0.004), at(j, W - 0.012), at(i, W - 0.012)]]); } continue; }
       const E = line(0), E1 = line(-0.016), E2 = line(-0.12), A = line(0.07), B = line(Math.max(0.08, W)), quad = (a: [number, number, number], c: [number, number, number], e: [number, number, number], f: [number, number, number], m: Look, up: boolean) => { const flip = up ? (c[2] - a[2]) * (e[0] - a[0]) - (c[0] - a[0]) * (e[2] - a[2]) < 0 : left > 0; if (flip) b.quad(f, e, c, a, m); else b.quad(a, c, e, f, m); };
       for (let s = 0; s < k; s++) {
@@ -281,7 +319,7 @@ function verge(b: Builder, road: Multi, raised: Multi, box: Pt[][], height: (x: 
         quad(E(t0, 0), E(t1, 0), E(t1, T - 0.016), E(t0, T - 0.016), { ...stone, cavity: 120 }, false); quad(E(t0, T - 0.016), E(t1, T - 0.016), E1(t1, T), E1(t0, T), { ...stone, edge: 200 }, true); quad(E1(t0, T), E1(t1, T), E2(t1, T), E2(t0, T), stone, true);
         if (W && d.next() < 2) { quad(E(t0, 0.03), E(t1, 0.03), A(t1, 0.008), A(t0, 0.008), { ...slab, cavity: 150 }, true); quad(A(t0, 0.008), A(t1, 0.008), B(t1, 0.008), B(t0, 0.008), { ...slab, cavity: 50 }, true); }
       }
-      if (W > 0.3 && len > 1.2 && d.chance(len / 30)) { const [gx, , gz] = line(0.2)(0.5, 0); b.put("road.grate", gx, height(gx, gz) + 0.01, gz, Math.atan2(-(q[1] - p[1]), q[0] - p[0])); }
+      if (W > 0.3 && len > 1.2 && d.chance(len / 30)) { const [gx, , gz] = line(0.2)(0.5, 0); b.put("road.grate", gx, roadTop(gx, gz) + 0.01, gz, Math.atan2(-(q[1] - p[1]), q[0] - p[0])); }
     }
   }
 }

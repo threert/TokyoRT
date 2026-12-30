@@ -1,5 +1,7 @@
 // What traffic does to a road, for any street that the map knows: lines that run on in one curve, tracks where the wheels go and oil
 // between them, paint worn where it is driven over, cracks that were sealed, coloured surfacing before crossings.
+import { across, approaches, atJunction, inCrossing, openApproach } from "../../src/crosswalks.ts";
+import { promenadeWidth } from "../../src/promenade.ts";
 import { cells, fractal, noise } from "@threert/sculpt";
 import { ramp } from "./craft.ts";
 import { Dice, type City, type Prop, type Tile } from "./data.ts";
@@ -28,20 +30,48 @@ function net(city: City, feet = false): Net {
 export function pieces(city: City, x: number, z: number, r: number): Piece[] { const out = new Set<Piece>(); for (const { grid } of [net(city), net(city, true)]) for (let j = Math.floor((z - r) / G); j <= Math.floor((z + r) / G); j++) for (let i = Math.floor((x - r) / G); i <= Math.floor((x + r) / G); i++) for (const p of grid.get(`${i},${j}`) ?? []) out.add(p); return [...out]; }
 /** The ground of the lanes on foot: strips along them, wider than they are. They are paved, not tarred. */
 export function malls(city: City, x0: number, z0: number, x1: number, z1: number): { ring: Pt[]; at: [number, number] }[] {
-  const { grid } = net(city, true), seen = new Set<Piece>(), out: { ring: Pt[]; at: [number, number] }[] = [], W = 6.5, M = 14;
+  const { grid } = net(city, true), seen = new Set<Piece>(), out: { ring: Pt[]; at: [number, number] }[] = [], W = promenadeWidth, M = 14;
   for (let j = Math.floor((z0 - M) / G); j <= Math.floor((z1 + M) / G); j++) for (let i = Math.floor((x0 - M) / G); i <= Math.floor((x1 + M) / G); i++) for (const p of grid.get(`${i},${j}`) ?? []) {
     if (seen.has(p)) continue; seen.add(p); const l = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1, tx = (p.b[0] - p.a[0]) / l, tz = (p.b[1] - p.a[1]) / l, e0 = p.s < 0.01 ? -1.5 : 2, e1 = p.s + l > p.length - 0.01 ? -1.5 : 2, P = (s: number, u: number): Pt => [p.a[0] + tx * s - tz * u, p.a[1] + tz * s + tx * u]; if (l + e0 + e1 < 0.5) continue; out.push({ ring: [P(-e0, -W), P(l + e1, -W), P(l + e1, W), P(-e0, W)], at: [p.id, p.s] });
   }
   return out;
 }
 /** The painted quads of a tile, by their middle lines. */
-type Bar = { a: Pt; b: Pt; w: number; l: number };
+type Bar = { a: Pt; b: Pt; w: number; l: number; fixed?: boolean };
+/** Transverse bars and stop lines use the same reference frame as the walking simulation. */
+export function surveyedBars(x0: number, z0: number, size: number) {
+  const out: Bar[] = [];
+  const add = (a: Pt, b: Pt, w: number) => {
+    // A stripe can cross a tile seam. Its midpoint owns the whole stripe.
+    const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
+    if (x >= x0 && z >= z0 && x < x0 + size && z < z0 + size)
+      out.push({ a, b, w, l: Math.hypot(a[0] - b[0], a[1] - b[1]), fixed: true });
+  };
+  for (const j of approaches) {
+    const [x, z, x1, z1] = j.extent;
+    if (x >= x0 + size || z >= z0 + size || x1 < x0 || z1 < z0) continue;
+    for (const p of j.paths) for (let i = 0; i < p.bars; i++) {
+      const s = p.length * i / (p.bars - 1);
+      add(across(p, s, -p.width / 2), across(p, s, p.width / 2), p.paint);
+    }
+    for (const line of j.lines) add(...line);
+  }
+  return out;
+}
 const bars = new WeakMap<Tile, Bar[]>();
-function painted(t: Tile): Bar[] {
+function painted(city: City, t: Tile): Bar[] {
   let list = bars.get(t); if (list) return list; list = []; for (const a of t.areas) if (a.kind === 9) for (const p of a.polygons) {
     const r = p[0]; if (p.length !== 1 || r.length !== 8) continue; const q: Pt[] = [0, 2, 4, 6].map(k => [r[k], r[k + 1]]), l = (i: number, j: number) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]), mid = (i: number, j: number): Pt => [(q[i][0] + q[j][0]) / 2, (q[i][1] + q[j][1]) / 2];
     list.push(l(0, 1) > l(1, 2) ? { a: mid(3, 0), b: mid(1, 2), w: l(1, 2), l: l(0, 1) } : { a: mid(0, 1), b: mid(2, 3), w: l(0, 1), l: l(1, 2) });
   }
+  // Discard inferred narrow stripes and stop lines through the diagonal. Keep the
+  // incoming lane-lines outside the crossing even if they share the source tile.
+  const size = city.manifest.tileSize;
+  list = list.filter(o => {
+    const x = (o.a[0] + o.b[0]) / 2, z = (o.a[1] + o.b[1]) / 2;
+    return !atJunction(x, z) || (o.w < SLIM && !openApproach(x, z, 0.4, 0.3));
+  });
+  list.push(...surveyedBars(t.tx * size, t.tz * size, size));
   bars.set(t, list); return list;
 }
 const SLIM = 0.34;
@@ -49,7 +79,7 @@ const SLIM = 0.34;
 function measured(city: City, p: Piece) {
   if (p.left >= 0) return; const mx = (p.a[0] + p.b[0]) / 2, mz = (p.a[1] + p.b[1]) / 2, l = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1, tx = (p.b[0] - p.a[0]) / l, tz = (p.b[1] - p.a[1]) / l, rx = -tz, rz = tx, out = (s: number) => { let d = 0; while (d < 16 && city.onRoad(mx + rx * s * (d + 0.4), mz + rz * s * (d + 0.4))) d += 0.4; return d; };
   p.right = out(1); p.left = out(-1); const at: number[] = [];
-  for (const t of city.around(mx, mz, mx, mz, 16)) for (const { a, b, w } of painted(t)) { if (w >= SLIM) continue; const ta = (a[0] - mx) * tx + (a[1] - mz) * tz, tb = (b[0] - mx) * tx + (b[1] - mz) * tz, ua = (a[0] - mx) * rx + (a[1] - mz) * rz, ub = (b[0] - mx) * rx + (b[1] - mz) * rz; if (Math.min(ta, tb) > 5.6 || Math.max(ta, tb) < -5.6 || Math.abs(ub - ua) > Math.abs(tb - ta) * 0.4) continue; const u = ua + (ub - ua) * Math.min(1, Math.max(0, -ta / (tb - ta))); if (u > -p.left && u < p.right) at.push(u); }
+  for (const t of city.around(mx, mz, mx, mz, 16)) for (const { a, b, w } of painted(city, t)) { if (w >= SLIM) continue; const ta = (a[0] - mx) * tx + (a[1] - mz) * tz, tb = (b[0] - mx) * tx + (b[1] - mz) * tz, ua = (a[0] - mx) * rx + (a[1] - mz) * rz, ub = (b[0] - mx) * rx + (b[1] - mz) * rz; if (Math.min(ta, tb) > 5.6 || Math.max(ta, tb) < -5.6 || Math.abs(ub - ua) > Math.abs(tb - ta) * 0.4) continue; const u = ua + (ub - ua) * Math.min(1, Math.max(0, -ta / (tb - ta))); if (u > -p.left && u < p.right) at.push(u); }
   at.sort((a, b) => a - b); const own: number[] = []; for (const u of at) if (!own.length || u - own[own.length - 1] > 1.5) own.push(u);
   let from = -p.left + 0.4, to = p.right - 0.4; if (own.length && own[0] - from < 1.6) from = own.shift()!; if (own.length && to - own[own.length - 1] < 1.6) to = own.pop()!;
   const cuts = [from]; for (const u of [...own, to]) { const w = u - cuts[cuts.length - 1], n = w > 5.6 ? Math.round(w / 3.3) : 1, f = cuts[cuts.length - 1]; for (let k = 1; k <= n; k++) cuts.push(f + w * k / n); } p.cuts = cuts;
@@ -96,16 +126,28 @@ export function tar(city: City, x: number, z: number): { by: number; dust: numbe
 /** How far paint has gone at a place, 0 new to 1. Streets are painted anew in some years, whole lengths at a time. */
 export function worn(city: City, x: number, z: number, more = 0): number {
   const t = tar(city, x, z), age = noise(x * 0.013, z * 0.013, 12.3) * 0.5 + 0.5, spot = fractal(x * 0.55, z * 0.55, 6.1, 3) * 0.5 + 0.5, use = 0.07 + age * age * 0.42 + t.tracks * (0.2 + 0.4 * age + 0.25 * spot) + ramp(0.45, 0.85, spot) * (0.08 + 0.24 * age) + more;
+  // An exposed stripe wears in patches. Near the landings, soles take
+  // aggregate out of the paint as well as tyres in the vehicle tracks.
+  const paths = atJunction(x, z)?.paths;
+  let foot = 0;
+  if (paths) for (const p of paths) {
+    if (!inCrossing(p, x, z, 0.06, 0.06)) continue;
+    const u = x - p.a[0], v = z - p.a[1], side = Math.abs(v * p.dx - u * p.dz);
+    const along = u * p.dx + v * p.dz, end = Math.min(along, p.length - along);
+    const soles = ramp(p.width * 0.5, p.width * 0.12, side) * (1 - 0.54 * ramp(0, 6, end));
+    const patches = ramp(0.24, 0.81, spot);
+    foot = Math.max(foot, (0.26 + 0.27 * soles + t.tracks * 0.33) * patches);
+  }
   // Before a mark is no longer to be read it is painted over.
-  return Math.max(0.05, 0.6 * (1 - Math.exp(-use / 0.52)));
+  return Math.max(0.05, 0.6 * (1 - Math.exp(-use / 0.52)) + foot * 0.52);
 }
 
 const k0 = (p: Pt) => `${Math.floor(p[0] / 8)},${Math.floor(p[1] / 8)}`;
 /** The lines along the lanes, near a box, each in one curve. The map's ways step aside where lanes begin or a bridge comes; paint does not. */
 export function lines(city: City, x0: number, z0: number, x1: number, z1: number): [Pt, Pt, Pt, Pt][] {
-  const M = 64, list: Bar[] = []; for (const t of city.around(x0, z0, x1, z1, M)) for (const o of painted(t)) if (Math.max(o.a[0], o.b[0]) > x0 - M && Math.min(o.a[0], o.b[0]) < x1 + M && Math.max(o.a[1], o.b[1]) > z0 - M && Math.min(o.a[1], o.b[1]) < z1 + M) list.push(o);
+  const M = 64, list: Bar[] = []; for (const t of city.around(x0, z0, x1, z1, M)) for (const o of painted(city, t)) if (Math.max(o.a[0], o.b[0]) > x0 - M && Math.min(o.a[0], o.b[0]) < x1 + M && Math.max(o.a[1], o.b[1]) > z0 - M && Math.min(o.a[1], o.b[1]) < z1 + M) list.push(o);
   // Pieces that follow each other, across the gaps of a broken line as well.
-  const slim = list.filter(o => o.w < SLIM && o.l > 0.5), wide = new Map<string, Bar[]>(); for (const o of list) if (o.w >= SLIM && o.l > 1.5) { const q = k0([(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2]), g = wide.get(q); if (g) g.push(o); else wide.set(q, [o]); }
+  const slim = list.filter(o => !o.fixed && o.w < SLIM && o.l > 0.5), wide = new Map<string, Bar[]>(); for (const o of list) if (o.w >= SLIM && o.l > 1.5) { const q = k0([(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2]), g = wide.get(q); if (g) g.push(o); else wide.set(q, [o]); }
   // The stripes of a crossing lie along the way that the line goes.
   const crossed = (p: Pt, d: Pt) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const o of wide.get(k0([p[0] + i * 8, p[1] + j * 8])) ?? []) { const ux = (o.b[0] - o.a[0]) / o.l, uz = (o.b[1] - o.a[1]) / o.l; if (Math.abs(ux * d[0] + uz * d[1]) < 0.6) continue; const x = p[0] - o.a[0], z = p[1] - o.a[1], a = x * ux + z * uz; if (a > -1.2 && a < o.l + 1.2 && Math.abs(x * uz - z * ux) < 1.1) return true; } return false; };
   const used = new Set<object>(), out: [Pt, Pt, Pt, Pt][] = [], ends = new Map<string, { o: typeof list[number]; end: 0 | 1 }[]>(), H = 10, k = (p: Pt) => `${Math.floor(p[0] / H)},${Math.floor(p[1] / H)}`;
@@ -272,4 +314,4 @@ export function sides(city: City, x0: number, z0: number, x1: number, z1: number
   return out;
 }
 /** Whether the white bars of a crossing for walkers are near. */
-export function zebra(city: City, x: number, z: number, r: number): boolean { for (const t of city.around(x - r, z - r, x + r, z + r, 6)) for (const { a, b, w } of painted(t)) { if (w < SLIM || w > 0.7) continue; const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz || 1, f = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / l)); if (Math.hypot(a[0] + dx * f - x, a[1] + dz * f - z) < r) return true; } return false; }
+export function zebra(city: City, x: number, z: number, r: number): boolean { for (const t of city.around(x - r, z - r, x + r, z + r, 6)) for (const { a, b, w } of painted(city, t)) { if (w < SLIM || w > 0.7) continue; const dx = b[0] - a[0], dz = b[1] - a[1], l = dx * dx + dz * dz || 1, f = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / l)); if (Math.hypot(a[0] + dx * f - x, a[1] + dz * f - z) < r) return true; } return false; }

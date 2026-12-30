@@ -4,17 +4,22 @@ import * as THREE from "three/webgpu";
 import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
-import { asphalt } from "./asphalt.ts";
-import { mottled, litter, trodden } from "./paving.ts";
-import { weathered, worn } from "./wear.ts";
+import { FOOT_LIMIT, walkingFeet } from "./footprints.ts";
+import { clothMasks } from "./wardrobe.ts";
+import { asphalt, whitePaint } from "./asphalt.ts";
+import { herringbone, mottled, litter, trodden } from "./paving.ts";
+import { mosaic, pressedFoot, saucerLight, readingLight, shopFloor, shelfShade, shutterWear, steelHighlight, weathered, worn } from "./wear.ts";
+import { settingVisibility } from "./setting-light.ts";
+import { settingLight, fixture, seatLight, lampBottom, lampStep, reading } from "./fixtures.ts";
+import { DISPLAY_FACE, PLAIN_FACE, CASE_FACE, DINING_FACE } from "./glazing.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
-import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
+import { CASE_WAX, CASE_PLATE, CASE_WOOD, CASE_DECK, CASE_STRIP, DINING, BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
 
 type N = any;
-export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture };
+export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture; floorLights?: import("./floor-light.ts").FloorLights; setting?: THREE.DataTexture };
 
 /** What the device can do. */
 export const can = { /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
@@ -35,8 +40,13 @@ async function pictures(url: string, size: number, layers: number, packed: boole
 }
 /** The pictures of signs.ts as one array texture. */
 export async function loadSigns(base: string): Promise<THREE.DataArrayTexture> {
-  const { size, layers, packed, plain } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number };
-  return pictures(`${base}/signs`, size, layers, !!packed, plain);
+  const { size, layers, packed, plain, programs } = await (await fetch(`${base}/signs.json`)).json() as {
+    size: number; layers: number; packed?: boolean; plain?: number; programs?: Record<string, number>;
+  };
+  const signs = await pictures(`${base}/signs`, size, layers, !!packed, plain);
+  signs.userData.programs = Object.fromEntries(Object.entries(programs ?? {}).filter(([, i]) =>
+    Number.isInteger(i) && i >= 0 && i < layers));
+  return signs;
 }
 /** What a ray sees of the city: its colour, and the light of its lamps, which is in the first of its texture coordinates: those cost a
  *  quarter of what an attribute of its own does. */
@@ -53,11 +63,49 @@ const LAMP_DAY = 0.13, LAMP_NIGHT = 9, ROOM_DAY = 0.14;
 /** Clear panes with a room behind them. The surface is a mirror, and as opaque as glass mirrors at the angle: both of its
  *  faces together, about twice what one does. */
 export function glassMaterial(): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.02, metalness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide }), n: N = normalize(normalWorldGeometry), way: N = positionWorld.sub(cameraPosition), one: N = (float(1) as N).sub(clamp(abs(dot(normalize(way), n)), 0, 1)).pow(5).mul(0.96).add(0.04), both: N = one.mul(2).div(one.add(1));
-  // What hands, rain and a cloth leave on it: more along the sill, in arcs at the height of a hand, less than one sees unless light falls on it.
+  const m = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.02, metalness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const n: N = normalize(normalWorldGeometry), way: N = positionWorld.sub(cameraPosition);
+  // A display treatment lowers normal-incidence reflectance only. Glancing
+  // reflections, the waves in the glass and the layer of dirt remain.
+  const piece: N = attribute("piece", "vec4"), pane: N = piece.rgb;
+  const treated:N=piece.w.greaterThanEqual(2);
+  const normal: N = select(treated,select(piece.w.greaterThanEqual(3),float(DINING_FACE),float(CASE_FACE)),
+    select(piece.w.greaterThanEqual(1),float(DISPLAY_FACE),float(PLAIN_FACE))).toVar();
+  const angle: N = (float(1) as N).sub(clamp(abs(dot(normalize(way), n)), 0, 1)).pow(5);
+  const one: N = mix(normal, float(1), angle).toVar(), both: N = one.mul(2).div(one.add(1));
+  // What hands, rain and a cloth leave on it. Use the panel's own seed
+  // and an oblique swipe. A periodic function of distance to the centre
+  // of a palm showed up as identical circular ripples across the shop.
   const p: N = positionWorld, along: N = p.x.mul(n.z).sub(p.z.mul(n.x)).toVar(), wave = (x: N, y: N): N => sin(x).mul(sin(y)).mul(0.5).add(0.5), v: N = (uv() as N).y, seen: N = smoothstep(26, 6, length(way));
-  const film: N = smoothstep(0.16, 0, v).mul(0.05).add(wave(along.mul(3.1).add(sin(p.y.mul(2.3)).mul(1.4)), p.y.mul(2.7).add(sin(along.mul(1.7)).mul(1.9))).pow(3).mul(0.035)).add(smoothstep(0.93, 1, sin(length(vec2(along.mul(1.3).fract().sub(0.5), p.y.sub(world.eye).mul(0.7))).mul(70))).mul(smoothstep(0.45, 0.2, abs(p.y.sub(world.eye).add(0.35)))).mul(0.02)).mul(seen)./* Light finds it as if nothing stood in its way, so that in the shade it would be the brightest thing in the street. */mul(0.1).toVar();
-  m.opacityNode = both.add(film); m.metalnessNode = both.div(both.add(film)); m.colorNode = mix(vec3(0.62, 0.6, 0.56), vec3(1), both.div(both.add(film)));
+  // Use height above the pavement. A mark stays on the pane when the
+  // observer climbs a slope or looks down from another floor.
+  const high: N = p.y.sub(ground(p).x).toVar();
+  const seed: N = fract(piece.w).toVar(), u: N = (uv() as N).x;
+  const contact: N = fract(seed.mul(27.13)).toVar();
+  const crossPane: N = u.sub(fract(seed.mul(9.47)).mul(0.71).add(0.145)).toVar();
+  const rise: N = high.sub(fract(seed.mul(31.17)).mul(0.43).add(0.97)).toVar();
+  const s: N = crossPane.add(rise.mul(seed.sub(0.5)).mul(0.61)).add(sin(rise.mul(14)).mul(0.014));
+  const palm: N = smoothstep(1,0.06,length(vec2(s.mul(11),rise.mul(5.9))));
+  const swipe: N = wave(s.mul(154).add(seed.mul(5)),rise.mul(16).add(1.4)).mul(0.56).add(0.29);
+  const hands: N = palm.mul(swipe).mul(smoothstep(0.45,0.88,contact));
+  const grime: N = wave(along.mul(13.17).add(sin(p.y.mul(3.6))),p.y.mul(7.3).add(seed.mul(39))).toVar();
+  const grit: N = smoothstep(0.095,0,v).mul(grime.mul(0.28).add(0.36))
+    .add(smoothstep(0.68,0.08,high).mul(0.19)).add(smoothstep(0.033,0,min(u,u.oneMinus())).mul(0.14));
+  const wiped: N = wave(along.mul(4.05).add(sin(p.y.mul(2.37)).mul(1.4)), p.y.mul(3.7).add(sin(along.mul(1.7)).mul(1.9)))
+    .mul(grime).mul(seed.mul(0.48).add(0.39));
+  const water: N = smoothstep(0.74,0.98,wave(along.mul(47).add(sin(p.y.mul(4.3)).mul(0.34)),p.y.mul(1.8).add(seed.mul(11)))).mul(world.wet);
+  const residue: N = clamp(grit.add(hands.mul(0.21)).add(wiped.mul(0.107)).add(water.mul(0.29)),0,1).mul(seen).toVar();
+  const film: N = residue.mul(0.012);
+  // Clear glass uses the original Fresnel pair. A sun-control coating adds
+  // front reflection even at normal incidence. A white tint means clear.
+  const coat: N = clamp(float(1).sub(pane.r), 0, 1).mul(0.66).toVar();
+  const reflection: N = mix(both, float(1), coat).toVar();
+  // Keep the transmitted display sharp through a clear centre.
+  m.roughnessNode = residue.mul(0.02).add(0.02).add(coat.mul(0.047)).mul(select(treated,float(1.4),float(1)));
+  m.opacityNode = reflection.add(film).min(1);
+  const metal: N = reflection.div(reflection.add(film));
+  m.metalnessNode = metal;
+  m.colorNode = mix(vec3(0.62, 0.6, 0.56), mix(vec3(1), pane, float(0.85)), metal);
   // Rolled, hardened and hung in a frame: it bulges a little and has waves as wide as the rollers.
   m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(n.add(vec3(n.z, 0, n.x.negate()).mul((uv() as N).x.sub(0.5).mul(0.009).add(sin(along.mul(3.9)).mul(0.0016)))).add(vec3(0, 1, 0).mul(v.sub(0.5).mul(0.008).add(sin(p.y.mul(19)).mul(0.0011)))), 0)).xyz); m.userData.threeRTThinReflection = true;
   // Rays pass; what they are told of the surface need not know the camera.
@@ -76,20 +124,62 @@ const lampless = (base: N, n: N): N => base.mul(vec3(1, 0.84, 0.6)).mul(n.y.mul(
 
 /** People: pictures of cloth and skin, one layer to each, and clothes that take other colours. `piece`: the colour of the
  *  coat, or less than nought for that of the picture, and a number of the person's own. */
-export async function folkMaterial(base: string, size: number, people: readonly { mean: readonly number[]; /** Its colours are on its corners, not in a picture. */ plain?: boolean }[], /** Mean of the white paint of the car whose picture is the last. */ car?: number): Promise<THREE.MeshStandardNodeMaterial> {
+export async function folkMaterial(base: string, size: number, people: readonly { name?: string; mean: readonly number[]; /** Its colours are on its corners, not in a picture. */ plain?: boolean }[], /** Mean of the white paint of the car whose picture is the last. */ car?: number, walk = false): Promise<THREE.MeshStandardNodeMaterial> {
   const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = new THREE.DataArrayTexture(new Uint8Array(await (await fetch(`${base}/folk-${k}.bin`)).arrayBuffer()), size, size, Math.max(1, people.length + (car ? 1 : 0))); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }));
+  if (walk) clothMasks(a.image.data as Uint8Array, b.image.data as Uint8Array, size, people);
   const m = new THREE.MeshStandardNodeMaterial(), surf: N = attribute("surf", "vec4"), piece: N = attribute("piece", "vec4"), who: N = varying(surf.a.mul(255).add(0.5).floor(), "vPerson"); who.setInterpolation?.("flat", "either");
   // People: `lamps` says how much of the way from the pose before is still to go, and was in the last frame. Cars have
   // none of it.
-  const came = (read: (name: string) => N) => { const l: N = read("lamps"), d: N = read("paint").xyz.mul(255).sub(128).mul(0.2 / 127), body: N = read("surf").w.mul(255).lessThan(people.length - 0.5), of = (k: N): N => select(body, d.mul(k), vec3(0)) as N; return { now: of(l.x), before: of(l.y) }; };
+  const bends = people.some(p => (p as {grips?:{walk?:number[][]}}).grips?.walk?.[0]?.length===12);
+  const came = (read: (name: string) => N) => {
+    const l:N=read("lamps"), paint:N=read("paint"), surf:N=read("surf");
+    const body:N=surf.w.mul(255).lessThan(people.length-.5);
+    const d:N=paint.xyz.mul(255).sub(128).mul(.2/127);
+    let shift:N=vec3(0), delta:N=d;
+    if(bends){
+      // Only the fingers holding a handle use the alternate shape.
+      // A base-five digit for each axis gives its motion between poses.
+      const flag:N=floor(paint.w.mul(255).add(.5));
+      const right:N=step(128,flag);
+      const closed:N=flag.greaterThan(0).and(l.z.equal(right.add(1)));
+      const code:N=flag.sub(right.mul(128)).sub(1);
+      const digits:N=floor(vec3(code,code.mul(.2),code.mul(.04)).add(.0001));
+      const q:N=digits.sub(floor(digits.mul(.2).add(.0001)).mul(5)).sub(2);
+      const change:N=q.mul(abs(q).mul(.004).add(.001));
+      shift=select(closed,surf.xyz.mul(255).sub(128).mul(.112/127),vec3(0));
+      delta=d.add(select(closed,change,vec3(0)));
+    }
+    const of=(k:N):N=>select(body,delta.mul(k).add(shift),vec3(0));
+    return {now:of(l.x),before:of(l.y)};
+  };
   m.userData.threeRTMorph = came;
   const layer: N = int(who.add(0.5)), c: N = (texture(a, uv()) as N).depth(layer).toVar(), n: N = (texture(b, uv()) as N).depth(layer).toVar(), plain: N = people.reduce((l, p, i) => p.plain ? l.or(layer.equal(int(i))) : l, bool(false) as N).toVar(), rgb: N = select(plain, surf.rgb.pow(2.2), c.rgb.pow(2.2)).toVar(), seed: N = piece.w;
   let mean: N = vec2(0.05); people.forEach((p, i) => { mean = select(layer.equal(int(i)), vec2(p.mean[0], p.mean[1]), mean); });
+  // Rocketbox separates the head and hair cards from the jacket at
+  // u=672/1024. Its diffuse portraits include bright studio fill, which
+  // washes out the cheek and brow when a second sun lights the street.
+  // Keep the fabric masks, white collars, cars and other atlases intact.
+  const adult: N = people.reduce((v,p,i) => /^(jacket_f|denim_m|boots_f|suit_[mf]|track_m|shirt_f|coat_m)$/.test(p.name??"") && !p.plain ? v.or(layer.equal(int(i))) : v,bool(false) as N);
+  const portrait: N = step(672/1024,(uv() as N).x);
+  const warmth: N = smoothstep(.019,.085,c.r.sub(c.g)).mul(smoothstep(-.045,.025,c.g.sub(c.b)));
+  const uncovered: N = n.a.max(c.a).oneMinus().mul(smoothstep(.19,.47,c.r));
+  const skin: N = select(adult,uncovered.mul(warmth).mul(mix(float(.8),float(1),portrait)),float(0)).toVar();
+  const tone: N = fract(seed.mul(91.47)).mul(.275).add(.33);
+  const albedo: N = mix(rgb,rgb.mul(tone).mul(vec3(.98,1.012,1.045)).mul(c.r.mul(.29).add(.81)),skin);
+  const peopleRough: N = max(n.b.max(.45),max(skin.mul(.693),select(adult,portrait.mul(.665),float(0))));
   // Trousers and skirts: dark ones mostly.
   const pick: N = fract(seed.mul(37.7)), legs: N = select(pick.lessThan(0.3), vec3(0.018, 0.019, 0.022), select(pick.lessThan(0.5), vec3(0.028, 0.04, 0.085), select(pick.lessThan(0.66), vec3(0.16, 0.16, 0.165), select(pick.lessThan(0.82), vec3(0.3, 0.235, 0.16), vec3(0.075, 0.05, 0.035)))));
   const light: N = dot(rgb, vec3(0.3, 0.59, 0.11)), folds = (own: N): N => clamp(light.div(own).pow(0.7), 0.35, 2), other: N = step(0, piece.r);
   if (car) mean = select(layer.equal(int(people.length)), vec2(car, 0.05), mean);
-  m.colorNode = mix(mix(rgb, piece.rgb.mul(folds(mean.x)), n.a.mul(other)), legs.mul(folds(mean.y)), c.a.mul(other)).mul(world.wet.mul(-0.25).add(1)); m.roughnessNode = n.b.max(0.45); m.metalness = 0;
+  // Jacket and trousers of a tailored suit are usually the same cloth.
+  // Keep shoes, the shirt and the face outside both dyed regions.
+  const suit: N = people.reduce((v,p,i) => p.name?.startsWith("suit_") ? v.or(layer.equal(int(i))) : v,bool(false) as N);
+  // Woven wool scatters light through adjacent yarns. Lower its dye
+  // contrast in linear light without repainting skin or collars.
+  const wool: N = mix(piece.rgb,vec3(dot(piece.rgb,vec3(.3,.59,.11))),.26).mul(.69);
+  const dye: N = select(suit,wool,piece.rgb);
+  const lower: N = select(suit.and(pick.lessThan(.78)),dye.mul(.89),legs);
+  m.colorNode = mix(mix(albedo, dye.mul(folds(mean.x)), n.a.mul(other)), lower.mul(folds(mean.y)), c.a.mul(other)).mul(world.wet.mul(-0.25).add(1)); m.roughnessNode = peopleRough; m.metalness = 0;
   const own = showing.on ? shown(m.colorNode) : undefined; if (own) { m.colorNode = own.tint; m.emissiveNode = select(own.is, own.tint.mul(showing.light).mul(0.12), vec3(0)); m.userData.threeRTDrawn = true; }
   let lacquered: N;
   if (car) {
@@ -97,7 +187,7 @@ export async function folkMaterial(base: string, size: number, people: readonly 
     const is: N = layer.equal(int(people.length)), p: N = positionGeometry, state: N = attribute("lamps", "vec4"), dark: N = smoothstep(0.05, 0.02, light), pane: N = dark.mul(step(0.93, p.y)), red: N = smoothstep(0.12, 0.3, rgb.r.sub(rgb.g.mul(2))), front: N = step(1.9, p.x).mul(step(0.56, p.y)).mul(step(p.y, 0.82)).mul(step(0.5, abs(p.z))).mul(n.a.oneMinus()).mul(smoothstep(0.03, 0.3, light));
     const own: N = ownFrame()(normalize(positionView)).toVar(), way: N = normalize(positionWorld.sub(cameraPosition)), facing: N = abs(dot(way, normalize(normalWorldGeometry))), noise: N = sin(p.x.mul(2.9).add(seed.mul(40))).mul(sin(p.y.mul(7.3).add(p.z.mul(2.1)))).mul(0.5).add(0.5);
     const skin = lacquer({ colour: m.colorNode as N, at: p, facing, seed, noise }), inner: N = vec3(0).toVar(); lacquered = select(is, max(n.a, pane), float(0));
-    m.colorNode = mix(mix(m.colorNode as N, skin.base, select(is, n.a, float(0))), vec3(0.004), select(is, pane, float(0))); m.roughnessNode = select(is, mix(mix(n.b.max(0.2), skin.rough, n.a), float(0.008), pane), n.b.max(0.45));
+    m.colorNode = mix(mix(m.colorNode as N, skin.base, select(is, n.a, float(0))), vec3(0.004), select(is, pane, float(0))); m.roughnessNode = select(is, mix(mix(n.b.max(0.2), skin.rough, n.a), float(0.008), pane), peopleRough);
     const behind: N = (Fn(() => { const g: N = vec3(0).toVar(); If(is.and(pane.greaterThan(0.02)), () => { g.assign(cabin({ kind: state.z, to: own, way, seed, sky: world.skylight, sun: world.sunlight, night: world.night }).mul(pane)); }); return g; }) as any)(); void inner;
     const side: N = step(0.5, state.y.mul(sign(p.z))), end: N = step(0.76, abs(p.z)).mul(max(red, front)).mul(side).mul(world.blink), glow: N = mix(vec3(1, 0.035, 0.02).mul(red).mul((mix as N)(float(0), float(1.6), world.night).add(state.x.mul((mix as N)(float(2), float(4.5), world.night)))).add(vec3(0.9, 0.95, 1).mul(front).mul(world.night).mul(9)), vec3(1, 0.36, 0.03).mul((mix as N)(float(4), float(7), world.night)), end);
     m.emissiveNode = select(is, glow.mul(world.lamps).add(behind), m.emissiveNode as N ?? vec3(0));
@@ -116,12 +206,20 @@ export const world = {
   /** 0 dry, 1 after rain. */ wet: uniform(0),
   /** Light inside rooms by day, relative to lamps at night. */ rooms: uniform(0.06),
   /** Radiance of a lamp of full strength. */ lamps: uniform(1),
+  /** Projected light of a cabinet tube, in the same day and night spaces.
+   * The third value is the share of unresolved near-field occlusion. */
+  display: uniform(new THREE.Vector3(1.79,1.81,.91)),
+  luster: uniform(1.34),
+  showcase: uniform(new THREE.Vector3(2.84,4.46,2.13)),
+  dining: uniform(new THREE.Vector3(.182,.07,1.09)),
+  threshold: uniform(new THREE.Vector2(.73,.22)),
   /** The air between: what it adds where nothing else is seen, and one over the metres in which it takes two thirds. */
   /* The first is the same all round; the others turn with the angle from the sun, once to three times. */
   haze: Array.from({ length: 8 }, () => uniform(new THREE.Vector3())), thick: uniform(1 / 9000),
   /** For the air in the streets: how far down between the houses the sun reaches, in metres, and how high the eye is over the ground. */ reach: uniform(20), eye: uniform(1.7), /** 1 where the street that one stands in has no lamps that are lights of their own. */ unlit: uniform(0),
   /** How hard it rains, 0 to 1; seconds. */ rain: uniform(0), time: uniform(0),
   /** 1 while the indicators of cars are lit. */ blink: uniform(0), /** The number of the frame, 0 to 63. */ grain: uniform(0),
+  soles: uniformArray(Array.from({ length: FOOT_LIMIT * 2 }, () => new THREE.Vector4()), "vec4"), walking: uniform(0, "int"),
   /** The shade that rays gather over many frames comes too late under vehicles that move. Of the nearest: middle and way, half its length and width, the height of its road, how much of it there is. */ rides: uniformArray(Array.from({ length: RIDES * 2 }, () => new THREE.Vector4()), "vec4"), riding: uniform(0, "int"),
   /** For what no ray lights: to the sun, its light, and that of the sky on level ground. */ toSun: uniform(new THREE.Vector3(0, 1, 0)), sunlight: uniform(new THREE.Color()), skylight: uniform(new THREE.Color()),
 };
@@ -164,6 +262,7 @@ const shown = (base: N, span?: N): { tint: N; is: N } => {
 };
 
 const Surface: N = struct({ base: "vec4", glow: "vec4", normal: "vec4" }, "Surface");
+export { shown as virtualSurface };
 const hash = (p: N): N => fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
 const metres = LAYERS.map(l => l[1]);
 
@@ -186,9 +285,16 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
   if (passing) { const share: N = varying(attribute("share", "float"), "vShare"); share.setInterpolation?.("flat", "either"); m.maskNode = interleavedGradientNoise((screenCoordinate.xy as N).add(world.grain.mul(5.588238))).lessThan(share); }
   // Trees outside of the cells have a tenth of the leaves, each as large as ten: near by it is a spray of small ones.
   if (leaves && !instanced && !passing) m.maskNode = sprays();
-  const walls = !instanced && !leaves, surf: N = attribute("surf", "vec4"), carried: N = attribute("paint", "vec4"), piece: N = instanced ? attribute("piece", "vec4") : vec4(1, 1, 1, 0) as N;
+  const walls = !instanced && !leaves, surf: N = attribute("surf", "vec4"), carried: N = attribute("paint", "vec4"), rawPiece: N = instanced ? attribute("piece", "vec4") : vec4(1, 1, 1, 0) as N;
+  const fittings = instanced && !leaves && !lamps;
+  const profile: N = fittings ? floor(rawPiece.w.mul(0.5)) : float(0);
+  const piece: N = fittings ? vec4(rawPiece.rgb, rawPiece.w.sub(profile.mul(2))) : rawPiece;
   // Not interpolated: between two layers there are others.
   const flat: N = varying(surf.a.mul(255).add(0.5).floor(), "vLayer" + (lamps ? "C" : instanced ? "I" : "T")); flat.setInterpolation?.("flat", "either");
+  // A seam at a junction can meet a street on another bearing. Do not
+  // interpolate their azimuths through every brick of the intersection.
+  const bondAngle: N = walls ? varying(carried.a.mul(255).round(),"vPaving") : float(0);
+  if (walls) bondAngle.setInterpolation?.("flat","either");
   // The numbers of a wall are one for all of it as well (facade.ts).
   const codes: N | undefined = walls ? varying(wallOf(attribute("uv", "vec2"), carried), "vWall") : undefined; codes?.setInterpolation?.("flat", "either");
 
@@ -219,7 +325,20 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const g: N = q.mul(vec2(nx, ny)).toVar(), row: N = floor(g.y); cell.assign(vec2(floor(bond ? g.x.add(row.mod(2).mul(0.5)) : g.x), row)); inner.assign(vec2(fract(bond ? g.x.add(row.mod(2).mul(0.5)) : g.x), fract(g.y))); dims.assign(vec2(size.div(nx), size.div(ny)));
       q.addAssign(vec2(floor(hash(vec3(cell, 2.9)).mul(nx)).div(nx), floor(hash(vec3(cell, 5.7)).mul(bond ? ny / 2 : ny)).mul(bond ? 2 : 1).div(ny)));
     });
-    const a: N = (texture(layers.a, q) as N).depth(tex as N).grad(gx.div(size), gy.div(size)).toVar(), b: N = (texture(layers.b, q) as N).depth(tex).grad(gx.div(size), gy.div(size)).toVar();
+    const axis: N = vec2(1,0).toVar();
+    const laid: N = walls ? tex.equal(int(layer.paverBlock)).and(flatY).and(bondAngle.greaterThan(0)) : bool(false);
+    const dxMap: N = gx.div(size).toVar(), dyMap: N = gy.div(size).toVar();
+    if (walls) If(laid,()=>{
+      herringbone(st,bondAngle,cell,inner,q,axis,hash);
+      const toLocal = (d: N) => vec2(dot(d,axis),dot(d,vec2(axis.y.negate(),axis.x))).div(size);
+      dxMap.assign(toLocal(gx)); dyMap.assign(toLocal(gy));
+    });
+    const a: N = (texture(layers.a,q) as N).depth(tex as N).grad(dxMap,dyMap).toVar();
+    const b: N = (texture(layers.b,q) as N).depth(tex).grad(dxMap,dyMap).toVar();
+    if (walls) If(laid,()=>{
+      const n: N = b.rg.sub(0.5).toVar();
+      b.assign(vec4(axis.mul(n.x).add(vec2(axis.y.negate(),axis.x).mul(n.y)).add(0.5),b.ba));
+    });
     // Bark goes round its stem: where a tree has a place in the scan of its own, that is it (kit/trees.ts).
     if (instanced && !leaves && !lamps) { const at: N = uv(), ux: N = dFdx(at).toVar(), uy: N = dFdy(at).toVar(), barked: N = tex.equal(int(layer.bark)).or(tex.greaterThanEqual(int(layer.barkZelkova)).and(tex.lessThanEqual(int(layer.barkCherry)))).and(abs(at.y).greaterThan(0.002)); If(barked, () => {
       a.assign((texture(layers.a, at) as N).depth(tex as N).grad(ux, uy)); b.assign((texture(layers.b, at) as N).depth(tex as N).grad(ux, uy)); T.assign(normalize(vec3(n.z, 0, n.x.negate()).add(vec3(1e-5, 0, 0)))); B.assign(cross(n, T));
@@ -271,15 +390,29 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     const steep: N = instanced ? max(abs(dFdx(paint.g)).div(length(dx).add(1e-6)), abs(dFdy(paint.g)).div(length(dy).add(1e-6))) : float(0), crease: N = instanced ? select(steep.lessThan(0.35), paint.g, min(paint.g, exp(paint.g.oneMinus().div(steep).mul(-45)))) : select(paintOn, float(0), paint.g);
     // What stands is dirty at its foot.
     const footed: N = instanced && !leaves && !lamps ? smoothstep(0.28, 0, positionGeometry.y).mul(step(-0.02, positionGeometry.y)).mul(abs(n.y).oneMinus()).mul(0.4) : float(0);
-    const cavity: N = clamp(crease.add(footed), 0, 1), edge: N = paint.b, metalLayer: N = tex.equal(int(layer.metal)).or(tex.equal(int(layer.paint)));
+    // On paving the soil pass stores the canopy footprint in blue and
+    // polishes red along the way through each door. Neither is an edge.
+    const paving: N = flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave))));
+    const walkway: N = instanced ? bool(false) : paving.and(plain.not()).and(nw.y.greaterThan(0.93));
+    const shelter: N = select(walkway, paint.b, float(0));
+    const polish: N = select(walkway, smoothstep(0.82, 0.53, paint.r), float(0));
+    const cavity: N = clamp(crease.add(footed), 0, 1), edge: N = select(walkway, float(0), paint.b), metalLayer: N = tex.equal(int(layer.metal)).or(tex.equal(int(layer.paint)));
     // Of a casting, a cabinet, a car's door and a mirror, the smoother one has less of the grain that was scanned. Coats of paint fill it.
     const grain: N = select(plain, float(0), select(metalLayer, smoothstep(0.2, 0.5, paint.r).mul(select(tex.equal(int(layer.paint)), float(0.45), float(1))), /* Sprayed render is fine-grained: what its scan has of it is lit from the side. */ select(tex.equal(int(layer.lithin)), float(0.35), float(1)))).toVar();
     const base: N = select(plain, tint, tint.mul(mix(vec3(1), a.rgb.mul(a.rgb).mul(4), grain.mul(0.75).add(0.25)))).toVar();
+    // The block scan includes the shadow of a deep joint. Reduce it
+    // along the edges before applying the sand in the interlocking joint.
+    if (walls) If(laid,()=>{
+      const margin: N = min(min(inner.x,inner.x.oneMinus()).mul(2),min(inner.y,inner.y.oneMinus()));
+      const atEdge: N = smoothstep(0.14,0.022,margin);
+      base.assign(mix(base,tint,atEdge.mul(0.53)));
+    });
     // Paving has been trodden for years; the scans are of new stones.
-    base.mulAssign(select(flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave)))), vec3(0.43, 0.426, 0.418), vec3(1)));
+    base.mulAssign(select(laid,vec3(0.68,0.72,0.64),select(paving, vec3(0.43, 0.426, 0.418), vec3(1))));
     const rough: N = select(plain, paint.r, select(metalLayer, paint.r.mul(b.b.mul(0.7).add(0.62)), b.b.mul(paint.r.mul(0.5).add(0.55)))).toVar();
-    rough.assign(select(flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave)))), rough.max(0.8), rough));
-    if (!instanced) If(tarred, () => { const road = asphalt({ layers, st, gx, gy, tint: select(paintOn, vec3(0.08, 0.0795, 0.0785), tint), paint, step: lateral, slow, vast }); base.assign(road.base); rough.assign(road.rough); b.assign(road.relief); });
+    rough.assign(select(paving, rough.max(polish.mul(-0.24).add(0.8)), rough));
+    const aggregate: N = vec4(0.5, 1, 0, 0).toVar();
+    if (!instanced) If(tarred, () => { const road = asphalt({ layers, st, gx, gy, tint: select(paintOn, vec3(0.08, 0.0795, 0.0785), tint), paint, step: lateral, slow, vast }); base.assign(road.base); rough.assign(road.rough); b.assign(road.relief); aggregate.assign(road.aggregate); });
     const metal: N = select(metalLayer.and(plain.not()), paint.a, float(0)).toVar();
     // Dirt settles in cavities and runs down walls; edges are rubbed bright.
     /* On level ground it is the direction of its joints that is kept there. */ const /* Kerbstones say that they are ones: what soils the foot of a house does not stand there, since every rain and every tyre rubs them. */ stone: N = instanced ? bool(false) : flatY.not().and(paint.a.greaterThan(0.997)).and(tex.equal(int(layer.concrete))), clean: N = base.toVar(), drip: N = select(metalLayer.or(plain).or(flatY).or(stone), float(0), paint.a).toVar(), cast: N = instanced ? bool(false) : flatY.and(tex.equal(int(layer.concreteWorn))).and(plain.not()).and(paint.a.greaterThan(0.002));
@@ -294,9 +427,19 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     base.mulAssign(mix(vec3(1), vec3(0.46, 0.42, 0.37), grime.mul(select(plain, float(0), float(0.85)))));
     // On the ground dirt is damp and holds together: it ends in an edge that follows the grain, dark by the wall, thin further out.
     if (!instanced) { const caked: N = smoothstep(0.3, 0.75, cavity.add(a.a.sub(0.5).mul(0.55)).add(thin.sub(0.5).mul(0.3))).mul(select(flatY.and(plain.not()), float(1), float(0.5))); base.mulAssign(mix(vec3(1), vec3(0.5, 0.47, 0.43), caked)); }
-    if (!instanced) { const laid: N = select(tex.equal(int(layer.granite)).or(metalLayer).or(tex.equal(int(layer.concrete))), float(0.2), float(0.05)); base.mulAssign(panel.x.mul(laid).add(1).mul(panel.w.mul(streak).mul(-0.22).add(1))); If(sides.and(plain.not()).and(metalLayer.not()), () => weathered({ layers, st, gx, gy, base, rough })); base.assign(mix(base, base.mul(0.22), joint)); }
+    const damp: N = float(0).toVar();
+    if (!instanced) { const laid: N = select(tex.equal(int(layer.granite)).or(metalLayer).or(tex.equal(int(layer.concrete))), float(0.2), float(0.05)); base.mulAssign(panel.x.mul(laid).add(1).mul(panel.w.mul(streak).mul(-0.22).add(1)));
+      If(sides.and(plain.not()).and(metalLayer.not()).and(stone.not()), () => {
+        const high: N = positionWorld.y.sub(ground(positionWorld).x);
+        weathered({ layers, st, gx, gy, base, rough, high, south: nw.z, cavity, lip: panel.w, streak, damp });
+        If(tex.equal(int(layer.tile45)).or(tex.equal(int(layer.tile45x95))), () => {
+          mosaic({ st, gx, gy, base, rough, damp, streak, panel, hash, square: tex.equal(int(layer.tile45)) });
+        });
+      });
+      base.assign(mix(base, base.mul(0.22), joint));
+    }
     if (!instanced) base.assign(mix(base, clean.mul(slow.mul(0.3).add(0.8)), select(stone, float(0.8), float(0))));
-    const indoor: N = id.equal(int(INDOOR)); base.mulAssign(select(indoor, float(1), slow.mul(select(flatY, float(0.07), float(0.26))).add(select(flatY, float(0.95), float(0.87))))); if (!instanced) base.mulAssign(select(indoor, float(1), vast.mul(select(flatY, float(0.24), float(0.36))).add(select(flatY, float(0.85), float(0.82)))));
+    const indoor: N = fittings ? profile.greaterThan(0).and(profile.lessThanEqual(fixture.room)).or(profile.greaterThanEqual(fixture.dining)).or(id.equal(int(INDOOR))) : id.equal(int(INDOOR)); base.mulAssign(select(indoor, float(1), slow.mul(select(flatY, float(0.07), float(0.26))).add(select(flatY, float(0.95), float(0.87))))); if (!instanced) base.mulAssign(select(indoor, float(1), vast.mul(select(flatY, float(0.24), float(0.36))).add(select(flatY, float(0.85), float(0.82)))));
     // Streets as they are used. An old surface has paled and cracked, a newer one is dark; between them lie metres. Water leaves
     // blots where it stands, cracks are poured full of tar, slabs differ from one to the next, and now and then one is new.
     const tilt: N = vec2(0).toVar();
@@ -318,7 +461,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
           const dug: N = st.div(vec2(6.7, 5.1)).toVar(), hole: N = floor(dug).toVar(), size2: N = vec2(hash(vec3(hole, 21.7)), hash(vec3(hole, 27.1))).mul(0.3).add(0.1).toVar(), within: N = abs(fract(dug).sub(0.5).add(vec2(hash(vec3(hole, 31.9)), hash(vec3(hole, 37.3))).sub(0.5).mul(0.3))).sub(size2.mul(0.5)).toVar(), again: N = step(max(within.x, within.y), 0).mul(step(0.62, hash(vec3(hole, 13.7)))).toVar();
           base.mulAssign(again.mul(hash(vec3(hole, 41.3)).sub(0.42).mul(0.3).add(step(0.72, hash(vec3(at, 17.9))).mul(0.12))).mul(seen).add(1));
           tilt.assign(vec2(hash(vec3(at, 43.7)), hash(vec3(at, 47.9))).sub(0.5).mul(again.mul(0.03).add(0.028)).mul(seen)); rough.assign(rough.sub(hash(vec3(at, 53.3)).mul(0.14).mul(seen)));
-          trodden({ layers, hash, st, gx, gy, px, cell, inner, dims, grain: a.a, base, rough });
+          trodden({ interlock:laid, layers, hash, st, gx, gy, px, cell, inner, dims, grain: a.a, base, rough });
           base.mulAssign(mix(vec3(0.95, 0.94, 0.925), vec3(1.0), patchy.mul(0.6).add(broad.mul(0.4)))); base.mulAssign(blot.mul(-0.07).add(1));
         });
         const gum: N = max(spot(0.43, 0.5, 0.009, 0.026, 3.1, 0.5), spot(0.71, 0.45, 0.01, 0.022, 11.7, 0.5)).mul(0.5), spill: N = max(spot(2.9, 0.34, 0.1, 0.42, 23.9, 1.6), spot(1.7, 0.2, 0.05, 0.2, 31.3, 1.8)).mul(select(cast, float(0.26), float(0.05)));
@@ -477,15 +620,105 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     });
     /** How much of road paint there is. */ const painted: N = float(0).toVar();
     if (!instanced) If(paintOn, () => {
-      // Paint lies on the stones of the road and goes from their tops first, `cavity` says how much of it is gone; what is left holds
-      // together in flakes, and is grey where wheels have gone over it. Rubber is such a paint, too.
-      const grain = (l: number, m: number): N => (texture(layers.a, st.div(m)) as N).depth(int(l)).grad(gx.div(m), gy.div(m)), foot: N = clamp(length(gx).add(length(gy)).mul(7), 0, 1), dark: N = step(dot(tint, vec3(0.33)), 0.04), top: N = dot(grain(layer.asphalt, 3).rgb, vec3(0.33)).toVar();
-      const flake: N = grain(layer.sheet, 0.83).a.mul(0.55).add(grain(layer.sheet, 2.3).a.mul(0.45)), fine: N = top.mul(0.6).add(dot(grain(layer.asphalt, 1.7).rgb, vec3(0.33)).mul(0.4)).sub(0.5).mul(1.5).add(0.5), n: N = smoothstep(0.32, 0.68, flake).mul(mix(float(0.32), float(0.15), dark)).add(smoothstep(0.25, 0.75, fine).mul(mix(float(0.68), float(0.85), dark))), split: N = smoothstep(0.37, 0.22, grain(layer.asphaltWorn, 2.3).g).mul(dark.oneMinus()).toVar(), beside: N = smoothstep(0.47, 0.36, (texture(layers.a, st.div(2.3)) as N).depth(int(layer.asphaltWorn)).grad(gx.div(2.3).add(vec2(0.012, 0)), gy.div(2.3).add(vec2(0, 0.012))).g).mul(dark.oneMinus()), /* The road cracks and the paint with it: it breaks along the crack and comes off beside it first. */ worn: N = clamp(paint.g.mul(0.5).add(beside.mul(paint.g.mul(0.9).add(0.1)).mul(0.2)), 0, 1).toVar(), gone: N = worn.mul(1.2).add(0.04), soft: N = mix(float(0.04), float(0.2), foot), left: N = smoothstep(gone.sub(soft), gone.add(soft), n).mul(mix(smoothstep(0, 0.4, n.sub(worn.mul(0.7))).mul(0.35).add(0.65), float(0.8), dark)).mul(split.mul(smoothstep(0.02, 0.2, paint.g)).mul(0.85).oneMinus()).toVar();
-      const run: N = exp(paint.a.mul(2).sub(0.76).div(0.3).pow(2).negate()).mul(clamp(float(0.92).sub(paint.r).div(0.6), 0, 1)), soiled: N = smoothstep(0.34, 0.7, slow.mul(0.45).add(flake.mul(0.55))).mul(0.55).add(run.mul(0.6)).add(worn.mul(0.35)).add(fine.oneMinus().mul(0.18)).mul(dark.oneMinus()).clamp(0, 1), coat: N = tint.mul(slow.mul(0.2).add(0.8)).mul(mix(vec3(0.96), vec3(0.52, 0.51, 0.49), soiled));
-      base.assign(mix(base, coat, left)); rough.assign(mix(rough, mix(float(0.6), float(0.5), dark), left)); metal.assign(0); normal.assign(normalize((mix as N)(normal, nw, left.mul(0.5)))); ao.assign(mix(ao, 1, left.mul(0.5))); painted.assign(left.mul(dark.oneMinus()));
+      // White lines get a thin pigmented coat. Rubber and coloured
+      // treatments keep their own binder below.
+      If(min(tint.r, min(tint.g, tint.b)).greaterThan(0.19), () => {
+        const { coverage, reflectance, roughness } = whitePaint({ layers, st, gx, gy, paint, slow }, aggregate);
+        base.assign(mix(base, tint.mul(reflectance), coverage));
+        rough.assign(mix(rough, roughness, coverage));
+        metal.assign(0);
+        normal.assign(normalize((mix as N)(normal, nw, coverage.mul(0.43))));
+        ao.assign(mix(ao, 1, coverage.mul(0.47)));
+        painted.assign(coverage);
+      }).Else(() => {
+        // Paint lies on the stones of the road and goes from their tops first, `cavity` says how much of it is gone; what is left holds
+        // together in flakes, and is grey where wheels have gone over it. Rubber is such a paint, too.
+        const grain = (l: number, m: number): N => (texture(layers.a, st.div(m)) as N).depth(int(l)).grad(gx.div(m), gy.div(m)), foot: N = clamp(length(gx).add(length(gy)).mul(7), 0, 1), dark: N = step(dot(tint, vec3(0.33)), 0.04), top: N = dot(grain(layer.asphalt, 3).rgb, vec3(0.33)).toVar();
+        const flake: N = grain(layer.sheet, 0.83).a.mul(0.55).add(grain(layer.sheet, 2.3).a.mul(0.45)), fine: N = top.mul(0.6).add(dot(grain(layer.asphalt, 1.7).rgb, vec3(0.33)).mul(0.4)).sub(0.5).mul(1.5).add(0.5), n: N = smoothstep(0.32, 0.68, flake).mul(mix(float(0.32), float(0.15), dark)).add(smoothstep(0.25, 0.75, fine).mul(mix(float(0.68), float(0.85), dark))), split: N = smoothstep(0.37, 0.22, grain(layer.asphaltWorn, 2.3).g).mul(dark.oneMinus()).toVar(), beside: N = smoothstep(0.47, 0.36, (texture(layers.a, st.div(2.3)) as N).depth(int(layer.asphaltWorn)).grad(gx.div(2.3).add(vec2(0.012, 0)), gy.div(2.3).add(vec2(0, 0.012))).g).mul(dark.oneMinus()), /* The road cracks and the paint with it: it breaks along the crack and comes off beside it first. */ worn: N = clamp(paint.g.mul(0.5).add(beside.mul(paint.g.mul(0.9).add(0.1)).mul(0.2)), 0, 1).toVar();
+        // Paint chips away on the aggregate. The sheet scan has median
+        // height 0.67 and the stone scan median 0.5. Centre their difference
+        // before thresholding so a worn stripe can expose individual stones.
+        const use: N = smoothstep(0.025, 0.32, paint.g).mul(dark.oneMinus()).toVar();
+        const grit: N = fine.sub(0.5).mul(1.48).add(flake.sub(0.67).mul(0.67));
+        const binder: N = n.add(grit.mul(1.62).sub(0.096).mul(use)).toVar();
+        const gone: N = worn.mul(0.48).add(0.146).add(use.mul(0.184)).min(0.465);
+        const soft: N = mix(float(0.048), float(0.184), foot);
+        const left: N = smoothstep(gone.sub(soft), gone.add(soft), binder).mul(mix(smoothstep(0, 0.4, n.sub(worn.mul(0.7))).mul(0.35).add(0.65), float(0.8), dark)).mul(split.mul(smoothstep(0.02, 0.2, paint.g)).mul(0.85).oneMinus()).toVar();
+        const run: N = exp(paint.a.mul(2).sub(0.76).div(0.3).pow(2).negate()).mul(clamp(float(0.92).sub(paint.r).div(0.6), 0, 1)), soiled: N = smoothstep(0.34, 0.7, slow.mul(0.45).add(flake.mul(0.55))).mul(0.55).add(run.mul(0.6)).add(worn.mul(0.35)).add(fine.oneMinus().mul(0.18)).mul(dark.oneMinus()).clamp(0, 1), coat: N = tint.mul(slow.mul(0.2).add(0.8)).mul(mix(vec3(0.96), vec3(0.52, 0.51, 0.49), soiled));
+        base.assign(mix(base, coat, left)); rough.assign(mix(rough, mix(float(0.6), float(0.5), dark).add(grit.mul(use).mul(0.29)), left)); metal.assign(0); normal.assign(normalize((mix as N)(normal, nw, left.mul(0.5)))); ao.assign(mix(ao, 1, left.mul(0.5))); painted.assign(left.mul(dark.oneMinus()));
+      });
     });
     if (walls) If(facing, () => { const { base: b1, rough: r1, metal: m1, ao: a1, glow: g1, much } = bare.mean; base.assign(mix(base, b1, much)); rough.assign(mix(rough, r1, much)); metal.assign(mix(metal, m1, much)); ao.assign(mix(ao, a1, much)); glow.assign(mix(glow, g1, much)); normal.assign(normalize((mix as N)(normal, nw, much))); });
+    if (fittings) If(profile.equal(fixture.shutter), () => {
+      shutterWear({layers, gx, gy, base, rough, age:fract(piece.w)}, positionGeometry);
+    });
+    if (fittings) If(profile.greaterThan(0).and(profile.lessThan(fixture.room)), () => {
+      shelfShade(profile, positionGeometry, ao, rough);
+    });
     if (lamps) glow.addAssign(lampless(base, nw).mul(metal.mul(-0.6).add(1)));
+    // A pendant sees the top of a table, while the legs are screened.
+    // Lamp offsets and seat heights here correspond to kit/interior.ts.
+    if(fittings) If(profile.greaterThanEqual(reading),()=>{
+      shelfShade(float(fixture.books),p,ao,rough);
+      readingLight(profile.sub(reading),p,n,base,glow,world.lamps,world.night);
+    });
+    if(fittings) If(profile.greaterThanEqual(fixture.dining).and(profile.lessThan(reading)),()=>{
+      const code:N=profile.sub(fixture.dining), level:N=floor(code.div(4)), kind:N=code.sub(level.mul(4));
+      const table:N=kind.equal(seatLight.table), bar:N=kind.equal(seatLight.bar), seat:N=kind.equal(seatLight.stool);
+      const local:N=world.dining;
+      const src:N=vec3(1,.78,.545).mul(world.lamps);
+      const power:N=mix(local.x,local.y,world.night);
+      If(table.or(bar),()=>{
+        const opening:N=level.mul(lampStep).add(lampBottom);
+        const v:N=vec3(0,opening,select(bar,float(.1),float(0))).sub(p), r2:N=dot(v,v).max(.22);
+        const l:N=normalize(v), cone:N=max(l.y,0);
+        const seen:N=select(bar,smoothstep(.965,1.04,p.y),
+          max(smoothstep(.675,.735,p.y),smoothstep(.38,.57,abs(p.z)).mul(smoothstep(.38,.49,p.y))));
+        const fall:N=cone.pow(3.2).mul(seen).div(r2).mul(power).mul(1.92).toVar();
+        if(layers.setting){
+          const height:N=select(bar,float(settingLight.counter.top),float(settingLight.table.top));
+          If(n.y.greaterThan(.93).and(id.equal(int(layer.wood))).and(abs(p.y.sub(height)).lessThan(.003)),()=>{
+            const access:N=settingVisibility(layers.setting!,p,bar,level);
+            fall.mulAssign(access.x);
+            // The ray geometry contains the worktop and skips the dishes.
+            // Correct only local diffuse access. The pendant uses its own visibility.
+            ao.mulAssign(access.y);
+            base.mulAssign(access.y.mul(.67).add(.33));
+          });
+        }
+        const matte:N=base.mul(max(dot(n,l),0));
+        const h:N=normalize(l.sub(own!)), shine:N=max(dot(n,h),0).pow(39).mul(.044);
+        const response:N=matte.add(shine).toVar();
+        If(table.and(id.equal(int(layer.paint))),()=>{
+          If(p.y.lessThan(.1),()=>{ normal.assign(pressedFoot(p,n,nw,true).normal); });
+          If(p.x.greaterThan(-.02).and(p.y.greaterThan(.739)).and(p.y.lessThan(.769)).and(n.y.greaterThan(.25)),()=>{
+            response.assign(saucerLight(p,n,nw,l,own!.negate(),base,ao,rough,normal));
+          });
+        });
+        glow.addAssign(src.mul(fall).mul(response));
+        base.mulAssign(smoothstep(.04,.58,p.y).mul(.38).add(.62));
+      });
+      If(seat,()=>{
+        const seatTop:N=smoothstep(.638,.711,p.y);
+        base.mulAssign(mix(float(.51),float(1),seatTop));
+        glow.addAssign(src.mul(power).mul(.42).mul(base).mul(max(n.y,0)).mul(seatTop));
+        ao.mulAssign(smoothstep(.005,.08,p.y).mul(.53).add(.47));
+        If(p.y.lessThan(.58),()=>{
+          const {normal:turned,axis}=pressedFoot(p,n,nw,false);
+          normal.assign(turned);
+          If(level.lessThan(12),()=>{
+            const reflected:N=steelHighlight(level,p,axis,own!.negate(),rough.max(.375));
+            glow.addAssign(src.mul(power).mul(reflected).mul(1.47));
+          });
+        });
+      });
+      If(kind.equal(seatLight.pendant).and(id.notEqual(int(EMISSIVE))),()=>{
+        const edge:N=smoothstep(-.779,-.943,p.y);
+        const inside:N=smoothstep(.25,-.15,dot(n.xz,p.xz.mul(6)));
+        glow.addAssign(src.mul(base).mul(power).mul(inside.mul(1.72).add(.27)).mul(edge));
+        rough.assign(.28);
+      });
+    });
     // The streets by night, beyond the few lamps that are lights of their own: pools of light along them, that reach up the walls.
     if (!instanced) If(world.night.greaterThan(0.01), () => {
       const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = max(smoothstep(70, 150, off), world.unlit).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), float(0.14), smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
@@ -496,7 +729,42 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));
     // Rain darkens what drinks it and stands in the low places of the ground.
     const up: N = smoothstep(0.7, 0.98, nw.y), pool: N = smoothstep(0.5, 0.64, slow.add(a.a.mul(-0.12))).mul(up).mul(/* Road paint lies higher than the stones round it: water runs off it. */ painted.mul(-0.9).add(1));
-    const soaked: N = world.wet.mul(select(plain, float(0), mix(float(0.25), float(1), up)));
+    // Runoff under a cladding joint beads more than the dry panel.
+    if (!instanced && !leaves) {
+      const pavement:N=id.equal(int(layer.asphaltWorn)).or(walkway);
+      const transfer:N=clamp((uv() as N).negate(),0,1).toVar();
+      If(pavement.and(nw.y.greaterThan(.93)).and(transfer.x.add(transfer.y).greaterThan(.001)),()=>{
+        // A short, sheltered private apron uses a coarser, lighter
+        // aggregate than wheel tracks. Preserve the same ground surface.
+        const fill:N=world.threshold;
+        const stone:N=texture(layers.a,st.div(1.18)).depth(int(layer.concreteWorn)).grad(gx.div(1.18),gy.div(1.18)).rgb;
+        const returnTint:N=stone.mul(stone).mul(.51).add(.052).mul(vec3(1,.975,.94));
+        const amount:N=transfer.x.mul(fill.x);
+        const occlusion:N=cavity.mul(-.63).add(1);
+        base.assign(mix(base,returnTint.mul(occlusion),amount));
+        rough.assign(mix(rough,float(.79),amount));
+        ao.assign(mix(ao,occlusion,amount));
+        const energy:N=transfer.y.mul(transfer.y).mul(world.lamps).mul(world.night).mul(fill.y)
+          .mul(mix(float(.55),float(1.42),transfer.x));
+        glow.addAssign(base.mul(energy).mul(vec3(1,.725,.452)));
+      });
+      if(layers.floorLights){
+        // The stone treads receive light from the window above them.
+        // Vertical panels may carry an unrelated pair of cladding UVs.
+        const step:N=id.equal(int(layer.granite)).or(id.equal(int(layer.metal))).or(id.equal(int(layer.paint)));
+        const amount:N=(uv() as N).y.negate().sub(2);
+        If(step.and(nw.y.greaterThan(.98)).and(abs((uv() as N).x).lessThan(.0005)).and(amount.greaterThan(.001)).and(amount.lessThan(1.01)),()=>{
+          const incident:N=amount.mul(amount).mul(world.lamps).mul(world.night).mul(world.threshold.y);
+          glow.addAssign(base.mul(vec3(1,.725,.452)).mul(incident).mul(metal.oneMinus()));
+        });
+      }
+      if(layers.floorLights)If(pavement.and(nw.y.greaterThan(.93)),()=>{
+        layers.floorLights!.contact(p,base,ao,glow);
+      });
+    }
+    // A canopy changes the reflection on the stones as well as their colour.
+    const water: N = mix(damp.mul(0.33).add(0.25), float(1), up);
+    const soaked: N = world.wet.mul(select(plain.or(indoor), float(0), water.mul(shelter.mul(-0.86).add(1))));
     base.mulAssign(mix(float(1), mix(float(0.52), float(0.8), metal), soaked));
     rough.assign((mix as N)(rough, (mix as N)(rough.mul(0.5), float(0.03), pool), soaked)); normal.assign(normalize((mix as N)(normal, nw, soaked.mul(pool.mul(0.7).add(0.3)))));
     // Drops make rings in what stands.
@@ -511,6 +779,49 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
         If(max(q.x, q.y).lessThan(1.6).and(abs(positionWorld.y.sub(c.z)).lessThan(0.9)), () => { const d: N = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(0.12), H: N = float(1.35), seen: N = select(d.lessThan(0), float(0.03).div(d.mul(d).add(0.06)), float(0.5).add(d.div(sqrt(d.mul(d).add(H.mul(H)))).mul(0.5))); open.assign(min(open, mix(float(1), seen, (c.w as N).mul(smoothstep(1.6, 0.3, d))))); });
       }); /* Rays find the most of it once they have settled: this is for the rest. */ ao.mulAssign((open.mul(0.96).add(0.04) as N).pow(0.55));
     });
+    // Very close to a shoe the contact depends on a few centimetres
+    // and changes faster than accumulated sky visibility. Use the visible
+    // heel and toe, with a wider and fainter penumbra as the foot lifts.
+    const contacts = layers.floorLights ?? world;
+    if (!instanced && !leaves) If((contacts.walking as N).greaterThan(0).and(up.greaterThan(.62))
+      .and(length(cameraPosition.sub(positionWorld)).lessThan(layers.floorLights ? walkingFeet.radius+1 : 9)), () => {
+      const shade: N = float(0).toVar();
+      Loop({ start: int(0), end: contacts.walking as N, type: "int", condition: "<" }, ({ i }: { i: N }) => {
+        const line: N = (contacts.soles as N).element(i.mul(2)), patch: N = (contacts.soles as N).element(i.mul(2).add(1));
+        const q: N = positionWorld.xz.sub(line.xy), lift: N = patch.x.sub(positionWorld.y);
+        If(dot(q,q).lessThan(.42).and(abs(lift).lessThan(.115)), () => {
+          const t: N = clamp(dot(q,line.zw).div(max(dot(line.zw,line.zw),.0001)), 0, 1);
+          const d: N = length(q.sub(line.zw.mul(t))), h: N = max(float(0), lift.add(mix(patch.y,patch.z,t)));
+          if (layers.floorLights) {
+            // A tight contact along the sole and a broader, softer one
+            // at the ankle. Approximate its projected solid angle with
+            // a sphere, then combine the uncovered fractions of sky.
+            const r: N = max(float(0),d.sub(.041)).div(h.mul(.6).add(.064));
+            const fill: N = float(.56).div(r.mul(r).add(1)).mul(float(.046).div(h.add(.046))).mul(smoothstep(.38,.18,d));
+            const leg: N = q.sub(line.zw.mul(.21));
+            const height: N = max(float(0),lift.add(patch.y)).add(.188);
+            const r2: N = dot(leg,leg).add(height.mul(height));
+            const calf: N = height.mul(.0131).div(r2.mul(sqrt(r2)));
+            const shelter: N = fill.add(fill.oneMinus().mul(calf)).mul(smoothstep(.63,.38,d));
+            const foot: N = shelter.mul(patch.w).mul(smoothstep(.19,.105,h)).mul(smoothstep(.115,.048,abs(lift)));
+            shade.assign(shade.add(shade.oneMinus().mul(foot)));
+          } else {
+            const r: N = max(float(0),d.sub(.037)).div(h.mul(.59).add(.055));
+            const fill: N = float(.67).div(r.mul(r).add(1)).mul(float(.046).div(h.add(.046)));
+            shade.assign(max(shade, fill.mul(smoothstep(.32,.135,d)).mul(patch.w)
+              .mul(smoothstep(.195,.1,h)).mul(smoothstep(.115,.045,abs(lift)))));
+          }
+        });
+      });
+      if (layers.floorLights) {
+        // Limit overlapping footprints, including the two feet of
+        // someone standing still. Keep some directional light.
+        const shelter: N = shade.min(.81);
+        ao.mulAssign(shelter.mul(-.80).add(1));
+        base.mulAssign(shelter.mul(-.455).add(1));
+        glow.mulAssign(shelter.mul(-.67).add(1));
+      } else ao.mulAssign(shade.oneMinus());
+    });
     // A leaf is thin: from the side away from the light it shows what falls on the other, greener and yellower for the way through.
     if (leaves) {
       const bright: N = world.toSun.mul(0.6).add(vec3(0, 1, 0)), away: N = dot(normal, bright).lessThan(0).and(world.night.lessThan(0.5)).toVar();
@@ -521,6 +832,105 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const open: N = cavity.oneMinus().toVar(); ao.assign(open.mul(0.68).add(0.32));
       // What the others let through and hand on: rays meet crowns that are closed, and would leave them black inside.
       glow.addAssign(base.mul(open.mul(3.2).add(0.6)).mul((world.skylight as N).mul(0.06).add((world.sunlight as N).mul(0.014))).mul(vec3(1.08, 1.0, 0.76)).div(Math.PI));
+    }
+    if (!instanced && !leaves) {
+      If(id.equal(int(DINING)),()=>{
+        const transfer:N=vec4(uv().max(0),paint.gb).toVar();
+        const finish:N=paint.a.mul(255).round(),display:N=finish.mod(128).greaterThanEqual(64);
+        const slab:N=finish.greaterThanEqual(128),wood:N=finish.mod(64).equal(float(layer.wood));
+        if (layers.floorLights) If(slab.and(display.not()),()=>layers.floorLights!.apply(p,transfer));
+        const open:N=clamp(transfer.y,0,1), sun:N=transfer.z;
+        const horizontal:N=nw.y.greaterThan(.9);
+        const timber:N=texture(layers.a,st.div(1.45)).depth(int(layer.wood)).grad(gx.div(1.45),gy.div(1.45)).rgb;
+        const fine:N=texture(layers.a,st.div(1.9)).depth(int(layer.concreteWorn)).grad(gx.div(1.9),gy.div(1.9)).r.sub(.5);
+        const color:N=tint.mul(select(wood,timber.mul(timber).mul(3.1).add(.12),vec3(fine.mul(.63).add(1)))).toVar();
+        const local:N=world.dining, sunlit:N=sun.mul(1.3).add(.36).min(1);
+        const indirect:N=open.mul(.83).add(.17).mul(mix(sunlit,float(.61),world.night));
+        base.assign(color.mul(indirect));ao.assign(open);normal.assign(nw);metal.assign(0);
+        rough.assign(clamp(paint.r.add(fine.mul(.17)).sub(select(horizontal,float(.12),float(0))),.23,.87));
+        If(slab,()=>{
+          shopFloor({layers,st,gx,gy,base:color,rough},paint.r.mul(255).round(),normal,hash,wood,tint);
+          base.assign(color.mul(indirect));
+        });
+        const direct:N=transfer.x.mul(transfer.x).mul(mix(local.x,local.y,world.night));
+        // The bounce is integrated using the same wattage as the direct
+        // term. The separately tuned display track keeps its own gain.
+        const watts:N=select(display,local.z,mix(local.x,local.y,world.night));
+        const returned:N=transfer.w.mul(transfer.w).mul(.25).mul(watts);
+        const bounced:N=returned.add(.005).mul(open.mul(.68).add(.32)).mul(mix(float(.68),float(1),world.night));
+        const source:N=select(display,vec3(1,.866,.687),vec3(1,.755,.512));
+        const track:N=world.showcase;
+        const received:N=select(display,direct.mul(mix(track.x,track.y,world.night)).add(bounced.mul(track.z)),direct.add(bounced));
+        glow.assign(color.mul(source).mul(world.lamps).mul(received));
+        // Grazing rays catch the fibres along the silhouette.
+        If(display.and(slab.not()).and(finish.mod(64).equal(float(INDOOR))).and(paint.r.greaterThan(.61)),()=>{
+          const rim:N=clamp(dot(view,nw),0,1).oneMinus().pow(3);
+          const sheen:N=rim.mul(.125).mul(open);
+          base.addAssign(color.sqrt().mul(sheen));
+          glow.addAssign(color.sqrt().mul(source).mul(sheen).mul(received).mul(world.lamps));
+        });
+      });
+      // Opaque receivers in a fixed lit cabinet. uv.x^2 is the integral
+      // of cosines over the strip. uv.y is the open part of a hemisphere
+      // in the immediate vicinity, independent of camera and time.
+      If(id.greaterThanEqual(int(CASE_WAX)).and(id.lessThanEqual(int(CASE_DECK))), () => {
+        const plate: N = id.equal(int(CASE_PLATE)), wood: N = id.equal(int(CASE_WOOD)), wax:N=id.equal(int(CASE_WAX));
+        const transfer:N=clamp(uv(),0,1).toVar(), open:N=transfer.y, tube:N=transfer.x.mul(transfer.x);
+        const controls:N=world.display, radiance:N=mix(controls.x,controls.y,world.night);
+        const light:N=vec3(1,.858,.693).mul(radiance).mul(world.lamps);
+        const details:N=texture(layers.a, st.div(1.1)).depth(int(layer.wood)).grad(gx.div(1.1),gy.div(1.1)).rgb;
+        const fleck:N=texture(layers.a, st.div(.093)).depth(int(layer.granite)).grad(gx.div(.093),gy.div(.093)).r.sub(.5).toVar();
+        const pigment:N=select(wood,details.mul(details).mul(3.6).add(.13),
+          vec3(fleck.mul(select(wax,float(.89),float(.11))).add(1))).toVar();
+        // Millimetre variations in the sealed surface and uneven browning
+        // on the fried side. Texture coordinates stay fixed to the case.
+        const albedo:N=tint.mul(pigment).toVar(), openness:N=select(plate,open.pow(1.65),open).mul(controls.z).add(controls.z.oneMinus());
+        If(wax.and(paint.a.greaterThan(.001)).and(paint.a.lessThan(.81)),()=>{
+          const grains:N=texture(layers.a,st.div(.176)).depth(int(layer.concreteWorn))
+            .grad(gx.div(.176),gy.div(.176)).rgb;
+          const variance:N=grains.r.sub(.5).mul(1.12).add(fleck.mul(.72));
+          const brown:N=paint.a.mul(1.275),crust:N=brown.mul(smoothstep(.041,-.08,variance));
+          const bubbles:N=smoothstep(.061,.182,variance);
+          albedo.mulAssign(mix(vec3(1),vec3(.51,.31,.175),crust));
+          albedo.assign(mix(albedo,vec3(.82,.58,.279),bubbles.mul(brown).mul(.44)));
+        });
+        // Minute patches of oil on the sealed broth share the same
+        // transfer, but catch the strip at slightly different angles.
+        const broth:N=wax.and(paint.a.greaterThan(.84));
+        If(broth,()=>{
+          const shine:N=texture(layers.a,st.div(.295)).depth(int(layer.concreteWorn))
+            .grad(gx.div(.295),gy.div(.295)).r.sub(.5);
+          const gold:N=smoothstep(.068,.167,shine.add(fleck.mul(.27)));
+          albedo.assign(mix(albedo,vec3(.95,.48,.087),gold.mul(.51)));
+          normal.assign(normalize(nw.add(Tw.mul(shine.mul(.17))).add(cross(nw,Tw).mul(fleck.mul(.23)))));
+        });
+        // Keep the direct diffuse term separate from sky visibility: a
+        // dish can be shielded from the sky and fully exposed to a lamp.
+        base.assign(albedo.mul(openness));
+        ao.assign(openness.sqrt());
+        rough.assign(clamp(paint.r.add(fleck.mul(select(plate,float(.07),float(.24)))),.105,.88));
+        metal.assign(0);
+        // The two spare finish bytes encode the first angular moment
+        // of the visible part of both strips (upper octahedral map).
+        // Diffuse transfer is fixed. The broad reflection of the strips
+        // moves over the glaze as the viewer walks past it.
+        const hemi:N=paint.gb.mul(2).sub(1);
+        const incident:N=normalize(vec3(hemi.x,max(.001,float(1).sub(abs(hemi.x)).sub(abs(hemi.y))),hemi.y));
+        const halfway:N=normalize(incident.add(view).add(vec3(0,.0001,0)));
+        const vl:N=clamp(dot(normal,incident),0,1), vv:N=clamp(dot(normal,view),0,1);
+        const vh:N=clamp(dot(view,halfway),0,1), nh:N=clamp(dot(normal,halfway),0,1);
+        const alpha:N=rough.mul(rough).add(.097),a2:N=alpha.mul(alpha),k:N=alpha.mul(.5);
+        const D:N=nh.mul(nh).mul(a2.sub(1)).add(1);
+        const fresnel:N=vh.oneMinus().pow(5).mul(.962).add(.038);
+        const lobe:N=a2.mul(fresnel).div(D.mul(D).mul(4)
+          .mul(vl.mul(k.oneMinus()).add(k)).mul(vv.mul(k.oneMinus()).add(k)));
+        const shine:N=min(lobe,float(1.1)).mul(smoothstep(.005,.12,vl)).mul(smoothstep(.005,.1,vv));
+        glow.assign(albedo.add(shine.mul(world.luster)).mul(light).mul(tube));
+      });
+      If(id.equal(int(CASE_STRIP)),()=>{
+        base.assign(tint.mul(.7));glow.assign(tint.mul(world.lamps).mul(mix(float(.32),float(1.94),world.night)));
+        rough.assign(.32);metal.assign(0);ao.assign(1);
+      });
     }
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }

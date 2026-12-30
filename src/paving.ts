@@ -4,18 +4,43 @@
 import { If, abs, clamp, cos, dot, float, floor, fract, int, length, min, mix, select, sin, smoothstep, step, texture, vec2, vec3 } from "three/tsl";
 import { layer } from "../bake/layers.ts";
 type N = any;
-export type Trodden = { layers: { a: any; b: any }; hash: (v: N) => N; /** Metres on the ground, and how they change from pixel to pixel. */ st: N; gx: N; gy: N; /** Metres to a pixel. */ px: N; /** Which stone this is, where in it (0 to 1), and how large it is. */ cell: N; inner: N; dims: N; /** The grain of the scan. */ grain: N; base: N; rough: N };
+
+// Herringbone in ten-centimetre squares. In each diagonal period, 0,1
+// are the two halves of a horizontal brick and 3,2 of an upright one.
+// Both halves share a scan, a colour and a normal-map basis. Keep the
+// footprints of texture samples independent of the jumps between bricks.
+export function herringbone(st: N, bearing: N, cell: N, inner: N, q: N, axis: N, hash: (p: N)=>N) {
+  const theta: N = float(Math.PI/4).sub(bearing.sub(1).mul(Math.PI/253));
+  const u: N = vec2(cos(theta),sin(theta)).toVar(), v: N = vec2(u.y.negate(),u.x);
+  const g: N = vec2(dot(u,st),dot(v,st)).mul(10).toVar();
+  const at: N = floor(g).toVar(), f: N = fract(g).toVar();
+  const k: N = fract(at.x.sub(at.y).mul(0.25)).mul(4).toVar();
+  const upright: N = k.greaterThanEqual(2), second: N = select(upright,float(3).sub(k),k);
+  axis.assign(select(upright,v,u));
+  cell.assign(at.sub(select(upright,vec2(0,second),vec2(second,0))));
+  inner.assign(vec2(second.add(select(upright,f.y,f.x)).mul(0.5),select(upright,f.x.oneMinus(),f.y)));
+  // The source scan is nine bricks wide, with alternate courses offset.
+  const tile: N = fract(cell.div(1024)).mul(1024).toVar();
+  const row: N = floor(hash(vec3(tile,5.7)).mul(18)).toVar();
+  const col: N = floor(hash(vec3(tile,2.9)).mul(9)).sub(row.mod(2).mul(0.5));
+  q.assign(vec2(col,row).add(inner).div(vec2(9,18)));
+}
+
+export type Trodden = { interlock:N; layers: { a: any; b: any }; hash: (v: N) => N; /** Metres on the ground, and how they change from pixel to pixel. */ st: N; gx: N; gy: N; /** Metres to a pixel. */ px: N; /** Which stone this is, where in it (0 to 1), and how large it is. */ cell: N; inner: N; dims: N; /** The grain of the scan. */ grain: N; base: N; rough: N };
 const cloud = (layers: { a: any }, st: N, gx: N, gy: N, S: number, at: number): N => (texture(layers.a, vec2(st.x.mul(0.8).sub(st.y.mul(0.6)), st.x.mul(0.6).add(st.y.mul(0.8))).div(S).add(at)) as N).depth(int(layer.sheet)).grad(vec2(gx.x.mul(0.8).sub(gx.y.mul(0.6)), gx.x.mul(0.6).add(gx.y.mul(0.8))).div(S), vec2(gy.x.mul(0.8).sub(gy.y.mul(0.6)), gy.x.mul(0.6).add(gy.y.mul(0.8))).div(S)).a;
 
-export function trodden({ layers, hash, st, gx, gy, px, cell, inner, dims, grain, base, rough }: Trodden) {
+export function trodden({ interlock, layers, hash, st, gx, gy, px, cell, inner, dims, grain, base, rough }: Trodden) {
   const near: N = smoothstep(0.04, 0.012, px).toVar(), seen: N = smoothstep(0.7, 0.15, px.div(min(dims.x, dims.y)).mul(4)).toVar(), wide: N = cloud(layers, st, gx, gy, 3.7, 0.13).toVar(), small: N = cloud(layers, st, gx, gy, 0.53, 0.71).toVar();
   // The stones.
   const one: N = hash(vec3(cell, 1.3)), hue: N = hash(vec3(cell, 3.7)).sub(0.5).mul(0.035).mul(seen);
   base.mulAssign(vec3(hue.add(1), 1, hue.negate().add(1)).mul(one.sub(0.5).mul(0.2).add(step(0.975, hash(vec3(cell, 6.1))).mul(0.14)).sub(step(0.97, hash(vec3(cell, 9.4))).mul(0.12)).mul(seen).add(1)));
   // Dirt comes out of the joints, more of it where water stands.
   const at: N = inner.sub(0.5).toVar(), away: N = (float(0.5) as N).sub(abs(at)).mul(dims).toVar(), gap: N = min(away.x, away.y).toVar();
-  // The joints themselves: sand and dirt, half a finger wide, dark at any distance from which one can tell them apart.
-  const J: N = small.sub(0.5).mul(0.004).add(0.0045).toVar(), jointed: N = clamp(J.sub(gap).div(px).add(0.5), 0, 1).mul(min(J.mul(2).div(px), 1)).mul(smoothstep(0.9, 0.3, px.div(min(dims.x, dims.y)).mul(4))).toVar(); base.mulAssign(jointed.mul(vec3(0.62, 0.64, 0.67)).oneMinus()); rough.assign(mix(rough, float(0.95), jointed));
+  // Sand-filled joints in interlocking brick are tighter than the
+  // joints between paving slabs. Do not darken the scanned edges twice.
+  const sand: N = small.sub(0.5);
+  const J: N = select(interlock,sand.mul(0.00153).add(0.0017),sand.mul(0.004).add(0.0045)).toVar();
+  const jointed: N = clamp(J.sub(gap).div(px).add(0.5), 0, 1).mul(min(J.mul(2).div(px), 1)).mul(smoothstep(0.9, 0.3, px.div(min(dims.x, dims.y)).mul(4))).toVar(); base.mulAssign(jointed.mul(select(interlock,vec3(0.3),vec3(0.62, 0.64, 0.67))).oneMinus()); rough.assign(mix(rough, float(0.95), jointed));
   base.mulAssign(smoothstep(0.05, 0, gap.add(small.sub(0.5).mul(0.05))).mul(smoothstep(0.35, 0.7, wide)).mul(near).mul(0.17).oneMinus());
   // Corners that broke off, and a stone in thirty cracked across.
   If(near.greaterThan(0.01), () => {

@@ -1,5 +1,7 @@
 // What stands along the streets: poles and their wires, lamps, signals, trees, rails and fences, parked cars, and the
 // signs painted on the road.
+import { atStair } from "../../src/plazas.ts";
+import { atJunction, openApproach } from "../../src/crosswalks.ts";
 import { HIRED } from "../kit/numbers.ts";
 import { fractal } from "@threert/sculpt";
 import { cycle, row } from "./cycles.ts";
@@ -11,7 +13,7 @@ import { missingPosts } from "./crossings.ts";
 import { banner, bustle, station } from "./lively.ts";
 import { overhead } from "./room.ts";
 import { write, type Plane } from "./text.ts";
-import { boardOf, parkedCar } from "./stands.ts";
+import { parkedCar } from "./stands.ts";
 import { coat, dress } from "./posts.ts";
 import { green, hedgeOf, low } from "./greens.ts";
 import { aprons } from "./aprons.ts";
@@ -21,7 +23,7 @@ import { leads, span } from "./wires.ts";
 export const BAGS = [0xe6e8e6, 0xd2dadc, 0xbccad2, 0xdcdccb];
 const CABLE = look(0x1a1b1d, layer.paint, 0.6), BLOCK = look(0x9d9a92, layer.concrete, 0.95), CAP = look(0x8b8881, layer.concrete, 0.9), IRON = look(0x55585a, layer.metal, 0.55, 0.6), SOIL = look(0x4d3e30, layer.soil, 1), STONE = look(0x8f8c85, layer.granite, 0.8);
 const WHITE = look(0xdedcd4, MARKING, 0.6), YELLOW = look(0xd9a02a, MARKING, 0.6);
-const raisedAt = (city: City, x: number, z: number) => { const k = city.kindAt(x, z); return k === ROAD ? 0 : k === WALK || k === ISLAND || k === GREEN ? 0.15 : 0.1; };
+const raisedAt = (city: City, x: number, z: number) => { const k = city.kindAt(x, z); return k === ROAD ? city.promenades.lift(x,z) : k === WALK || k === ISLAND || k === GREEN ? 0.15 : 0.1; };
 export const floor = (city: City, x: number, z: number) => city.ground(x, z) + raisedAt(city, x, z);
 /** The one of 16 directions in which something reaches furthest over the road; `rot` if that already does. */
 function overRoad(city: City, x: number, z: number, rot: number, reach: number): number {
@@ -41,24 +43,37 @@ function stand(city: City, x: number, z: number): [number, number] | undefined {
 export function street(b: Builder, city: City) {
   const x0 = b.ox, z0 = b.oz, here = (x: number, z: number) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL;
   for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 4)) {
-    for (const p of t.props) if (here(p.x, p.z)) prop(b, city, p);
+    for (const p of t.props) if (here(p.x, p.z)) {
+      const first = b.placed.length;
+      prop(b, city, p);
+      b.trace?.tag(b.placed, first, { street: { source: "map", kind: p.kind, x: p.x, z: p.z } });
+    }
     for (let i = 0; i < t.wires.length; i += 4) { const [ax, az, bx, bz] = t.wires.subarray(i, i + 4); if (here((ax + bx) / 2, (az + bz) / 2)) { const p = stand(city, ax, az) ?? [ax, az], q = stand(city, bx, bz) ?? [bx, bz]; span(b, city, p[0], p[1], q[0], q[1]); } }
     for (let i = 0; i < t.walls.length; i += 5) { const [ax, az, bx, bz, deck] = t.walls.subarray(i, i + 5); if (deck < 0 && here((ax + bx) / 2, (az + bz) / 2)) barrier(b, city, ax, az, bx, bz, -deck); }
   }
-  for (const p of missingPosts(city)) if (here(p.x, p.z)) prop(b, city, p);
+  for (const p of missingPosts(city)) if (here(p.x, p.z)) {
+    const first = b.placed.length;
+    prop(b, city, p);
+    b.trace?.tag(b.placed, first, { street: { source: "infill", kind: p.kind, x: p.x, z: p.z } });
+  }
   // Who waits before a station.
+  const station = b.placed.length;
   const { stands, posts } = aprons(city, x0, z0);
   for (const s of stands) { if (!s.taken) continue; const d = new Dice(s.x, s.z, 267), y = city.ground(s.x, s.z), turn = Math.atan2(-s.fz, s.fx) + d.range(-0.02, 0.02), dx = d.range(-0.3, 0.3), x = s.x + s.fx * dx, z = s.z + s.fz * dx; if (s.kind === "car") { const c = parkedCar(d); b.put(c.piece, x, y, z, turn, { tint: c.tint }); continue; } /* No model of a bus is good enough to stand there. */ if (s.kind === "bus") continue;
     const [piece, high] = d.weigh([[5, ["car.nv", 1.9]], [2, ["car.eclass", 1.46]], [2, ["car.eighties", 1.34]]] as const); b.put(piece, x, y, z, turn, { tint: d.weigh([[6, 0x101319], [3, 0x15202e], [1.4, 0xd9a514], [1, 0x1f5a3c], [1, 0xe9e9e6]] as const) + HIRED }); b.put("car.lamp", x - Math.cos(turn) * 0.15, y + high, z + Math.sin(turn) * 0.15, turn); }
   for (const [x, z] of posts) b.put("road.soft", x, city.ground(x, z), z, 0, {});
+  b.trace?.tag(b.placed, station, { location: "station" });
   furniture(b, city);
 }
 
 /** What stands in a street. */
 export function prop(b: Builder, city: City, p: Prop) {
+  // Keep a full queue plus trunk and branch clearance behind every measured landing.
+  if (p.kind === 4 && atJunction(p.x, p.z) || atStair(p.x, p.z, p.kind === 0 ? 4.5 : 0.41)) return;
+  if (p.kind === 0 && openApproach(p.x, p.z, 4.5, 2)) return;
   /* What is tall has no place under a bridge. */ if ((p.kind === 1 || p.kind === 2 || p.kind === 4) && overhead(city, p.x, p.z) < city.ground(p.x, p.z) + (p.kind === 1 ? 12.2 : p.kind === 2 ? 8.6 : 6.6)) return;
   const { rot } = p, d = new Dice(p.x, p.z, p.kind), at = p.kind === 5 || p.kind === 15 ? [p.x, p.z] : stand(city, p.x, p.z); if (!at) return; const [x, z] = at, y = floor(city, x, z), put = (n: string, turn = rot, o = {}) => b.put(n, x, y, z, turn, o);
-  if (p.kind === 0) { if (overhead(city, x, z) === Infinity) tree(b, city, { ...p, x, z }, d); }
+  if (p.kind === 0) { if (!openApproach(x, z, 4.5, 2) && overhead(city, x, z) === Infinity) tree(b, city, { ...p, x, z }, d); }
   else if (p.kind === 1) {
     // Its arms across the wires that meet there.
     let a = rot; const w = wiresAt(city, p.x, p.z); if (w) a = w;
@@ -184,6 +199,12 @@ export function painted(p: Prop): { white: [number, number][][][]; yellow: [numb
 /** Rails along the kerbs of wide roads, posts at corners, bicycles, cones: what no survey lists. */
 function furniture(b: Builder, city: City) {
   const d = new Dice(b.ox, b.oz, 77), much = bustle(city, b.ox + CELL / 2, b.oz + CELL / 2), doors = b.placed.filter(p => /^(door\.|shop\.shutter|stair\.)/.test(p.piece)).map(p => [p.x + b.ox, p.z + b.oz]), glass = b.placed.filter(p => /^(shop\.pane|win\.|glass\.)/.test(p.piece) && p.y - city.ground(p.x + b.ox, p.z + b.oz) < 1.9).map(p => [p.x + b.ox, p.z + b.oz]), stood = b.placed.filter(p => /^(prop|open|foot|in|shop\.case|road\.(post|pole|light|lamp|signal|cabinet)|tree|car)/.test(p.piece) && Math.abs(p.y - city.ground(p.x + b.ox, p.z + b.oz)) < 0.4).map(p => [p.x + b.ox, p.z + b.oz]);
+  // A street can have shops on one side and housing or a service wall
+  // opposite. Use the nearby openings on this block for loose items.
+  const anchors = (pattern: RegExp) => b.placed.filter(p => pattern.test(p.piece))
+    .map(p => [p.x+b.ox, p.z+b.oz, p.y, Math.sin(p.turn), Math.cos(p.turn)]);
+  const trade = anchors(/^shop\.(pane|shutter|case)/), back = anchors(/^door\.service|^shop\.shutter/);
+  const homes = anchors(/^door\.steel|^foot\.gatepost|^foot\.mat/);
   const near2 = (list: number[][], x: number, z: number, r: number) => list.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < r * r);
   for (let i = 0; i < 60 + Math.round(130 * much); i++) {
     const x = b.ox + d.range(0, CELL), z = b.oz + d.range(0, CELL);
@@ -193,21 +214,39 @@ function furniture(b: Builder, city: City) {
     if (!near || kind === ROAD || near2(doors, x, z, 1.25) || near2(stood, x, z, 0.75)) continue;
     // Straight before the wall: its own angle, not one of eight.
     { let g = [0, 0]; for (let k = 0; k < 24; k++) { const f = k * Math.PI / 12; if (city.buildingAt(x + Math.sin(f) * 1.25, z + Math.cos(f) * 1.25)) g = [g[0] + Math.sin(f), g[1] + Math.cos(f)]; } if (Math.hypot(g[0], g[1]) > 0.5) a = Math.atan2(g[0], g[1]); }
-    const open = near2(glass, x, z, 1.5), turn = a + Math.PI, item = d.weigh([[3.4, "prop.bicycle"], [1.0, "prop.cone"], [1 + much, "prop.crates"], [1 + much * 1.4, "prop.bags"], [1.4, "prop.pot"], [1, "prop.planter"], [0.7 + much, "prop.cartons"], [much * 1.4, "prop.scooter"], [open ? 0 : 0.35 + much * 2.4, "prop.vending"], [open ? much * 1.6 : 0, "prop.aboard"]] as const);
+    const open = near2(glass, x, z, 1.5), turn = a + Math.PI;
+    const belongs = (points: number[][], reach: number) => points.some(([u,v,h,nx,nz]) =>
+      Math.abs(h-y) < 0.75 && (u-x)**2+(v-z)**2 <= reach**2 &&
+      (x-u)*nx + (z-v)*nz > -0.15 && nx*Math.sin(turn)+nz*Math.cos(turn) > 0.65);
+    const shop = belongs(trade,4.5), service = belongs(back,3.8), home = belongs(homes,4.8);
+    if (!shop && !service && !home) continue;
+    const delivery = service && !open, display = home || (shop && open);
+    const item = d.weigh([
+      [home ? 3.4 : 1.6, "prop.bicycle"], [delivery ? 1 : 0, "prop.cone"],
+      [delivery && shop ? 1 + much : 0, "prop.crates"], [delivery ? 1 : 0, "prop.bags"],
+      [display ? 1.4 : 0, "prop.pot"], [display ? 1 : 0, "prop.planter"],
+      [delivery && shop ? 0.7 + much : 0, "prop.cartons"], [delivery ? much * 1.4 : 0, "prop.scooter"],
+      [!open && shop ? 0.35 + much * 2.4 : 0, "prop.vending"],
+    ] as const);
     if (kind === WALK && item === "prop.bags" && (much < 0.3 || d.chance(0.6))) continue; stood.push([x, z]);
+    const begin = b.placed.length;
     if (item === "prop.vending") {
       // Two or three side by side, their backs to the wall, and a bin for the cans.
       let e = 0; while (e < 1.1 && !city.buildingAt(x + Math.sin(a) * (e + 0.42), z + Math.cos(a) * (e + 0.42))) e += 0.05; const X = x + Math.sin(a) * (e - 0.02), Z = z + Math.cos(a) * (e - 0.02), n = 1 + d.int(3); let last = -1;
       for (let k = 0; k < n; k++) { const px = X + Math.cos(turn) * k * 1.04, pz = Z - Math.sin(turn) * k * 1.04, back = [px + Math.sin(a) * 0.6, pz + Math.cos(a) * 0.6] as const; if (city.buildingAt(px, pz) || !city.buildingAt(...back) || city.kindAt(px - Math.sin(a) * 0.8, pz - Math.cos(a) * 0.8) === ROAD || near2(doors, px, pz, 1.2) || near2(glass, px, pz, 1.1) || (k && near2(stood, px, pz, 0.7))) break; b.put("prop.vending", px, floor(city, px, pz), pz, turn, { tint: d.pick([0xe8e8e4, 0xc4161c, 0x1c4f9c, 0xe8e8e4, 0x2b2d2f, 0x2f7d55]) }); stood.push([px, pz]); last = k; }
       if (last >= 0 && d.chance(0.7)) { const px = X + Math.cos(turn) * (last * 1.04 + 0.76), pz = Z - Math.sin(turn) * (last * 1.04 + 0.76); if (!city.buildingAt(px, pz) && !near2(doors, px, pz, 0.9)) b.put("prop.recycling", px, floor(city, px, pz), pz, turn, { tint: d.pick([0x4c7fb0, 0xb0b4b4, 0x3f8f5f]) }); }
+      b.trace?.tag(b.placed, begin, { activity: { shop, service, home, open, selected: item } });
       continue;
     }
     if (item === "prop.bicycle") {
       // Against the wall, or a few of them across the way.
-      const g = d.chance(0.45), ok = (px: number, pz: number) => !city.buildingAt(px, pz) && city.kindAt(px, pz) === kind && !near2(doors, px, pz, 1.1); if (g) cycle(b, d, x + Math.sin(a) * 0.35, y, z + Math.cos(a) * 0.35, turn + (d.chance(0.5) ? Math.PI : 0)); else row(b, d, x, y, z, turn, d.range(0.3, 1.3), ok); for (const u of [-0.9, 0, 0.9]) stood.push([x + Math.cos(turn) * u, z - Math.sin(turn) * u]); continue;
+      const g = d.chance(0.45), ok = (px: number, pz: number) => !city.buildingAt(px, pz) && city.kindAt(px, pz) === kind && !near2(doors, px, pz, 1.1); if (g) cycle(b, d, x + Math.sin(a) * 0.35, y, z + Math.cos(a) * 0.35, turn + (d.chance(0.5) ? Math.PI : 0)); else row(b, d, x, y, z, turn, d.range(0.3, 1.3), ok); for (const u of [-0.9, 0, 0.9]) stood.push([x + Math.cos(turn) * u, z - Math.sin(turn) * u]);
+      b.trace?.tag(b.placed, begin, { activity: { shop, service, home, open, selected: item } });
+      continue;
     }
     const n = item === "prop.scooter" ? 1 + d.int(3) : item === "prop.pot" ? 1 + d.int(3) : item === "prop.bags" || item === "prop.cartons" ? 1 + d.int(1 + Math.round(much * 3)) : 1, gap = item === "prop.scooter" ? 0.85 : item === "prop.cartons" ? 0.62 : 0.52;
-    for (let k = 0; k < n; k++) { const u = k * gap, px = x + Math.cos(turn) * u, pz = z - Math.sin(turn) * u; if (city.buildingAt(px, pz) || city.kindAt(px, pz) !== kind || (k && near2(doors, px, pz, 1.1))) break; b.put(item === "prop.aboard" ? boardOf("", px + pz) : item, px, y, pz, turn + (item === "prop.scooter" ? 1.57 : 0) + d.range(-0.15, 0.15), { tint: d.pick(item === "prop.bags" ? BAGS : item === "prop.aboard" ? [0xf2efe8, 0x2b2d2f, 0xc8302a, 0x2f7d55] : [0xb8bcbe, 0x1f2224, 0x7a1f22, 0x274a7a, 0x8a4a33]) }); stood.push([px, pz]); if (item === "prop.pot" && d.chance(0.8)) b.put("leaf.mound1", px, y + 0.27, pz, turn + k, { s: d.range(0.44, 0.62), tint: d.pick([0xffffff, 0xe6ecd0, 0xf4e8d8]) }); if (item === "prop.planter") b.put("leaf.shrub", px, y + 0.33, pz, turn, { sx: 0.75, sy: 0.7, sz: 0.62, tint: 0xf2f5e6 }); }
+    for (let k = 0; k < n; k++) { const u = k * gap, px = x + Math.cos(turn) * u, pz = z - Math.sin(turn) * u; if (city.buildingAt(px, pz) || city.kindAt(px, pz) !== kind || (k && near2(doors, px, pz, 1.1))) break; b.put(item, px, y, pz, turn + (item === "prop.scooter" ? 1.57 : 0) + d.range(-0.15, 0.15), { tint: d.pick(item === "prop.bags" ? BAGS : [0xb8bcbe, 0x1f2224, 0x7a1f22, 0x274a7a, 0x8a4a33]) }); stood.push([px, pz]); if (item === "prop.pot" && d.chance(0.8)) b.put("leaf.mound1", px, y + 0.27, pz, turn + k, { s: d.range(0.44, 0.62), tint: d.pick([0xffffff, 0xe6ecd0, 0xf4e8d8]) }); if (item === "prop.planter") b.put("leaf.shrub", px, y + 0.33, pz, turn, { sx: 0.75, sy: 0.7, sz: 0.62, tint: 0xf2f5e6 }); }
+    b.trace?.tag(b.placed, begin, { activity: { shop, service, home, open, selected: item } });
   }
   void LOT; void ({} as Look);
 }
