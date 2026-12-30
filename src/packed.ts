@@ -36,11 +36,14 @@ const last = (n: number, at: (i: number) => number, x: number) => { let a = 0, b
 
 /** The files of a city: by name to read parts of, and the packs of meshes. */
 export type Shelf = { base: string; open(name: string): ReadRange; pack(name: string): ReturnType<typeof loadPack>; /** The viewer goes elsewhere: what was on its way to where they began does not hold up the rest. */ leave(): void };
-export async function shelf(base: string, packed: boolean, start = false): Promise<Shelf> {
+export async function shelf(base: string, packed: boolean, start = false, source?: (name: string) => ReadRange | undefined): Promise<Shelf> {
   const at = packed ? await openPacked(base, start) : undefined, own = at?.open, open = own ?? (name => openFile(`${base}/${name}.bin`)), packs = new Map<string, ReturnType<typeof loadPack>>();
   // The first step of a mesh is read by whoever measures it and then by the store: it comes once.
   const once = (read: ReadRange, firsts: Set<string>): ReadRange => { const had = new Map<string, ReturnType<ReadRange>>(); return (offset, bytes) => { const k = `${offset} ${bytes}`, h = had.get(k); if (h) { had.delete(k); return h; } const r = read(offset, bytes); if (firsts.delete(k)) had.set(k, r); return r; }; };
-  const pack = async (name: string) => { const p = await loadPack(`${base}/${name}.json`); return own ? { ...p, read: once(own(name), new Set(p.index.meshes.map(m => `${m.offset} ${m.steps[0].bytes}`))) } : p; };
+  const pack = async (name: string) => { const p = await loadPack(`${base}/${name}.json`); const read = source?.(name) ?? own?.(name);
+    // Towers already share pre-read bytes with their ray proxies.
+    if (read && name === "towers") return { ...p, read };
+    return read ? { ...p, read: once(read, new Set(p.index.meshes.map(m => `${m.offset} ${m.steps[0].bytes}`))) } : p; };
   return { base, open, pack: name => { let p = packs.get(name); if (!p) packs.set(name, p = pack(name)); return p; }, leave: () => at?.leave() };
 }
 /** Readers of the packed files under `base`, by name. Undefined where there are none. */

@@ -6,18 +6,19 @@
 // city is. Rays meet shells of the same things, by the same rule at distances of their own.
 import { hypot } from "./hypot.ts";
 import { showing } from "./material.ts";
+import { fixtureOf, pieceValue } from "./fixtures.ts";
 import type { Shelf } from "./packed.ts";
 import { RAYS, Shells } from "./shade.ts";
 import * as THREE from "three/webgpu";
 import { VirtualBatch, VirtualStore, createDecoded, cutMesh, decodeStep, type MeshRecord, type Nearest, type PackIndex, type VirtualCopies, type VirtualGeometry, type VirtualPart } from "@threert/three/virtual";
 import { RayGroup, ShapeStream, type RayShape, type ReadRange } from "@threert/three/streaming";
 
-/** Triangles for rays as shell.ts packs them. */
-type Shell = { offset: number; bytes: number; vertices: number; indices: number; min: [number, number, number]; size: [number, number, number] };
-type Flat = Omit<MeshRecord, "name" | "steps"> & { steps: number[] };
+import { type StreetClient, approach, splitShell, type Candidate } from "./streets.ts";
+import { approachFrontage, blockDistance, extendsBlock } from "./street-bounds.ts";
+import type { CellRecord, Delivery, Flat, FloorPixels, Shell } from "./street-format.ts";
+import { readFloors, type FloorLights } from "./floor-light.ts";
 type Known = { x: number; z: number; mesh: Flat; /** Of a block: the crowns of its trees. */ leaves?: Flat; rays: Shell; /** Where the list of what lies in it is. */ at?: [number, number] };
-type CellRecord = { x: number; z: number; near: Flat; far: Flat; leaves?: Flat; shade: Shell; side: { offset: number; bytes: number; shells: Shell[]; placed: number; parts: number } };
-type World = { version: number; /** Metres inside which there is room for the parts of all cells. */ near?: number; cell: number; block: number; quarter: number; district: number; pieces: string[]; /** Those that rays meet as they are. */ crowns?: string[]; capacity: number[]; sizes: Record<string, Record<number, number>>; districts: Known[]; quarters: Known[]; /** The cells that there are, x and z in turn, if not all of the city has them. */ detail?: number[]; attribution: string[] };
+type World = { version: number; towers?: number; /** Metres inside which there is room for the parts of all cells. */ near?: number; cell: number; block: number; quarter: number; district: number; pieces: string[]; /** Those that rays meet as they are. */ crowns?: string[]; capacity: number[]; sizes: Record<string, Record<number, number>>; districts: Known[]; quarters: Known[]; /** The cells that there are, x and z in turn, if not all of the city has them. */ detail?: number[]; attribution: string[] };
 
 /** A square of the city that is one mesh from afar: a district (3), a quarter (2) or a block (1). */
 class Square {
@@ -36,13 +37,15 @@ const SPANS = () => showing.on ? { instanced: { span: 1 } } : {} as { instanced?
 type Ghost = { of: VirtualPart; part: VirtualPart; share: number; /** It comes, and does not go. */ comes: boolean };
 /** The parts of a cell, ready to be placed. `reach` has five numbers for each: x, z, how wide it is, from where to where it goes up. */
 type Laid = { count: number; piece: Uint16Array; matrix: Float32Array; tint: Float32Array; reach: Float32Array; /** How many places it takes in each of `pools`. */ needs: Uint32Array };
-type Side = { rays: THREE.BufferGeometry[]; placed: DataView; laid: Laid; /** Quarters of its shell that nobody has asked for, and how many are not here. */ rest: Shell[]; left: number };
+type Side = { floors?: FloorPixels[]; rays: THREE.BufferGeometry[]; placed: DataView; laid: Laid; /** Quarters of its shell that nobody has asked for, and how many are not here. */ rest: Shell[]; left: number };
 type Cell = {
-  key: string; record: CellRecord; origin: THREE.Vector3; box: THREE.Box3; distance: number; near_: MeshRecord; far_: MeshRecord; leaves_?: MeshRecord;
+  key: string; read?: ReadRange; block: Square; record: CellRecord; origin: THREE.Vector3; box: THREE.Box3; distance: number; near_: MeshRecord; far_: MeshRecord; leaves_?: MeshRecord;
   far?: VirtualPart; leaves?: VirtualPart; near?: VirtualPart; rays?: Shade[]; /** Rays meet these, and not the coarser `shade`. */ fine: boolean; side?: Side; asked: boolean; shade?: Shade; called: boolean;
   /** For each part, where it stands. */ slots?: Int32Array; /** For each part of the kit: metres to the nearest one here. */ nearest?: Float32Array; shown: "none" | "far" | "near"; /** Frames for which there was no room for its parts. */ tries?: number;
 };
 export type CityOptions = {
+  streets?: StreetClient;
+  floorLights?: FloorLights;
   /** Metres inside which a cell is drawn from its parts, if less than the city has room for. */ near?: number;
   /** Metres inside which rays meet a cell as it is drawn from its parts. */ rays?: number;
   /** Metres inside which a block, a quarter, a district is drawn as what lies in it. */ open?: [number, number, number];
@@ -105,14 +108,17 @@ class Panes implements Kind {
 }
 
 export class CityStream {
+  towers?: VirtualBatch;
   readonly group = new THREE.Group();
   /** What only rays meet. */
   readonly traced: RayGroup | Shells;
-  readonly stats = { near: 0, far: 0, rays: 0, parts: 0, waiting: 0, /** Of those, the ones that one stands in. */ close: 0, changes: 0, missing: 0, squares: 0, /** That rays may meet. */ triangles: 0, /** Shells that are being made ready for rays. */ unlit: 0 };
+  readonly streetsClient?: StreetClient;
+  readonly stats = { home: false, untraced: 0, blocked: 0, uncached: 0, settling: 0, near: 0, far: 0, rays: 0, parts: 0, waiting: 0, /** Of those, the ones that one stands in. */ close: 0, changes: 0, missing: 0, squares: 0, /** That rays may meet. */ triangles: 0, /** Shells that are being made ready for rays. */ unlit: 0 };
   private readonly districts: Square[] = []; private readonly quarters = new Map<string, Square>();
   /** Those near enough to be looked at in this frame, and the cells among them by distance. */ private readonly live: Square[] = []; private order: Cell[] = []; private around: Cell[] = [];
   /** The kit, by the number of the part, and one of each pool of places. */
   private kinds: Kind[] = []; private pools: Kind[] = [];
+  private readonly fixtures: number[];
   /** All that stands still: what is not of the kit, and its parts, which a few hundred meshes share by the thousand. */
   private readonly tiles: VirtualBatch; private readonly canopies: VirtualBatch; private readonly pieces: VirtualBatch; private readonly leaves: VirtualBatch; private readonly panes: Panes;
   private readonly near: number; private readonly coarse: number; private readonly raysTo: number; private readonly openTo: [number, number, number, number];
@@ -131,13 +137,24 @@ export class CityStream {
   private readonly store: VirtualStore; readonly world: World;
   private readonly reads: Record<"near" | "far" | "side" | "afar" | "whole" | "index", ReadRange>;
   private readonly materials: CityMaterials;
+  private readonly floorLights?: FloorLights;
 
   private constructor(renderer: THREE.WebGPURenderer, store: VirtualStore, world: World, reads: CityStream["reads"], materials: CityMaterials, o: CityOptions) {
+    if (o.streets) {
+      this.streetsClient = o.streets;
+      reads.afar = o.streets.base("afar");
+      reads.whole = o.streets.base("whole");
+    }
+    this.floorLights = o.floorLights;
+    this.fixtures = world.pieces.map(fixtureOf);
     this.store = store; this.world = world; this.reads = reads; this.materials = materials; this.shapes = new ShapeStream(renderer, { color: LINEAR, first: GLOW });
     this.raster = !!o.raster; this.shading = !this.raster; this.deep = this.raster ? SHADOWS.deep : DEEP; this.most_ = this.raster ? SHADOWS.triangles : RAY_TRIANGLES; this.reach = this.last_ = this.raster ? SHADOWS.last : LAST; this.traced = this.raster ? new Shells() : new RayGroup(materials.traced); this.traced.layers.set(RAYS);
-    this.tiles = new VirtualBatch(materials.tile, { userData: { threeRTTraced: false }, sizes: [1024, 4096, 16384, 65536], ...SPANS() }); this.canopies = new VirtualBatch(materials.canopy, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, sizes: [2048, 16384], ...SPANS() });
-    this.pieces = new VirtualBatch(materials.piece, { userData: { threeRTTraced: false }, instanced: { piece: 4 }, sizes: this.raster ? [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] : [256, 1024, 4096, 16384, 32768] }); this.leaves = new VirtualBatch(materials.leaf, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, instanced: { piece: 4 }, sizes: this.raster ? [256, 1024, 4096, 16384, 32768] : [2048, 16384] });
-    this.panes = new Panes(materials.glass, Math.max(16, world.capacity[world.pieces.indexOf("glass.pane")] ?? 0));
+    this.tiles = new VirtualBatch(materials.tile, { userData: { threeRTTraced: false }, sizes: o.streets ? [1024, 4096, 16384, 32768, 65536] : [1024, 4096, 16384, 65536], ...SPANS() }); this.canopies = new VirtualBatch(materials.canopy, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, sizes: [2048, 16384], ...SPANS() });
+    // For streamed streets prepare() reserves per-size instance slots
+    // before the cell metadata is available. Both render paths must use
+    // those same size classes or a loaded street can stay coarse forever.
+    this.pieces = new VirtualBatch(materials.piece, { userData: { threeRTTraced: false }, instanced: { piece: 4 }, sizes: this.raster && !o.streets ? [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768] : [256, 1024, 4096, 16384, 32768] }); this.leaves = new VirtualBatch(materials.leaf, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, instanced: { piece: 4 }, sizes: this.raster && !o.streets ? [256, 1024, 4096, 16384, 32768] : o.streets ? [256, 1024, 2048, 16384] : [2048, 16384] });
+    this.panes = new Panes(materials.glass, Math.max(o.streets ? 4096 : 16, world.capacity[world.pieces.indexOf("glass.pane")] ?? 0));
     this.passing = new VirtualBatch(materials.passing, { userData: { threeRTTraced: false }, instanced: { share: 1, ...SPANS().instanced } }); this.wilting = new VirtualBatch(materials.wilting, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, instanced: { share: 1, ...SPANS().instanced } });
     this.group.add(this.tiles, this.canopies, this.pieces, this.leaves, this.passing, this.wilting, this.panes.mesh);
     this.near = Math.min(o.near ?? Infinity, world.near ?? 90); this.coarse = o.coarse ?? 1; this.raysTo = o.rays ?? (this.raster ? SHADOWS.near : 100); this.openTo = [0, ...(o.open ?? [380, 800, 2600])] as [number, number, number, number];
@@ -154,7 +171,7 @@ export class CityStream {
     return c;
   }
   /** Triangles that all that is shown would have at full detail. */
-  get full() { return this.tiles.triangles + this.canopies.triangles + this.pieces.triangles + this.leaves.triangles; }
+  get full() { return (this.towers?.triangles ?? 0) + this.tiles.triangles + this.canopies.triangles + this.pieces.triangles + this.leaves.triangles; }
   /** What draws the parts of the kit. */
   get kit(): THREE.Object3D[] { return [this.pieces, this.leaves, this.panes.mesh]; }
   /** Room for all that can be there at once, and a draw for each size of mesh: neither is made on the way. */
@@ -164,9 +181,32 @@ export class CityStream {
     // As many as can be alive at a time: cells within half a kilometre, blocks within one, quarters within three.
     for (const [k, what, most] of [[0, "near", 56 * few], [0, "far", 420 * few], [1, "leaves", 420 * few], [1, "crowns", 420], [0, "block", 420], [0, "quarter", 260], [0, "district", 1e9]] as const) for (const [b, n] of Object.entries(sizes[what] ?? {})) add(k, (k ? this.canopies : this.tiles).sizeFor(+b), Math.min(Math.ceil(most), n));
     kit.forEach((g, i) => { if (g) add(leafy(i) ? 3 : 2, size(leafy(i) ? this.leaves : this.pieces, g), Math.max(16, Math.ceil(capacity[i] * less))); });
+    if (this.streetsClient) {
+      // There are no fixed cells to size these draws from. Instances share
+      // slots by cluster count, including those made after starting the player.
+      const room = (group: number, counts: number[][]) => {
+        for (const [clusters, n] of counts) rooms[group].set(clusters, Math.max(rooms[group].get(clusters) ?? 0, n));
+      };
+      // The 32768-cluster draw holds both distant districts and near cells.
+      // Reserve both before walking. Growing a draw resizes the culling tables.
+      room(0, [[1024, 420], [4096, 420], [16384, 240], [32768, 112], [65536, 48], [131072, 12]]);
+      room(1, [[2048, 350], [16384, 126]]);
+      room(2, [[256, 65536], [1024, 12288], [4096, 4608], [16384, 768], [32768, 128]]);
+      // Grass, shrubs and individual branches dominate the instance count
+      // near parks. Give them their own draws. A shared 2048-cluster draw
+      // ran out of places even on the approach to Takeshita Street.
+      room(3, [[256, 12288], [1024, 28672], [2048, 4096], [16384, 224], [32768, 384], [65536, 256]]);
+    }
     [tile, canopy, piece, leaf].forEach((m, k) => { m.userData.threeRTRoom = (clusters: number) => rooms[k].get(clusters); });
     this.tiles.warm(rooms[0].keys()); this.canopies.warm(rooms[1].keys());
-    for (const [k, batch, whats] of [[0, this.passing, ["far", "block", "quarter"]], [1, this.wilting, ["leaves", "crowns"]]] as const) { batch.material.userData.threeRTRoom = () => 64; this.largest[k] = Math.max(1, ...whats.flatMap(w => Object.keys(sizes[w] ?? {}).map(Number))); batch.warm([this.largest[k]]); }
+    for (const [k, batch, whats] of [[0, this.passing, ["far", "block", "quarter"]], [1, this.wilting, ["leaves", "crowns"]]] as const) {
+      batch.material.userData.threeRTRoom = () => 64;
+      // The street index has no far-cell or canopy sizes at startup. A new
+      // transition draw during a walk forces the renderer to recompile.
+      const transition = this.streetsClient ? (k === 0 ? 32768 : 16384) : 1;
+      this.largest[k] = Math.max(transition, ...whats.flatMap(w => Object.keys(sizes[w] ?? {}).map(Number)));
+      batch.warm([this.largest[k]]);
+    }
     if (!this.raster) this.stand_by();
     // Those of one size and one material share a draw and its places.
     const pools = new Map<string, number>(), pool = (key: string, kind: Kind) => { if (!pools.has(key)) pools.set(key, this.pools.push(kind) - 1); kind.pool = pools.get(key)!; return kind; };
@@ -181,6 +221,18 @@ export class CityStream {
   /** Where only shadows are made of the shells, the picture is there before them: nothing is read for them until this is called. */
   shade() { const grow = this.unshaded.splice(0); if (this.shading) return; void Promise.all(grow.map(f => f().catch(e => console.warn(e)))).then(() => { this.stand_by(); this.shading = true; }); }
   private shading = false; private readonly unshaded: (() => Promise<void>)[] = [];
+  *floors() {
+    for (const c of this.around) if (c.side?.floors && c.shown === "near") yield* c.side.floors;
+  }
+  *displays():Generator<import("./street-format.ts").DisplayCase>{
+    for(const c of this.around)if(c.side && c.record.side.cases)
+      for(const [x,z,y,a] of c.record.side.cases)yield [c.origin.x+x,c.origin.z+z,y,a];
+  }
+  *deliveries():Generator<Delivery>{
+    for(const [x,z,y,a] of this.displays())yield [x,z,y,a,1.08,.36];
+    for(const c of this.around)if(c.side && c.record.side.loads)
+      for(const [x,z,y,a,w,d] of c.record.side.loads)yield [c.origin.x+x,c.origin.z+z,y,a,w,d];
+  }
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   /** Shells of the cells within `reach` metres, as rays meet them. */
@@ -222,9 +274,35 @@ export class CityStream {
     const turn = patient ? 0 : this.turns ^= 1;
     if (patient || turn) this.arrange(eye, start, ms, patient);
     if (patient || !turn) { if (this.shading) this.cast(patient); this.release(); }
+    this.floorLights?.update(this.floors(), eye);
     this.haunt(eye, dt); this.passing.update(); this.wilting.update();
-    this.tiles.update(); this.canopies.update(); this.pieces.update(); this.leaves.update(); this.panes.update();
+    this.towers?.update(); this.tiles.update(); this.canopies.update(); this.pieces.update(); this.leaves.update(); this.panes.update();
     this.measure(eye, this.order);
+    if (this.streetsClient) {
+      const home = `${Math.floor(eye.x / this.world.cell)}_${Math.floor(eye.z / this.world.cell)}`;
+      this.stats.home = false; this.stats.untraced = this.stats.blocked = this.stats.uncached = this.stats.settling = 0;
+      // The same ground-plane radius as the installation report. Count a
+      // block that has not arrived even if its coarser skin is on the GPU.
+      const observe = this.streetsClient.observe;
+      if (eye.y < 160) for (const b of this.live) if (b.level === 1) {
+        if (blockDistance(eye.x,eye.z,b.origin.x,b.origin.z,this.world.block,this.near,b.box)>this.near) continue;
+        if (!b.cells.length) this.stats.uncached++;
+        const ready = b.open && b.cells.length === 4 && b.cells.every(c =>
+          c.distance >= this.near || (c.shown === "near" && !!c.near?.visible && this.tracing(c)));
+        if (!ready) this.stats.settling++;
+        observe?.(b.origin.x, b.origin.z, ready);
+      }
+      for (const c of this.order) {
+        if (c.tries && c.distance < this.near) this.stats.blocked++;
+        if (c.shown !== "near" || !c.near?.visible) continue;
+        const traced = this.tracing(c);
+        if (home === c.key) this.stats.home = traced;
+        if (!traced) this.stats.untraced++;
+      }
+    }
+  }
+  private tracing(c: Cell) {
+    return this.raster || (c.fine && !!c.rays?.every(m => m.shape?.met && m.lit === this.casts));
   }
   private turns = 0;
   /** Where one gives way to another all of a sudden the eye jumps to it. So what is drawn from afar lingers a moment over
@@ -251,6 +329,7 @@ export class CityStream {
     const { stats, live } = this;
     stats.near = stats.far = stats.rays = stats.parts = stats.waiting = stats.close = stats.missing = 0;
     live.length = 0; this.order.length = 0; for (const d of this.districts) this.visit(d, eye);
+    if (this.streetsClient?.due) this.focus(this.streetsClient, eye);
     stats.squares = live.length; this.order.sort((a, b) => a.distance - b.distance);
     this.approach(start, ms, patient);
     // One gives way to what lies in it when all of that is there, and not before. The small ones first.
@@ -279,24 +358,27 @@ export class CityStream {
   /** Cells: their meshes, their parts, their shells. */
   private approach(start: number, ms: number, patient: boolean) {
     const { stats, most } = this;
+    const enter = this.near + Math.min(this.near * 0.1, this.streetsClient?.motion.lead ?? 0);
     for (const c of this.order) {
-      if (!c.far) { const from = (eyes: readonly THREE.Vector3[]) => Math.max(c.shown === "near" ? this.near * 0.95 : this.raster && !c.tries ? this.near * 0.6 : 0, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))); c.far = this.stand(this.tiles, c.far_, this.reads.far, c.origin, from); if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.far, c.origin, from, FOLIAGE); }
-      const inside = c.distance < this.near * (c.shown === "near" ? 1.2 : 1);
+      if (!c.far) { const from = (eyes: readonly THREE.Vector3[]) => Math.max(c.shown === "near" ? this.near * 0.95 : this.raster && !c.tries ? this.near * 0.6 : 0, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))); c.far = this.stand(this.tiles, c.far_, c.read ?? this.reads.far, c.origin, from); if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, c.read ?? this.reads.far, c.origin, from, FOLIAGE); }
+      // Allow the visual swap a few metres to finish before a moving eye
+      // reaches the measured circle, without changing its exit threshold.
+      const inside = c.distance < (c.shown === "near" ? this.near * 1.2 : enter);
       // Ask for the parts before they are needed.
       if (c.distance < Math.max(this.raysTo, this.near * 2) && !c.asked && this.flying < most) void this.fetch(c);
-      if (c.distance < this.near * 2 && !c.near && c.side) c.near = this.stand(this.tiles, c.near_, this.reads.near, c.origin, /* The eye is in the box of the street it stands in, but nothing touches it. */ this.raster ? eyes => Math.max(2.5, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))) : undefined);
+      if (c.distance < this.near * 2 && !c.near && c.side) c.near = this.stand(this.tiles, c.near_, c.read ?? this.reads.near, c.origin, /* The eye is in the box of the street it stands in, but nothing touches it. */ this.raster ? eyes => Math.max(2.5, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))) : undefined);
       if (this.shading && c.side && !c.rays && c.distance < this.raysTo) c.rays = [...c.side.rays.map(g => this.trace(g, c.origin)), ...this.wooded(c)];
       if (c.rays && c.side!.rest.length) for (const q of c.side!.rest.splice(0)) void this.wall(c, c.side!, q);
       // After a leap: the parts that stand where nobody is any more are needed here.
       if (c.shown === "near" && c.distance > this.near * 2) this.show(c, this.resident(c.far) ? "far" : "none");
-      const far = this.resident(c.far) && (!c.leaves || this.resident(c.leaves)), want = inside && c.side && c.near && (c.shown === "near" || this.store.replaces(c.near, far ? c.far : undefined)) ? "near" : far ? "far" : c.shown;
+      const far = this.resident(c.far) && (!c.leaves || this.resident(c.leaves)), want = inside && c.side && c.near && (!c.read || this.raster || (c.fine && c.block.deep && c.block.parent?.deep && c.block.parent.parent?.deep)) && (c.shown === "near" || this.store.replaces(c.near, far ? c.far : undefined)) ? "near" : far ? "far" : c.shown;
       if (want !== c.shown && (want === "far" ? patient || c.shown !== "near" || !c.near?.visible || this.come(c.far, c.leaves) : performance.now() - start < ms && this.fits(c))) {
         if (want === "near" && c.far?.visible && !patient) { this.ghost(c.far, false); this.ghost(c.leaves, false); }
         this.show(c, want);
       } else if (want === c.shown && want === "near" && this.ghosts.length) for (const g of this.ghosts) if (g.of === c.far || g.of === c.leaves) g.comes = false;
       // No places left for its parts: as one mesh it is there at least.
       if (c.shown === "none" && far) this.show(c, "far");
-      if (inside && c.shown !== "near" && !c.tries) { stats.waiting++; if (c.distance < this.near * 0.4) stats.close++; }
+      if (c.distance < this.near && c.shown !== "near" && !c.tries) { stats.waiting++; if (c.distance < this.near * 0.4) stats.close++; }
       if (c.shown === "none") stats.missing++; else stats[c.shown]++;
       if (c.rays || c.shade) stats.rays++;
       if (c.slots) stats.parts += c.side!.laid.count;
@@ -319,15 +401,33 @@ export class CityStream {
     const wants: Square[] = [], dark: Cell[] = [];
     for (let i = this.live.length - 1; i >= 0; i--) {
       const s = this.live[i], limit = this.deep[s.level] * this.depth, d = s.distance;
-      for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k], fine = !!c.rays && !c.side!.left && c.distance < this.raysTo * 1.25; if (fine !== c.fine && (fine ? all(c.rays!) : c.shade ? ready(c.shade) : !s.deep)) c.fine = fine; }
+      for (let k = 0; k < s.cells.length; k++) {
+        const c = s.cells[k];
+        // After a jump the far mesh may still be loading when the eye is
+        // past the ray threshold. Keep the old near shell until the visual
+        // swap completes. approach() retires both after two near radii.
+        const keep = !!c.read && c.shown === "near";
+        const fine = !!c.rays && !c.side!.left && (keep || c.distance < this.raysTo * 1.25);
+        if (fine !== c.fine && (fine ? all(c.rays!) : c.shade ? ready(c.shade) : !s.deep)) c.fine = fine;
+      }
       const can = s.level === 1 ? s.cells.length > 0 && s.cells.every(c => c.fine || c.shade) : s.children.length > 0 && s.children.every(c => !c.shell || !!c.rays || c.deep), deep = can && d < limit * (s.deep ? 1.12 : 1);
-      if (deep !== s.deep && (deep ? all(within(s)) : !can || !s.shell || (!!s.rays && ready(s.rays)))) s.deep = deep;
       // A square lets rays in when all that lies in it is there, so all of it has to come at the same distance: that of the square.
       const far = s.parent ? s.parent.distance / (this.deep[s.level + 1] * this.depth) : d / this.reach;
-      if (s.shell && !s.asked && far < (s.parent ? 1.15 : 1) && (!s.deep || d > limit * 0.85)) wants.push(s);
+      const requested = far < (s.parent ? 1.15 : 1);
+      // A jump may skip the band where the coarse replacement is requested.
+      // Keep every active child until its parent switches. After that there
+      // is no need to wait for a shell that will never be requested.
+      const held = !!this.streetsClient && !!s.parent?.deep;
+      const outside = !!this.streetsClient && !held && !requested;
+      if (deep !== s.deep && (deep ? all(within(s)) : outside || !can || !s.shell || (!!s.rays && ready(s.rays)))) s.deep = deep;
+      if (s.shell && !s.asked && requested && (!s.deep || d > limit * 0.85)) wants.push(s);
       // The shells of its cells are for this alone, and three times as many triangles as its own.
       if (s.level === 1) for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k]; if (d < limit * 1.15) { if (!c.called) dark.push(c); } else if (c.called && !s.deep && d > limit * 1.4) { if (c.shade) this.untrace(c.shade); c.shade = undefined; c.called = false; } }
-      if (s.rays && (far > 1.4 || (s.deep && d < limit * 0.7))) { this.untrace(s.rays); s.rays = undefined; s.asked = false; }
+      // The depth limit follows the live triangle count. Releasing a whole
+      // district near that moving boundary can force a 300k-triangle build
+      // a few metres later, even when the finer shapes are still active.
+      const release = this.streetsClient && s.level === 3 ? 0.5 : 0.7;
+      if (s.rays && ((far > 1.4 && !held) || (s.deep && d < limit * release))) { this.untrace(s.rays); s.rays = undefined; s.asked = false; }
     }
     wants.sort((a, b) => a.distance - b.distance); /* Over a line shadows wait for what throws them. */ const busy = this.raster && this.store.stats.queued > 24; for (const s of wants.slice(0, 12)) if (this.shrouds < (busy ? 2 : 32)) void this.shroud(s);
     dark.sort((a, b) => a.distance - b.distance); for (const c of dark) if (this.flying < (busy ? 2 : this.most)) void this.dim(c); else break;
@@ -335,10 +435,17 @@ export class CityStream {
     for (const d of this.districts) if (d.deep) within(d).forEach(light); else if (d.rays) light(d.rays);
     for (const m of this.shades) if (m.shape) m.shape.met = m.lit === frame;
     // At least one a frame, however large it is.
-    const most = this.shapes.direct ? PREPARED * 4 : PREPARED; let room = patient ? Infinity : most;
+    // A newly generated block arrives with four cells and all of their
+    // shells together. Limit both the triangle count and the number of new
+    // builds while moving. Kept shapes reuse their acceleration structure.
+    const pacing = !!this.streetsClient && !patient;
+    const most = this.shapes.direct && !pacing ? PREPARED * 4 : PREPARED;
+    let room = patient ? Infinity : most, builds = 0;
     if (this.soon.length) this.soon = this.soon.filter(m => {
       if (!this.shades.has(m)) return false;
       if (m.triangles > room && room < most) return true;
+      if (pacing && m.triangles && builds >= 2) return true;
+      if (m.triangles) builds++;
       m.shape = this.traced.place(m.geometry, m.matrix); m.since = frame; room -= m.triangles; return false;
     });
     this.stats.unlit = this.soon.length;
@@ -347,13 +454,27 @@ export class CityStream {
   private release() {
     for (const s of this.live) {
       if (s.level > 1 && !s.open && s.distance > this.openTo[s.level] * 1.3) for (let k = 0; k < s.children.length; k++) { const c = s.children[k]; if (c.part && !c.open) { this.drop(c.part); if (c.leaves) this.drop(c.leaves); c.part = c.leaves = undefined; } }
-      if (s.level === 2 && s.called && s.children.length && s.distance > this.openTo[2] * 2.2 && s.children.every(c => !c.part && !c.rays && !c.cells.some(k => k.far || k.side || k.shade))) { s.children = []; s.called = false; }
+      if (s.level === 2 && s.called && s.children.length && s.distance > this.openTo[2] * 2.2 && s.children.every(c => !c.part && !c.rays && !c.cells.some(k => k.far || k.side || k.shade || (this.streetsClient && (k.called || k.asked))))) { s.children = []; s.called = false; }
       if (s.level === 1) for (let k = 0; k < s.cells.length; k++) {
-        const c = s.cells[k]; if (!s.open && s.distance > this.openTo[1] * 1.2 && c.far) { this.show(c, "none"); this.drop(c.far); if (c.leaves) this.drop(c.leaves); c.far = c.leaves = undefined; if (c.shade) this.untrace(c.shade); c.shade = undefined; c.called = c.fine = false; }
+        const c = s.cells[k];
+        if (!s.open && s.distance > this.openTo[1] * 1.2 && c.far) {
+          this.show(c, "none"); this.drop(c.far); if (c.leaves) this.drop(c.leaves); c.far = c.leaves = undefined;
+          // A shorter visual range can retire this mesh while its ray
+          // parent still uses all four cell shells. Let cast() retire
+          // the shells after the parent has switched to its own proxy.
+          if (!this.streetsClient) {
+            if (c.shade) this.untrace(c.shade);
+            c.shade = undefined; c.called = c.fine = false;
+          }
+        }
         if (c.distance > this.near * 2.5 && c.near && c.shown !== "near") { this.drop(c.near); c.near = undefined; }
         if (c.distance > this.raysTo * 1.25 && c.rays && !c.fine) { for (const m of c.rays) this.untrace(m, true); c.rays = undefined; }
         if (c.distance > this.near * 2.5 && c.side && !c.rays) { for (const g of c.side.rays) g.dispose(); c.side = undefined; c.asked = false; this.around.splice(this.around.indexOf(c), 1); this.loaded++; }
       }
+      // Keep descriptors beyond the 1.4× request boundary. Otherwise a
+      // stationary camera can release and request the same block each tick.
+      if (this.streetsClient && s.level === 1 && !s.open && s.distance > this.openTo[1] * 1.55 &&
+          s.cells.every(c => !c.far && !c.side && !c.shade && !c.asked && !c.called)) s.cells = [];
     }
   }
   /** Distances to the parts: the two nearest cells and one more each frame, the others' last ones less a margin. */
@@ -389,13 +510,51 @@ export class CityStream {
     if (this.crowns.size) for (let o = 0; o < v.byteLength; o += PLACED) { const g = this.crowns.get(v.getUint16(o + 32, true)); if (g) out.push(this.trace(g, c.origin, stood(v, o, c.origin, new THREE.Matrix4()))); }
     return out;
   }
+  private addCell(block: Square, r: CellRecord) {
+    const origin = new THREE.Vector3(r.x * this.world.cell, 0, r.z * this.world.cell);
+    const far = full(r.far, "far"), key = `${r.x}_${r.z}`;
+    block.cells.push({ key, block, read: this.streetsClient?.cell(key), record: r, origin,
+      box: boxOf(far, origin), distance: Infinity, near_: full(r.near, "near"), far_: far,
+      leaves_: r.leaves && full(r.leaves, "leaves"), asked: false, called: false, fine: false, shown: "none" });
+  }
+  /** Pin the active neighborhood. Predict a short distance along the direction of travel,
+   *  with the occupied block always first. Cached streets answer out to the normal LOD range. */
+  private focus(client: StreetClient, eye: THREE.Vector3) {
+    const look = client.motion.project(eye.x, eye.z, performance.now());
+    const n = this.world.block, blocks = new Map<string, Square>(), list: Candidate[] = [];
+    for (const s of this.live) {
+      if (s.level !== 1) continue;
+      const { x, z } = s.origin;
+      const distance = Math.max(blockDistance(eye.x,eye.z,x,z,n,this.near,s.box), s.distance);
+      if (distance > this.openTo[1] * (s.cells.length ? 1.55 : 1.4) && !s.open) continue;
+      let ahead = Infinity;
+      if (!s.cells.length && client.reach >= 72 && distance > 72) {
+        const dx=look.x-eye.x, dz=look.z-eye.z;
+        ahead=approach(eye.x-x,eye.z-z,dx,dz,n);
+        if (extendsBlock(x,z,n,this.near,s.box))
+          ahead=Math.min(ahead,approachFrontage(eye.x,eye.z,dx,dz,s.box));
+      }
+      const priority = distance <= 72 ? distance : Number.isFinite(ahead) ? 72 + ahead + distance / 1000 : 512 + distance;
+      const id = `${x / n}_${z / n}`;
+      blocks.set(id, s); list.push({ id, priority, distance, ahead, loaded: !!s.cells.length });
+    }
+    if (!list.length) return;
+    void client.focus(list, ({ x, z, cells }) => {
+      const s = blocks.get(`${x}_${z}`);
+      if (!s || s.cells.length || cells.length !== 4 || !s.parent?.children.includes(s)) return;
+      for (const c of cells) this.addCell(s, c);
+    });
+  }
   /** What lies in a quarter: its blocks, and their cells. */
   private async survey(q: Square) {
     q.called = true; this.flying++;
     try {
       const list = JSON.parse(new TextDecoder().decode(await this.reads.index(q.at![0], q.at![1]))) as { cells: CellRecord[]; blocks: Known[] }, { block, cell } = this.world, n = block / cell, by = new Map<string, Square>();
       q.children = list.blocks.map(k => { const b = new Square(1, block, k); b.parent = q; by.set(`${k.x}_${k.z}`, b); return b; });
-      for (const r of list.cells) { const origin = new THREE.Vector3(r.x * cell, 0, r.z * cell), far = full(r.far, "far"); by.get(`${Math.floor(r.x / n)}_${Math.floor(r.z / n)}`)?.cells.push({ key: `${r.x}_${r.z}`, record: r, origin, box: boxOf(far, origin), distance: Infinity, near_: full(r.near, "near"), far_: far, leaves_: r.leaves && full(r.leaves, "leaves"), asked: false, called: false, fine: false, shown: "none" }); }
+      if (!this.streetsClient) for (const r of list.cells) {
+        const b = by.get(`${Math.floor(r.x / n)}_${Math.floor(r.z / n)}`);
+        if (b) this.addCell(b, r);
+      }
     } catch { q.called = false; } finally { this.flying--; }
   }
   /** A shell for rays: position, colour, and in the first texture coordinate the light of its lamps. Its faces are flat. */
@@ -405,17 +564,32 @@ export class CityStream {
   }
   private async fetch(c: Cell) {
     c.asked = true; this.flying++;
-    try { const s = c.record.side, b = (await this.reads.side(s.offset + s.placed, s.parts * PLACED)).slice(), rest = s.shells.filter(q => q.indices); c.side = { rays: [], rest, left: rest.length, ...this.lay(new DataView(b.buffer), c.origin) }; this.around.push(c); this.loaded++; }
+    try {
+      const s = c.record.side, read = c.read ?? this.reads.side;
+      const [parts,floors] = await Promise.all([
+        read(s.offset + s.placed, s.parts * PLACED),
+        this.floorLights && s.floors ? readFloors(s, s.placed+s.parts*PLACED, read, c.origin) : undefined,
+      ]);
+      const b = parts.slice();
+      const rest = s.shells.filter(q => q.indices);
+      c.side = { floors, rays: [], rest, left: rest.length, ...this.lay(new DataView(b.buffer), c.origin) };
+      this.around.push(c);
+      this.loaded++;
+    }
     catch { c.asked = false; } finally { this.flying--; }
   }
   /** One of the shells of a cell that rays meet up close. */
   private async wall(c: Cell, side: NonNullable<Cell["side"]>, s: Shell) {
-    const g = await this.shell(this.reads.side, s, c.record.side.offset, true).catch(() => undefined); side.left--; if (!g) return;
-    if (c.side !== side) { g.dispose(); return; } side.rays.push(g); c.rays?.push(this.trace(g, c.origin));
+    const g = await this.shell(c.read ?? this.reads.side, s, c.record.side.offset, true).catch(() => undefined); if (!g) { if (c.side === side) side.rest.push(s); return; } side.left--;
+    if (c.side !== side) { g.dispose(); return; }
+    for (const part of c.read ? splitShell(g) : [g]) {
+      side.rays.push(part);
+      c.rays?.push(this.trace(part, c.origin));
+    }
   }
   private async dim(c: Cell) {
     c.called = true; this.flying++;
-    try { const g = await this.shell(this.reads.side, c.record.shade); if (!c.called || c.shade) g.dispose(); else c.shade = this.trace(g, c.origin); }
+    try { const g = await this.shell(c.read ?? this.reads.side, c.record.shade); if (!c.called || c.shade) g.dispose(); else c.shade = this.trace(g, c.origin); }
     catch { c.called = false; } finally { this.flying--; }
   }
   private async shroud(q: Square) {
@@ -452,7 +626,7 @@ export class CityStream {
     const count = v.byteLength / PLACED, piece = new Uint16Array(count), matrix = new Float32Array(count * 16), tint = new Float32Array(count * 4), reach = new Float32Array(count * 5), needs = new Uint32Array(this.pools.length);
     for (let i = 0, o = 0; i < count; i++, o += PLACED) {
       const k = piece[i] = v.getUint16(o + 32, true), c = v.getUint32(o + 28, true), { round: [wide, low, high], pool } = this.kinds[k], m = stood(v, o, origin).elements;
-      needs[pool]++; matrix.set(m, i * 16); tint.set([LINEAR[c >> 16 & 255], LINEAR[c >> 8 & 255], LINEAR[c & 255], v.getUint16(o + 34, true) / 65535.5 + (c >>> 24 & 1)], i * 4);
+      needs[pool]++; matrix.set(m, i * 16); tint.set([LINEAR[c >> 16 & 255], LINEAR[c >> 8 & 255], LINEAR[c & 255], pieceValue(v.getUint16(o + 34, true), c, this.fixtures[k], this.kinds[k]===this.panes)], i * 4);
       reach.set([m[12], m[14], wide * Math.sqrt(Math.max(m[0] * m[0] + m[2] * m[2], m[8] * m[8] + m[10] * m[10])), m[13] + low * m[5], m[13] + high * m[5]], i * 5);
     }
     return { placed: v, laid: { count, piece, matrix, tint, reach, needs } };

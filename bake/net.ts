@@ -4,9 +4,13 @@ import { join } from "node:path";
 import { lines } from "./lines.ts";
 import { crossings } from "./city/crossings.ts";
 import { City, ISLAND, ROAD, STEP, WALK } from "./city/data.ts";
+import { carParks } from "./city/open.ts";
+import { compact, terrainData } from "./city/survey.ts";
+import { writeArchive } from "./streets/archive.ts";
 import { highways } from "./city/highway.ts";
+import { pedestrianPaths } from "../src/promenade.ts";
 
-const [tiles, out = "city"] = process.argv.slice(2), city = new City(tiles); city.number();
+const [tiles, out = "city"] = process.argv.slice(2), city = new City(tiles), firsts = city.number();
 const r = city.rasterize(), w = r.w >> 1, h = r.h >> 1;
 const { nodes, edges, lit, posts } = crossings(city);
 // 1: pavement, 2: a street that is shared with cars, 3: a crossing, 0: elsewhere.
@@ -34,11 +38,30 @@ void ISLAND;
 // The files may be shared with another city (hard links): they are made anew, not written into.
 const write = (name: string, data: Uint8Array | string) => { rmSync(join(out, name), { force: true }); writeFileSync(join(out, name), data); };
 // How high whatever stands there is, every two metres, in metres over the ground: for the eye's adaptation and for flying.
-const tw = r.w >> 2, th = r.h >> 2, tops = new Uint8Array(tw * th); for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let t = 0; for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2]]) t = Math.max(t, r.top[(j * 4 + b) * r.w + i * 4 + a] / 10); const x = r.x0 + (i + 0.5) * STEP * 4, z = r.z0 + (j + 0.5) * STEP * 4; tops[j * tw + i] = t ? Math.min(255, Math.max(1, Math.round(t - city.ground(x, z)))) : 0; }
+const stride = Math.max(4, 2 * Math.ceil(Math.max(r.w, r.h) / 16384)), tw = Math.floor(r.w / stride), th = Math.floor(r.h / stride);
+const tops = new Uint8Array(tw * th);
+for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
+  let t = 0;
+  for (let b = 0; b < stride; b += 2) for (let a = 0; a < stride; a += 2) t = Math.max(t, r.top[(j * stride + b) * r.w + i * stride + a] / 10);
+  const x = r.x0 + (i + 0.5) * STEP * stride, z = r.z0 + (j + 0.5) * STEP * stride;
+  tops[j * tw + i] = t ? Math.min(255, Math.max(1, Math.round(t - city.ground(x, z)))) : 0;
+}
 write("tops.bin", tops);
 // The ground that everybody goes on is the one that the streets were laid on, not the survey's: under a railway that is the street, not
 // the bank.
-const { heights } = city;
-write("walk.bin", map); write("terrain.bin", new Uint8Array(heights.buffer, heights.byteOffset, heights.byteLength));
-write("net.json", JSON.stringify({ nodes, signals: lit, edges: [...edges, ...motor], rails: lines(tiles), terrain: city.manifest.terrain, walk: { x0: r.x0, z0: r.z0, w, h }, tops: { x0: r.x0, z0: r.z0, w: tw, h: th, step: STEP * 4 } }));
+const lands = city.terrains, heights = lands.length === 1 ? city.heights : new Float32Array(lands.reduce((sum, t) => sum + t.heights.length, 0));
+let offset = 0;
+const terrains = lands.length > 1 ? lands.map(({ heights: samples, ...t }) => {
+  const from = offset; heights.set(samples, offset); offset += samples.length;
+  return { ...t, offset: from };
+}) : undefined;
+write("walk.bin", map); write("terrain.bin", terrainData(heights, process.argv.includes("--streets") ? r.lands : undefined));
+write("net.json", JSON.stringify({ streetSurvey: 1, promenades:pedestrianPaths(city.read("walks.json")), nodes, signals: lit, edges: [...edges, ...motor], rails: lines(tiles), terrain: city.manifest.terrain, terrains, walk: { x0: r.x0, z0: r.z0, w, h }, tops: { x0: r.x0, z0: r.z0, w: tw, h: th, step: STEP * stride } }));
 const count = [0, 0, 0, 0]; for (const v of map) count[v]++; console.log(`${edges.length} edges, ${motor.length} of expressways, ${lit.length} nodes with lights, ${posts.length} posts added, ${JSON.stringify(count)} m² by kind`);
+
+if (process.argv.includes("--streets")) {
+  // Include the changes car parks make to the raster, as in bake/city.ts.
+  const parks = carParks(city), raster = compact(r);
+  writeArchive(join(out, "survey.zst"), { firsts, posts, parks, raster });
+  console.log(`${w} × ${h} m, ${raster.ground.length} runs from ${r.ground.length} half-metre samples`);
+}

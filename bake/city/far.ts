@@ -6,53 +6,104 @@ import { FACADE, SIGN } from "../layers.ts";
 const S = MeshoptSimplifier as any;
 export const ready = S.ready as Promise<void>;
 
+// A table of indices plus one. Open addressing only chooses a candidate.
+// Comparing the original fields preserves seams, first-use order and signed zero.
+const table = (n: number) => new Uint32Array(2 ** Math.ceil(Math.log2(Math.max(2, n * 1.5))));
+const mix = (x: number, y: number, z: number) => {
+  const h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+  return h ^ (h >>> 16);
+};
+function weld(m: MeshData, uv: Float32Array, bare: boolean, remap: Uint32Array) {
+  const p = m.position, surf = m.surf!, paint = m.paint!, ids = table(remap.length), mask = ids.length - 1, from: number[] = [];
+  const equal = (i: number, j: number) => {
+    if (p[i*3] !== p[j*3] || p[i*3+1] !== p[j*3+1] || p[i*3+2] !== p[j*3+2]) return false;
+    if (bare) return true;
+    const a = i * 4, b = j * 4, kind = surf[a + 3];
+    for (let k = 0; k < 4; k++) if (surf[a + k] !== surf[b + k]) return false;
+    if (kind !== SIGN && kind !== FACADE) return true;
+    if (uv[i*2] !== uv[j*2] || uv[i*2 + 1] !== uv[j*2 + 1]) return false;
+    if (kind === SIGN) return paint[a + 1] === paint[b + 1];
+    for (let k = 0; k < 4; k++) if (paint[a + k] !== paint[b + k]) return false;
+    return true;
+  };
+  for (let i = 0; i < remap.length; i++) {
+    let k = mix(p[i*3] * 8192, p[i*3+1] * 8192, p[i*3+2] * 8192) & mask;
+    while (ids[k] && !equal(i, from[ids[k] - 1])) k = (k + 1) & mask;
+    if (!ids[k]) ids[k] = from.push(i);
+    remap[i] = ids[k] - 1;
+  }
+  return from;
+}
 /** A mesh within `error` metres of another. Parts smaller than the error go; colours count, normals hardly do. */
 export function reduced(m: MeshData, error: number, colour = 0.03, /** Also across seams: fewest triangles, but what is thin loses its back and then itself. Else only between them, or as if there were no colours. */ how: "hard" | "soft" | "bare" = "hard"): MeshData {
-  const n = m.position.length / 3, w = 10, uvs = m.uv ?? new Float32Array(n * 2), a = new Float32Array(n * w), id = new Map<string, number>(), remap = new Uint32Array(n);
+  const n = m.position.length / 3, w = 10, uvs = m.uv ?? new Float32Array(n * 2), a = new Float32Array(n * w), remap = new Uint32Array(n);
   // Seams of normals are closed: afar a crease is as good as its bevel.
-  let count = 0; const from: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const k = how === "bare" ? `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]}` : `${m.position[i * 3]},${m.position[i * 3 + 1]},${m.position[i * 3 + 2]},${m.surf![i * 4]},${m.surf![i * 4 + 1]},${m.surf![i * 4 + 2]},${m.surf![i * 4 + 3]}${m.surf![i * 4 + 3] === SIGN ? `,${uvs[i * 2]},${uvs[i * 2 + 1]},${m.paint![i * 4 + 1]}` : /* A wall has its numbers: a corner of two walls is two. */ m.surf![i * 4 + 3] === FACADE ? `,${uvs[i * 2]},${uvs[i * 2 + 1]},${m.paint!.subarray(i * 4, i * 4 + 4)}` : ""}`;
-    let j = id.get(k); if (j === undefined) { id.set(k, j = count++); from.push(i); }
-    remap[i] = j;
-  }
+  const from = weld(m, uvs, how === "bare", remap), count = from.length;
   const pos = new Float32Array(count * 3);
   from.forEach((i, j) => { pos.set(m.position.subarray(i * 3, i * 3 + 3), j * 3); for (let c = 0; c < 3; c++) { a[j * w + c] = m.normal[i * 3 + c]; a[j * w + 3 + c] = m.surf![i * 4 + c] / 255; } a[j * w + 6] = m.surf![i * 4 + 3] / 32; a[j * w + 7] = m.paint![i * 4 + 3] / 255; if (m.surf![i * 4 + 3] === SIGN) { a[j * w + 8] = uvs[i * 2]; a[j * w + 9] = uvs[i * 2 + 1]; } });
   let index = m.index.map(i => remap[i]);
   const weights = how === "bare" ? new Array(w).fill(0) : [error * 0.08, error * 0.08, error * 0.08, colour, colour, colour, colour, 0, error * 2, error * 2];
   for (const flags of [["ErrorAbsolute", "Prune"], ["ErrorAbsolute", "Prune", "Permissive"]].slice(0, how === "hard" ? 2 : 1)) index = S.simplifyWithAttributes(index, pos, 3, a.subarray(0, count * w), w, weights, new Uint8Array(count), 0, error, flags)[0];
-  const used = new Map<number, number>(), list: number[] = [], out = new Uint32Array(index.length);
-  index.forEach((v, i) => { let k = used.get(v); if (k === undefined) { used.set(v, k = list.length); list.push(from[v]); } out[i] = k; });
+  const used = new Uint32Array(count), list: number[] = [], out = new Uint32Array(index.length);
+  for (let i = 0; i < index.length; i++) {
+    const v = index[i];
+    if (!used[v]) used[v] = list.push(from[v]);
+    out[i] = used[v] - 1;
+  }
   // Corners that lost their bevels need the normals of their faces.
   const flat = facet({ position: pick(m.position, list, 3), normal: pick(m.normal, list, 3), surf: pick(m.surf!, list, 4), paint: pick(m.paint!, list, 4), uv: pick(uvs, list, 2), index: out });
   return flat;
 }
+/** Connected pieces with their axis-aligned extents, including vertices within one rounding cell. */
+function components(m: MeshData, scale: number) {
+  const P = m.position, I = m.index, n = P.length / 3;
+  const up = new Uint32Array(n), ids = table(n), mask = ids.length - 1;
+  const find = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < n; i++) {
+    const x = Math.round(P[i*3] * scale), y = Math.round(P[i*3+1] * scale), z = Math.round(P[i*3+2] * scale);
+    let k = mix(x, y, z) & mask;
+    while (ids[k]) {
+      const j = (ids[k] - 1) * 3;
+      if (Math.round(P[j] * scale) === x && Math.round(P[j+1] * scale) === y && Math.round(P[j+2] * scale) === z) break;
+      k = (k + 1) & mask;
+    }
+    if (!ids[k]) ids[k] = i + 1;
+    up[i] = ids[k] - 1;
+  }
+  for (let t = 0; t < I.length; t += 3) { up[find(I[t + 1])] = find(I[t]); up[find(I[t + 2])] = find(I[t]); }
+  const box = new Float32Array(n * 6).fill(-Infinity); for (const i of I) { const r = find(i) * 6; for (let c = 0; c < 3; c++) { box[r + c] = Math.max(box[r + c], -P[i * 3 + c]); box[r + 3 + c] = Math.max(box[r + 3 + c], P[i * 3 + c]); } }
+  return { find, box };
+}
 /** What rays meet of the walls and the ground of a cell. Long pieces are kept to a centimetre, for light starts on what is drawn;
  *  what is fixed to them (letters, frames, hinges) as well as its size asks for, and screws and thin things a hand long not at all.
  *  With more than `most` triangles all of it gets coarser: they lie in memory beside every other cell that is near. */
-export function met(m: MeshData, most = 130_000): MeshData[] {
-  const P = m.position, I = m.index, n = P.length / 3, up = Uint32Array.from({ length: n }, (_, i) => i), find = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map<string, number>();
-  for (let i = 0; i < n; i++) { const k = `${Math.round(P[i * 3] * 2000)},${Math.round(P[i * 3 + 1] * 2000)},${Math.round(P[i * 3 + 2] * 2000)}`, j = at.get(k); if (j === undefined) at.set(k, i); else up[find(i)] = find(j); }
-  for (let t = 0; t < I.length; t += 3) { up[find(I[t + 1])] = find(I[t]); up[find(I[t + 2])] = find(I[t]); }
-  const box = new Float32Array(n * 6).fill(-Infinity); for (const i of I) { const r = find(i) * 6; for (let c = 0; c < 3; c++) { box[r + c] = Math.max(box[r + c], -P[i * 3 + c]); box[r + 3 + c] = Math.max(box[r + 3 + c], P[i * 3 + c]); } }
+export function met(m: MeshData, most = 130_000, close: readonly [number,number][] = []): MeshData[] {
+  const P = m.position, I = m.index, n = P.length / 3, { find, box } = components(m, 2000);
   const piles: { error: number; index: number[] }[] = [{ error: 0.012, index: [] }, { error: 0.025, index: [] }, { error: 0.045, index: [] }];
+  const details: number[] = [];
+  let run=0;
   for (let t = 0; t < I.length; t += 3) {
-    const r = find(I[t]) * 6, [, wide, long] = [0, 1, 2].map(c => box[r + c] + box[r + 3 + c]).sort((a, b) => a - b), glows = m.surf![I[t] * 4 + 3] === 41;
+    while(run<close.length && t>=close[run][1])run++;
+    if(run<close.length && t>=close[run][0]){
+      details.push(I[t],I[t+1],I[t+2]);
+      continue;
+    }
+    const r = find(I[t]) * 6, x = box[r] + box[r+3], y = box[r+1] + box[r+4], z = box[r+2] + box[r+5], long = Math.max(x, y, z), wide = Math.max(Math.min(x, y), Math.min(z, Math.max(x, y))), glows = m.surf![I[t] * 4 + 3] === 41;
     if (long < 0.3 && wide < 0.12 && !glows) continue; piles[long > 12 ? 0 : long > 2.5 ? 1 : 2].index.push(I[t], I[t + 1], I[t + 2]);
   }
   const used = ({ index }: { index: number[] }): MeshData => { const ids = new Map<number, number>(), list: number[] = [], to = Uint32Array.from(index, v => { let k = ids.get(v); if (k === undefined) { ids.set(v, k = list.length); list.push(v); } return k; }); return { position: pick(P, list, 3), normal: pick(m.normal, list, 3), surf: pick(m.surf!, list, 4), paint: pick(m.paint!, list, 4), uv: pick(m.uv ?? new Float32Array(n * 2), list, 2), index: to }; };
   let out = piles.map(p => p.index.length ? reduced(used(p), p.error) : undefined);
   for (let k = 1.6; k < 5 && out.reduce((a, l) => a + (l?.index.length ?? 0) / 3, 0) > most; k *= 1.6) out = out.map((l, i) => l && l.index.length ? reduced(l, piles[i].error * (i ? k : Math.min(k, 2)), 0.01) : l);
+  // Keep these receivers and blockers at the scale of the light source.
+  // In particular a shelf must stop light from the bulb one level above.
+  if(details.length)out.push(reduced(used({index:details}),.002,.002));
   return out.filter(l => l && l.index.length) as MeshData[];
 }
 /** What of it still throws a shadow that is seen from a hundred metres: without what is thinner than `wide` in two directions (frames, rails,
  *  pipes, cables) and what is small. No collapse of edges takes these away, and there are thousands on a street. Lamps stay. */
 export function bulk(m: MeshData, wide: number): MeshData {
-  const P = m.position, I = m.index, n = P.length / 3, up = Uint32Array.from({ length: n }, (_, i) => i), find = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = new Map<string, number>();
-  for (let i = 0; i < n; i++) { const k = `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 1] * 500)},${Math.round(P[i * 3 + 2] * 500)}`, j = at.get(k); if (j === undefined) at.set(k, i); else up[find(i)] = find(j); }
-  for (let t = 0; t < I.length; t += 3) { up[find(I[t + 1])] = find(I[t]); up[find(I[t + 2])] = find(I[t]); }
-  const box = new Float32Array(n * 6).fill(-Infinity); for (const i of I) { const r = find(i) * 6; for (let c = 0; c < 3; c++) { box[r + c] = Math.max(box[r + c], -P[i * 3 + c]); box[r + 3 + c] = Math.max(box[r + 3 + c], P[i * 3 + c]); } }
-  const index: number[] = []; for (let t = 0; t < I.length; t += 3) { const r = find(I[t]) * 6, [, w, l] = [0, 1, 2].map(c => box[r + c] + box[r + 3 + c]).sort((a, b) => a - b); if ((w >= wide && l >= wide * 3) || m.surf![I[t] * 4 + 3] === 41) index.push(I[t], I[t + 1], I[t + 2]); }
+  const P = m.position, I = m.index, n = P.length / 3, { find, box } = components(m, 500);
+  const index: number[] = []; for (let t = 0; t < I.length; t += 3) { const r = find(I[t]) * 6, x = box[r] + box[r+3], y = box[r+1] + box[r+4], z = box[r+2] + box[r+5], l = Math.max(x, y, z), w = Math.max(Math.min(x, y), Math.min(z, Math.max(x, y))); if ((w >= wide && l >= wide * 3) || m.surf![I[t] * 4 + 3] === 41) index.push(I[t], I[t + 1], I[t + 2]); }
   return { ...m, index: Uint32Array.from(index) };
 }
 /** How much of a view a mesh covers from the front, from the side and from above, in squares of `g` metres. */

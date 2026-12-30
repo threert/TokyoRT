@@ -9,6 +9,9 @@ import { Clock } from "./clock.ts";
 import { compileAside } from "./compile.ts";
 import { Flow } from "./flow.ts";
 import { horizon } from "./horizon.ts";
+import type { RoofLight } from "./rooflights.ts";
+import { loadTowers } from "./towers.ts";
+import { loadSettingLight } from "./setting-light.ts";
 import { Lamps } from "./lamps.ts";
 import { airTo, can, cityMaterial, glassMaterial, loadGround, loadLayers, loadSigns, sharpen, tracedMaterial, world } from "./material.ts";
 import { Movers } from "./movers.ts";
@@ -20,9 +23,14 @@ import { rain } from "./rain.ts";
 import { screens } from "./screens.ts";
 import { HOME } from "./site.ts";
 import { Cascades, RAYS, type Shells } from "./shade.ts";
+import { StreetClient, type StreetOptions } from "./streets.ts";
+import { FloorLights } from "./floor-light.ts";
 import { CityStream, RAY_TRIANGLES } from "./stream.ts";
 
 export type TownOptions = {
+  /** Separate surveyed high-rise pack. Defaults to the version advertised by the city. */ towers?: boolean;
+  walkLighting?: boolean;
+  streets?: StreetOptions;
   base?: string; /** It begins where most begin: what is needed there comes first and in one piece. */ start?: boolean; hour?: number; /** 0 dry, 1 after rain. */ wet?: number; /** Clouds, rain and haze, see `Weather`. */ cover?: number; rain?: number; mist?: number; fov?: number; exposure?: number;
   /** Metres inside which a cell is drawn from its parts. */ near?: number; /** And a block, a quarter, a district from what lies in it. */ open?: [number, number, number]; /** What an error counts for in those. */ coarse?: number; /** Metres inside which rays, or shadows, meet the walls of a cell as they are. */ rays?: number; /** Whether pictures that began at half their size become as large as they are. */ sharp?: boolean; /** Error of a mesh in the picture as it is drawn, in pixels. */ pixels?: number; memoryMiB?: number; /** How much is asked for ahead of its coming. Over a slow line what is needed now stands behind all of that. */ flightMiB?: number;
   /** Cars and people, or nobody. */ /** Pixels of the picture at most. */ dots?: number; move?: { cars?: number; people?: number; /** Metres round the eye in which people walk. */ reach?: number }; hybrid?: object; picture?: PictureOptions;
@@ -54,16 +62,28 @@ export class Town {
     if (!renderer.domElement.parentNode) document.body.appendChild(renderer.domElement); renderer.setPixelRatio(ratio(o)); renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.NoToneMapping; progress("renderer"); await renderer.init();
     // A driver may fail, and all that was on the device is gone. The page is told, and decides what to do.
     if (!(globalThis as any).ThreeRT) void (renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => { if (i.reason !== "destroyed") dispatchEvent(new CustomEvent("devicelost", { detail: i.message })); });
-    const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base)), files = await shelf(base, t.line, o.start); progress("materials");
-    const [layers, signs, net] = await Promise.all([loadLayers(base), loadSigns(base), Net.load(base), loadGround(base)]), piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net; progress("city");
+    const streets = o.streets && new StreetClient(o.streets);
+    const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base)), files = await shelf(base, t.line, o.start,
+      name => o.streets?.packs?.includes(name) ? streets?.base(name) : undefined); progress("materials");
+    const [layers, signs, net, , setting] = await Promise.all([loadLayers(base), loadSigns(base), Net.load(base, !!streets), loadGround(base),
+      o.walkLighting && streets ? loadSettingLight(base) : undefined]);
+    if (o.walkLighting && streets) { layers.floorLights = new FloorLights(); layers.setting = setting; }
+    const piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net; progress("city");
     // Nothing that things are grouped in ever moves. A parent that asks for its matrix each frame has those of all below it made anew.
-    const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, o.move!); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };
+    let roofLights: RoofLight[] | undefined;
+    const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, o.move!); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base, roofLights); add(t.flow?.group); };
     // Over a line all comes at the same time, and what the picture can do without for a moment comes after it.
     if (o.move && t.line) { t.moving = true; void moving().catch(e => console.error(e)).finally(() => { t.moving = false; }); }
-    t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { near: o.near, open: o.open, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
+    t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { streets, floorLights: layers.floorLights, near: o.near, open: o.open, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
     if (o.move && !t.line) { progress("people"); await moving(); } add(t.city.traced);
+    if (o.towers ?? t.city.world.towers === 1) {
+      progress("towers");
+      const { batch, lights } = await loadTowers(t.store, files, t.city.traced);
+      t.city.towers = batch; roofLights = lights;
+      add(batch);
+    }
     t.after = async () => { t.city.shade(); if (o.move) { await t.calm(); await flow(); } if (o.sharp !== false) await sharpen(() => t.calm()); }; t.leave = files.leave; if (!t.line) { await t.after(); t.after = undefined; }
-    const boards = await screens(base, signs); if (boards) t.scene.add(boards); const land = await horizon(base); if (land) t.scene.add(land); t.drops = rain(net); t.scene.add(t.drops);
+    const boards = await screens(base, signs, net.surveyed); if (boards) t.scene.add(boards); const land = await horizon(base); if (land) t.scene.add(land); t.drops = rain(net); t.scene.add(t.drops);
     t.scene.traverse(g => { if (g === t.scene || (g as THREE.Group).isGroup) g.matrixAutoUpdate = false; });
     const air = airTo(positionWorld) as any; (t.scene as any).fogNode = vec4(mix(output.rgb, air.rgb, air.a), output.a);
     t.picture = new Picture(renderer as any, t.scene, t.camera, o.picture); return t;
@@ -89,9 +109,14 @@ export class Town {
     /* First how much of the sky is hidden: the clock draws the picture of it. */ if (this.cascades) this.relight(); clock.update(this.renderer as any, dt); this.drops.visible = clock.rain > 0.01; lap("clock"); movers?.update(camera, dt, city, clock.rain, this.about()); this.flow?.update(camera, (movers?.traffic.reach ?? 0) - 12); lap("movers"); this.lamps.update(camera, dt, city, movers?.traffic, (x, z) => this.net.height(x, z));
     // While the picture waits for the city, all the time there is. On the way, as much as nobody notices.
     world.eye.value = Math.max(0.5, camera.position.y - this.net.height(camera.position.x, camera.position.z));
-    store.budgetMs = ms > 10 ? ms : 4; store.uploadMiB = ms > 10 ? 256 : 8;
+    store.budgetMs = ms > 10 ? ms : this.o.streets ? 2 : 4;
+    store.uploadMiB = ms > 10 ? 256 : this.o.streets ? 4 : 8;
     /* The street lights that are lights stand in the cells. */ { const u = world.unlit, to = city.detailed(camera.position.x, camera.position.z) ? 0 : 1; u.value += (to - (u.value as number)) * Math.min(1, dt * 1.5 + (this.settledOnce ? 0 : 1)); this.settledOnce = true; }
-    lap("lamps"); city.update(camera.position, dt, ms); world.grain.value = (world.grain.value + 1) % 64; lap("stream"); store.update(camera, innerHeight * this.scale, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
+    lap("lamps"); city.update(camera.position, dt, ms); world.grain.value = (world.grain.value + 1) % 64; lap("stream");
+    // Use the ray renderer's pixel grid after the first frame, including any
+    // render-pixel cap. The web renderer sets its scale through Pace.
+    const primary = this.o.streets ? this.renderer.hybridStats?.renderHeight : 0;
+    store.update(camera, primary || innerHeight * this.scale, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
     const up = (camera.position.y - this.net.height(camera.position.x, camera.position.z)) / 45, street = 1 / (1 + up * up);
     this.cascades?.follow(camera, clock.to, (city.traced as Shells).changes);
     this.picture.render(dt, clock.level, this.exposure * (1 - (0.6 - 0.42 * street) * clock.night), clock.night, clock.light); lap("render");
@@ -109,9 +134,9 @@ export class Town {
   /** After a leap: has nearly everything come at least roughly? Until then a city is shards on a plain. */
   get rough() { const { meshes, resident } = this.store.stats; return this.there && (this.city.stats.near > 0 || resident > meshes * 0.94); }
   /** Is all that belongs near the camera there? */
-  get settled() { const s = this.city.stats; return s.missing === 0 && s.waiting === 0 && s.unlit === 0 && (this.store.stats.behind < 8 || this.store.stats.worstPixels < this.store.pixelError * this.store.stats.pressure * 1.5); }
+  get settled() { const s = this.city.stats; return (!this.city.streetsClient || this.camera.position.y > 160 || s.home) && s.missing === 0 && s.waiting === 0 && s.unlit === 0 && (this.store.stats.behind < 8 || this.store.stats.worstPixels < this.store.pixelError * this.store.stats.pressure * 1.5); }
   /** How finely it is drawn where a browser draws it, see `Pace`. */
   set quality({ share, pixels }: Step) { this.picture.share = share; this.scale = this.renderer.getPixelRatio() * share; this.store.pixelError = pixels; }
   resize() { /* A window that is put away has no size. */ if (innerWidth < 32 || innerHeight < 32) return; this.renderer.setPixelRatio(ratio(this.o)); this.renderer.setSize(innerWidth, innerHeight); this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); }
-  get report() { const s = this.store.stats, h: any = (this.renderer as any).hybridStats, p: any = this.store.pipeline; return { ...this.city.stats, triangles: p.info.triangles as number, clusters: p.info.clusters as number, behind: s.behind, pressure: s.pressure, memory: s.memory, gpu: h?.gpuMs as number | undefined, why: h?.rasterReason as string | undefined }; }
+  get report() { const s = this.store.stats, h: any = (this.renderer as any).hybridStats, p: any = this.store.pipeline; return { ...this.city.stats, triangles: p.info.triangles as number, clusters: p.info.clusters as number, behind: s.behind, pressure: s.pressure, memory: s.memory, gpu: (h?.viewGpuMs ?? h?.gpuMs) as number | undefined, why: h?.rasterReason as string | undefined }; }
 }

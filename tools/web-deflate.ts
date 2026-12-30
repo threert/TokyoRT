@@ -25,9 +25,13 @@ async function main() {
   const args = process.argv.slice(2), t = args.indexOf("--threads"), threads = t < 0 ? 8 : +args.splice(t, 2)[1], [city, out, ...names] = args; if (!names.length) throw new Error("node tools/web-deflate.ts <city> <out> [--threads 8] near far side afar whole index kit movers");
   const json = (path: string) => { const b = readFileSync(path); return JSON.parse((b[0] === 0x7b ? b : brotliDecompressSync(b)).toString()); }, world = json(join(city, "world.json"));
   /** Where a read may begin, by file. */
-  const cuts: Record<string, Set<number>> = Object.fromEntries(["near", "far", "side", "afar", "whole", "index", "kit", "movers"].map(n => [n, new Set<number>()]));
+  const cuts: Record<string, Set<number>> = Object.fromEntries(["near", "far", "side", "afar", "whole", "index", "kit", "movers", "towers"].map(n => [n, new Set<number>()]));
   const mesh = (file: string, m?: { offset: number; steps: number[] | { offset: number }[] }) => { if (!m) return; if (typeof m.steps[0] === "number") { const s = m.steps as number[]; for (let i = 5; i < s.length; i += 7) cuts[file].add(m.offset + s[i]); } else for (const s of m.steps as { offset: number }[]) cuts[file].add(m.offset + s.offset); };
   for (const [l, file] of [[world.districts, "whole"], [world.quarters, "afar"]] as const) for (const s of l) { mesh(file, s.mesh); if (s.rays.bytes) cuts[file].add(s.rays.offset); }
+  // A full web bake of an enabled city must include the separately
+  // addressable tower meshes, even with the traditional list of packs.
+  if (world.towers === 1 && names.includes("kit") && !names.includes("towers")) names.push("towers");
+  if (names.includes("towers")) for (const m of json(join(city, "towers.json")).meshes) mesh("towers", m);
   const index = openSync(join(city, "index.bin"), "r");
   for (const q of world.quarters) if (q.at) {
     cuts.index.add(q.at[0]); const b = Buffer.alloc(q.at[1]); readSync(index, b, 0, q.at[1], q.at[0]); const list = JSON.parse(b.toString());

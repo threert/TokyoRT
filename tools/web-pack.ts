@@ -2,7 +2,7 @@
 // which it reads in ranges as they are (index, near, far, side, afar, whole, kit). What it reads whole becomes small: pictures of half the
 // size as BC7, and of a quarter plain for devices without that; everything as Brotli, which the site sends as it is stored.
 // Vehicles whose model may not be passed on are left out, with their picture. Writes <out>/<name>, and list.json: size and type of each.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { constants, brotliCompress } from "node:zlib";
 import { promisify } from "node:util";
@@ -12,12 +12,14 @@ const args = process.argv.slice(2), k = args.indexOf("--without"), without = new
 if (!out) throw new Error("node tools/web-pack.ts <city> <out> [--without <vehicle>,…]");
 mkdirSync(out, { recursive: true });
 const read = (name: string) => readFileSync(join(city, name)), json = (name: string) => JSON.parse(read(name).toString()), pack = promisify(brotliCompress), list: Record<string, { bytes: number; stored: number; type: string; br: boolean }> = {}, jobs: Promise<void>[] = [];
-const type = (name: string) => name.endsWith(".json") ? "application/json" : "application/octet-stream";
+const type = (name: string) => name.endsWith(".json") ? "application/json" : name.endsWith(".md") ? "text/plain" : "application/octet-stream";
 /** A file that is read whole. */
 function whole(name: string, data: Uint8Array | object) {
   const raw = data instanceof Uint8Array ? data : Buffer.from(JSON.stringify(data));
   jobs.push(pack(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: raw.length > 2e7 ? 9 : 10, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }).then(b => { writeFileSync(join(out, name), b); list[name] = { bytes: raw.length, stored: b.length, type: type(name), br: true }; }));
 }
+const notice = "ROCKETBOX-LICENSE.md";
+if (existsSync(join(city, notice))) whole(notice, read(notice));
 /** Pictures of `size` pixels, RGBA, one after the other, each of half the size. */
 function half(a: Uint8Array, size: number, count: number): Uint8Array {
   const n = size / 2, one = size * size * 4, o = new Uint8Array(count * n * n * 4); if (a.length !== count * one) throw new Error(`${a.length} bytes are not ${count} pictures of ${size}`);
@@ -27,6 +29,10 @@ function half(a: Uint8Array, size: number, count: number): Uint8Array {
 
 // A page has to know before it goes somewhere whether there is a street to stand in, or a city to be seen from the air only.
 const world = json("world.json"), index = read("index.bin"); world.detail = world.quarters.flatMap((q: any) => q.at ? JSON.parse(index.subarray(q.at[0], q.at[0] + q.at[1]).toString()).cells.flatMap((c: any) => [c.x, c.z]) : []); whole("world.json", world);
+if (world.towers === 1) {
+  whole("towers.json", json("towers.json"));
+  whole("towers-rooms.bin", read("towers-rooms.bin"));
+}
 // The height of the ground to a centimetre: that packs to a third of what the numbers as they are do.
 const net = json("net.json"), high = read("terrain.bin"), metres = new Float32Array(high.buffer.slice(high.byteOffset, high.byteOffset + high.length)), least = metres.reduce((a, b) => Math.min(a, b)); if (metres.length !== net.terrain.w * net.terrain.h) throw new Error("terrain.bin is not in metres");
 net.terrain.min = least; net.terrain.max = least + 655.35; whole("net.json", net); whole("terrain.bin", new Uint8Array(Uint16Array.from(metres, v => Math.round((v - least) * 100)).buffer));

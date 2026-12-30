@@ -20,7 +20,7 @@ export function cached<T>(name: string, key: string, make: () => T): T {
   if (existsSync(file)) return shared(deserialize(readFileSync(file)));
   const made = make(); mkdirSync(HOME, { recursive: true }); for (const f of readdirSync(HOME)) if (f.startsWith(`${name}-`) && f.endsWith(".bin")) rmSync(join(HOME, f)); writeFileSync(file, serialize(made)); return made;
 }
-function shared(v: any): any {
+export function shared(v: any): any {
   if (ArrayBuffer.isView(v)) { const a = v as Float32Array, to = new (a.constructor as any)(new SharedArrayBuffer(a.byteLength)); to.set(a); return to; }
   if (v instanceof Map) return new Map([...v].map(([k, o]) => [k, shared(o)]));
   if (Array.isArray(v)) return typeof v[0] === "number" ? v : v.map(shared);

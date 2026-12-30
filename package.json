@@ -8,6 +8,13 @@
     "setup": "node tools/setup.ts",
     "data": "node tools/data.ts",
     "bake": "node tools/bake.ts",
+    "people": "node tools/people.ts",
+    "bench:streets": "node tools/play.ts --benchmark",
+    "review:streets": "node tools/play.ts --facades",
+    "review:crossing": "node tools/play.ts --crossing",
+    "compare:crossing": "node tools/streets-crossing.ts",
+    "test:crossing": "node tools/streets-traffic.ts",
+    "streets": "node tools/streets.ts",
     "play": "node tools/play.ts",
     "typecheck": "node node_modules/typescript/bin/tsc -p .",
     "test": "node --test tests/*.test.ts"

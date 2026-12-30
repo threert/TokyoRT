@@ -33,7 +33,7 @@ const COARSE = { weights: WEIGHTS, blend: 6 };
 /** What a crown is from most of a kilometre on. */
 const LEAF: Record<string, [number, number, number]> = { zelkova: [86, 92, 48], ginkgo: [150, 124, 46], mast: [58, 82, 40], camphor: [74, 92, 46], oak: [58, 82, 40], cherry: [92, 88, 46] };
 /** Leaves of a crown along a street, and in a park, where they stand by the hundred. */
-const SPRAYS = 450, WOODS = 220;
+export const SPRAYS = 450, WOODS = 220;
 /** What a street has besides: poles, lamps, signals, machines that sell drinks. */
 const STANDS = new Set([1, 2, 3, 4, 6, 9]), STANDING = /^(road\.(pole|light|signal|pedsignal|transformer|stop|limit|noparking)|lamp\.pole|prop\.(vending|recycling|busstop|postbox))$/;
 

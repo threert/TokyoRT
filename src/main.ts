@@ -8,6 +8,7 @@ import { Path } from "./path.ts";
 import { showing } from "./material.ts";
 import { fetched } from "./packed.ts";
 import { ALOFT, FLIGHT, PLACES, area, type Place } from "./places.ts";
+import { zoneGuide } from "./zone-panel.ts";
 import { Thumbs } from "./touch.ts";
 import { Town, where } from "./town.ts";
 import { Walls } from "./walls.ts";
@@ -28,10 +29,10 @@ type Act = {
   /** Names that stand over places: x, z, metres over the ground. */ pins?: [name: string, x: number, z: number, up: number][];
 };
 const acts: Act[] = V.clip?.show ?? []; showing.on = acts.some(a => a.mode);
-const waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
+const street = $("#street"), waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
 if (V.profile) { const g = (globalThis as any).__native?.gpu; if (g) g.profileHybrid = (p: any) => { (globalThis as any).PASS = p; }; }
 if (V.clip) for (const e of [$("#keys"), !V.hud && $("#place")]) if (e) e.style.display = "none"; if (V.hud && stats && !acts.length) Object.assign(stats.style, { display: "block", fontSize: "16px" }); if (acts.length) document.body.classList.add("film");
-const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go, FETCHED: fetched });
+const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, TOKYO_GO: go, FETCHED: fetched });
 
 /** What a browser gives up, from the first to the last. */
 const pace = web ? new Pace(V.steps ?? [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: V.pixels * p })), V.step0 ?? 2, s => { town.quality = s; }) : undefined; if (V.early) town.store.pixelError *= V.early;
@@ -43,7 +44,9 @@ function go(p: Place) {
   const high = p.up < ALOFT && !city.detailed(p.x, p.z), up = high ? ALOFT : p.up, down = high ? -24 : p.tilt ?? 0, back = high ? ALOFT / Math.tan(24 * Math.PI / 180) : 0; place = p; heading = (p.turn - 90) * Math.PI / 180; tilt = down * Math.PI / 180;
   const x = p.x - Math.cos(heading) * back, z = p.z - Math.sin(heading) * back; if (Math.hypot(x - at.x, z - at.z) > 300) { town.leave(); leapt = performance.now(); } at.set(x, floor(p.x, p.z) + up, z); vel.set(0, 0, 0); mode = up > 3 ? "fly" : "walk";
 }
-if (PLACES[V.place]) { at.set(PLACES[V.place].x, 0, PLACES[V.place].z); go(PLACES[V.place]); } if (V.mode) mode = V.mode;
+const initial: Place | undefined = V.startPlace ?? PLACES[V.place];
+if (initial) { at.set(initial.x, 0, initial.z); go(initial); }
+if (V.mode) mode = V.mode;
 /** Where the viewer is, and in what weather: with this as `VIEW` it begins there. */
 if (web) (globalThis as any).WHERE = () => ({ spot: [at.x, at.y, at.z, heading, tilt], mode: mode === "walk" ? mode : "fly", hour: clock.hour, sky, cover: clock.cover, rain: clock.rain, mist: clock.mist, wet: clock.wet });
 if (V.spot) { [at.x, at.y, at.z, heading, tilt] = V.spot; place = undefined; }
@@ -67,7 +70,10 @@ const turns: [number, Partial<Weather>][] = [...(V.clip?.turns ?? [])];
 const crossing = V.clip?.signal === undefined ? undefined : net.junctions[net.junctionAt(V.clip.keys[0][0], V.clip.keys[0][1], 60)];
 function lift(dt: number) {
   if (town.movers) town.movers.traffic.view.clear = V.clip?.clear ?? 0;
-  if (lead > 0 && crossing) net.time = (V.clip.signal + (V.skip ?? 0) - crossing.shift + 104) % 52;
+  if (lead > 0 && crossing) {
+    const cycle = crossing.crossing?.cycle ?? 52;
+    net.time = (V.clip.signal + (V.skip ?? 0) - crossing.shift + cycle * 2) % cycle;
+  }
   // What loading leaves behind would be collected some seconds later, in the middle of the way.
   if (!swept && ready && (town.settled || performance.now() - opened > 25000)) { swept = true; const t = performance.now(); if (V.sweep !== false) (globalThis as any).ThreeRT?.memory?.collect?.(); console.log(`everything is there; collected in ${(performance.now() - t).toFixed(0)} ms`); }
   if (lead > 0 && ready && (town.settled || performance.now() - opened > 25000)) { lead -= dt; if (lead <= 0) console.log("clip begins"); }
@@ -94,9 +100,17 @@ function point() {
     if (f % 6 === 0) text(p.under, `${d < 1000 ? `${d.toFixed(0)} m` : `${(d / 1000).toFixed(1)} km`} away, detail kept down to ${e < 1 ? `${(e * 100).toFixed(0)} cm` : `${e.toFixed(e < 10 ? 1 : 0)} m`}`);
   }
 }
+const locationHUD = $("#place");
+const guide = locationHUD && !V.clip && !V.hud ? zoneGuide(locationHUD, net, city, go, V.coverage) : undefined;
 const HOURS = [9.5, 15.2, 16.95, 17.35, 21];
 function press(code: string) {
-  const digit = /^Digit([0-9])$/.exec(code), to = digit && PLACES[(+digit[1] + 9) % 10]; if (to) go(to);
+  if (code === "KeyM" && guide) { down.clear(); guide.set(!guide.open); return; }
+  const digit = /^Digit([0-9])$/.exec(code), to = digit && PLACES[(+digit[1] + 9) % 10];
+  if (guide?.open) {
+    if (code !== "Escape" && !to) return;
+    guide.set(false);
+  }
+  if (to) go(to);
   if (code === "KeyF") mode = mode === "fly" ? "walk" : "fly", vel.set(0, 0, 0);
   if (code === "KeyC" && town.movers) { const cars = town.movers.traffic.cars.map((c, i) => ({ i, d: c.live && c.v > 2 && i !== ride ? Math.hypot(c.fx - at.x, c.fz - at.z) : Infinity })).sort((a, b) => a.d - b.d); if (mode === "ride" && ride >= 0 && !down.has("ShiftLeft")) { mode = "walk"; ride = -1; } else if (cars[0]?.d < 200) { mode = "ride"; ride = cars[0].i; } }
   if (code === "KeyV") { mode = mode === "tour" ? "fly" : "tour"; if (mode === "tour" && curve) { let best = 0, d = Infinity; for (let k = 0; k < 800; k++) { const e = curve.getPointAt(k / 800).distanceTo(at); if (e < d) { d = e; best = k / 800; } } along = d < 150 ? best * length : 0; } }
@@ -105,15 +119,15 @@ function press(code: string) {
   if (code === "KeyR") clock.turn(WEATHER[sky = (sky + 1) % WEATHER.length]); if (code === "KeyT") clock.pace = clock.pace ? 0 : 0.4; if (code === "KeyH" && stats) stats.style.display = stats.style.display === "none" ? "block" : "none"; if (code === "KeyK" && keysHelp) keysHelp.style.display = keysHelp.style.display === "none" ? "block" : "none";
 }
 let sky: number = V.sky ?? 0; if (sky) clock.turn(WEATHER[sky]);
-addEventListener("keydown", e => { if (!e.repeat) press(e.code); down.add(e.code); if (e.code === "Space") e.preventDefault(); }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
+addEventListener("keydown", e => { if (!e.repeat) press(e.code); if (!guide?.open) { down.add(e.code); if (e.code === "Space" && !(e.target as Element)?.closest?.("button")) e.preventDefault(); } }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
 /** What a finger does that touches the picture. A mouse is taken by it, and turns the head until Esc lets it go. */
 const thumbs = new Thumbs(), look = (dx: number, dy: number) => { heading += dx; tilt = Math.max(-1.5, Math.min(1.5, tilt - dy)); }, button = (e: Event) => !!(e.target as Element | null)?.closest?.("button, a, .panel");
-addEventListener("pointerdown", e => { if (button(e)) return; if (e.pointerType === "touch") thumbs.down(e); else if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
-addEventListener("pointermove", e => { if (e.pointerType === "touch") return thumbs.move(e); if (document.pointerLockElement !== canvas && (!(e.buttons & 1) || button(e))) return; look(e.movementX * 0.0021, e.movementY * 0.0021); });
+addEventListener("pointerdown", e => { if (guide?.open || button(e)) return; if (e.pointerType === "touch") thumbs.down(e); else if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
+addEventListener("pointermove", e => { if (guide?.open) return; if (e.pointerType === "touch") return thumbs.move(e); if (document.pointerLockElement !== canvas && (!(e.buttons & 1) || button(e))) return; look(e.movementX * 0.0021, e.movementY * 0.0021); });
 for (const over of ["pointerup", "pointercancel"] as const) addEventListener(over, e => thumbs.up(e));
 // Buttons of the page stand for keys.
 document.querySelectorAll<HTMLElement>("[data-key]").forEach(b => b.addEventListener("click", () => { press(b.dataset.key!); b.blur(); }));
-addEventListener("wheel", e => { speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
+addEventListener("wheel", e => { if (guide?.open) return; speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
 
 /** What the buttons of a pad do: rise, fly or walk, the weather, the time of day; the shoulders go from place to place, Start is the tour. */
 const PAD: Record<number, string> = { 0: "KeyG", 1: "KeyF", 2: "KeyR", 3: "KeyN", 9: "KeyV", 8: "KeyK" }, pressed = new Set<number>();
@@ -122,10 +136,11 @@ function buttons(pad?: Gamepad | null) {
 }
 
 let step = 0;
+const walkingHeight = V.walkingHeight ?? 1.64;
 /** Walks: along the ground, round what stands in the way, over kerbs and steps. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
-  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + 1.64, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at);
-  if (jump && stands) vel.y = 3.2; vel.y -= 9.8 * dt; at.y += vel.y * dt; const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
+  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + walkingHeight, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at);
+  if (jump && stands) vel.y = 3.2; vel.y -= 9.8 * dt; at.y += vel.y * dt; const y = floor(at.x, at.z) + walkingHeight; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
   const pace = Math.hypot(vel.x, vel.z); step += pace * dt * 2.1; return stands ? Math.min(1, pace / 1.7) * 0.016 : 0;
 }
 function move(dt: number) {
@@ -175,8 +190,18 @@ town.renderer.setAnimationLoop((time: number) => {
   if (V.tree && flown > 30 && !limbs) limbs = grow(); limbs?.frame();
   if (V.trace && ready && !flown && !kept) kept = trace(town); kept?.begin();
   if (down.has("BracketLeft")) clock.hour = Math.max(5, clock.hour - dt * 0.6); if (down.has("BracketRight")) clock.hour = Math.min(23, clock.hour + dt * 0.6);
-  if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
-  if (!ready && f > 8 && ((line ? town.there : town.settled) || now - since > (line ? 90000 : 25000))) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; town.complete(); if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
+  if (!guide?.open) move(ready || V.step ? dt : 0);
+  gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
+  if (guide && ready && !(f % 10)) guide.update(at, at.y - net.height(at.x, at.z), now);
+  if (street && city.streetsClient && !V.clip && !(f % 10)) {
+    const feed = city.streetsClient, pending = (!city.stats.home || city.stats.settling) && at.y - net.height(at.x, at.z) < 120;
+    const status = pending && feed.errors ? "Street generation interrupted · retrying" :
+      pending ? (feed.pending && city.stats.uncached ? `Building street detail · ${feed.pending} ${feed.pending === 1 ? "block" : "blocks"} left` : "Loading street detail") : "";
+    if (status && !ready) text(note, status);
+    street.style.display = ready && status ? "block" : "none";
+    text(street, status);
+  }
+  if (!ready && f > 8 && ((line || (city.streetsClient?.pending && !city.stats.home) ? town.there : town.settled) || now - since > (line ? 90000 : 25000))) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; town.complete(); if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
   if (V.clip && ready && lead <= 0 && risen < until) flown++; else if (V.clip && risen === until && flown > 0) { console.log(`clip over: ${spread(times.slice(-flown))}`); flown = -1; kept?.write(); kept = undefined; if (limbs) console.log(`tree\n${limbs.text()}`); if (V.memory) console.log(census()); console.log("clip closed"); }
   // What the page did when it was called; what the frame took from the last call to this one is `took`, of the frame before.
   if (flown > 0) kept?.end(f, risen * rise.length / 60, took);

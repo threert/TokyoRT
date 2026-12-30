@@ -1,4 +1,4 @@
-// node bake/afar.ts <tiles dir> <out> [metres of the raster]: the city as it is seen from afar, all of it: blocks of 128 m,
+// node bake/afar.ts <tiles dir> <out> [metres of the raster | --streets]: the city as it is seen from afar, all of it: blocks of 128 m,
 // quarters of 512 m in afar.bin, and districts of 2 km in whole.bin, of which everybody reads the beginning at the start. It goes on
 // where it was stopped, and leaves alone what is there. ONLY=x0,z0,x1,z1:
 // just those quarters, again, to try something out.
@@ -7,7 +7,8 @@ import { join } from "node:path";
 import type { MeshRecord } from "@threert/three/virtual";
 import { DISTRICT, QUARTER, type AfarJob, type AfarResult, type Afar } from "./city/afar-worker.ts";
 import { parts } from "./city/cell-worker.ts";
-import { City } from "./city/data.ts";
+import { City, type Shared } from "./city/data.ts";
+import { readArchive } from "./streets/archive.ts";
 import { outlook } from "./city/mass.ts";
 import { crew } from "./crew.ts";
 
@@ -15,11 +16,15 @@ const [tiles, out = "city", step = "1"] = process.argv.slice(2), t = performance
 mkdirSync(out, { recursive: true });
 // A building must look the same from near and from afar. What it is depends on whether it stands at a street, which a coarser
 // raster may answer otherwise: so the buildings that have cells are asked as the bake of the cells asks them.
-const views = (() => {
+// The player can open any block. Use the exact same survey as the near generator
+// for every district, including the secondary areas.
+const survey = step === "--streets" ? readArchive<Shared>(join(out, "survey.zst")) : undefined;
+const views = survey ? undefined : (() => {
   const near = new City(tiles.split("+")[0]); near.number(); near.rasterize(); const all = near.manifest.tiles.flatMap(t => near.tile(t.x, t.z)!.buildings), v = new Float32Array(new SharedArrayBuffer((all.length + 1) * 16));
   for (const q of all) { const o = outlook(q, near); v.set([o.width, o.lift, +o.street, +o.corner], q.id * 4); } return v;
 })();
-const city = new City(tiles), firsts = city.number(), raster = city.rasterize(+step), mean = (JSON.parse(readFileSync(join(out, "signs.json"), "utf8")) as { mean: number[][] }).mean;
+const city = new City(tiles, survey), firsts = survey?.firsts ?? city.number();
+const raster = survey?.raster ?? city.rasterize(+step), mean = (JSON.parse(readFileSync(join(out, "signs.json"), "utf8")) as { mean: number[][] }).mean;
 const list = join(out, "afar.ndjson"), bin = join(out, "afar.bin"), have = new Set<string>(), quarters = new Map<string, { x: number; z: number; mesh: MeshRecord }>(), ends = [0, 0]; let kept = 0;
 const file = (level: number) => level === 3 ? 1 : 0, known = (o: { level: number; x: number; z: number; mesh: MeshRecord }) => { if (o.level === 2) quarters.set(`${o.x}_${o.z}`, { x: o.x, z: o.z, mesh: o.mesh }); };
 if (existsSync(list)) for (const line of readFileSync(list, "utf8").split("\n")) { if (!line.endsWith("}")) continue; const o = JSON.parse(line); kept += Buffer.byteLength(line) + 1; known(o); if (!process.env.ONLY) have.add(`${o.level}_${o.x}_${o.z}`); ends[file(o.level)] = Math.max(ends[file(o.level)], Math.ceil((o.rays.offset + o.rays.bytes) / 4) * 4); }

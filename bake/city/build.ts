@@ -1,5 +1,6 @@
 // Collects the triangles of a tile, in metres from the tile's corner, and the parts of the kit that stand in it.
 import earcut from "earcut";
+import type { PlacementTrace } from "./placement.ts";
 import { beside, rail, sweep, type Rail, type SweepOptions } from "@threert/sculpt";
 import type { MeshData } from "@threert/three/virtual";
 import { GLASS } from "../layers.ts";
@@ -16,6 +17,17 @@ export const look = (hex: number, layer: number, rough = 0.9, extra = 0): Look =
 export class Builder {
   readonly pos: number[] = []; readonly nor: number[] = []; readonly surf: number[] = []; readonly paint: number[] = []; readonly uv: number[] = []; readonly idx: number[] = [];
   readonly placed: Placed[] = [];
+  /** Custom canopies are mesh, not kit pieces. The ground pass needs
+   * their drip edges in the same local frame as the placed awnings. */
+  readonly canopies: { x:number; y:number; z:number; turn:number; half:number; reach:number }[] = [];
+  /** Non-overlapping index ranges whose depth matters to local lights.
+   * Recorded after placement, in increasing order. */
+  readonly smallShadows: [number,number][] = [];
+  readonly cases: import("../../src/street-format.ts").DisplayCase[] = [];
+  /** Enabled for a local replay only. */
+  declare trace?: PlacementTrace;
+  /** Named sheets are appended after the survey-dependent fascia layers. */
+  declare programs?: Readonly<Record<string, number>>;
   /** Garden walls, fences and hedges, in the city's metres: nothing else stands in them. */
   readonly fences: [number, number, number, number][] = [];
   /** Points where a pipe goes into something or is closed: whoever looks for loose ends leaves them out. */
@@ -26,6 +38,9 @@ export class Builder {
   readonly blades: { x: number; z: number; w: number; y0: number; y1: number }[] = [];
   /** Triangles by who made them, for measuring. */ readonly tally = new Map<string, number>(); private last = 0;
   count(who: string) { const n = this.idx.length / 3; this.tally.set(who, (this.tally.get(who) ?? 0) + n - this.last); this.last = n; }
+  /** Opt-in through the installation recipe. The renderer can display
+   * both original cells and cells with fixed lighting coefficients. */
+  walkLighting=false;
   readonly ox: number; readonly oz: number;
   constructor(ox: number, oz: number) { this.ox = ox; this.oz = oz; }
 

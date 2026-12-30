@@ -1,6 +1,7 @@
 // What the page at /play/ and the one in the ThreeRT app have in common: how much has come, and the list of places and keys.
 import { fetched } from "../../src/packed.ts";
 import { PLACES } from "../../src/places.ts";
+import { stages, stageAt, focusAt } from "../../src/zones.ts";
 
 export const $ = <E extends HTMLElement = HTMLElement>(s: string) => document.querySelector<E>(s)!;
 
@@ -15,4 +16,11 @@ const tick = setInterval(() => {
 
 const help = $("#help"), more = $("#more"), toggle = (on = help.hidden) => { help.hidden = !on; more.setAttribute("aria-expanded", String(on)); };
 more.addEventListener("click", () => { toggle(); more.blur(); }); addEventListener("keydown", e => { if (e.code === "KeyK") toggle(); }); $("#scene").addEventListener("pointerdown", () => toggle(false));
-PLACES.forEach((p, i) => { const b = document.createElement("button"), n = document.createElement("small"); b.type = "button"; b.dataset.key = `Digit${(i + 1) % 10}`; n.textContent = String((i + 1) % 10); b.append(n, p.name); b.addEventListener("click", () => toggle(false)); $("#places").append(b); });
+$("#progress").addEventListener("click", () => toggle(false));
+PLACES.forEach((p, i) => {
+  const b = document.createElement("button"), n = document.createElement("small"), sub = document.createElement("span");
+  b.type = "button"; b.dataset.key = `Digit${(i + 1) % 10}`; n.textContent = String((i + 1) % 10);
+  const code = focusAt(p.x, p.z);
+  sub.textContent = stages[stageAt(p.x, p.z)].title + (code ? " · " + code : "");
+  b.append(n, p.name, sub); b.addEventListener("click", () => toggle(false)); $("#places").append(b);
+});

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TokyoRT · Shibuya street planner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a131e;color:#eef5fd;font:15px/1.5 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1410px;margin:auto;padding:24px 4% 40px}header,nav,.legend,.spread,.choice,.meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #304454;padding-bottom:16px;justify-content:space-between}header strong{font-size:27px;letter-spacing:-1.4px}
+h1{margin:2px 0 5px;font-size:clamp(23px,3vw,39px);letter-spacing:-.045em;line-height:1.18}
+h2{font-size:1em;margin:1em 0 .55em}p{margin:.5em 0;color:#b1c4d6}small,footer{color:#9cb0c7;font-size:13px}a{color:inherit}
+button{appearance:none;font:inherit;background:#16293a;border:1px solid #344e65;color:#cfdeed;padding:7px 14px;cursor:pointer;border-radius:7px}
+button:hover{border-color:#68ebc9;color:white}button[aria-pressed=true],button.primary{color:#071f21;background:#68ebc9;border-color:#68ebc9;font-weight:650}
+button:focus-visible,canvas:focus-visible{outline:3px solid #ffbf70;outline-offset:3px}
+nav{margin:16px 0 15px;gap:8px}nav button{min-width:56px}
+.layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(358px,1fr);gap:clamp(20px,3.5vw,60px);margin-top:20px}
+figure{margin:0}canvas{width:100%;display:block;aspect-ratio:1;cursor:crosshair;touch-action:none;user-select:none}
+.legend{gap:5px 18px;color:#ccdae7;font-size:13px;margin:10px 0}
+.legend i{display:inline-block;width:11px;height:11px;margin-right:7px;background:var(--c);vertical-align:baseline;border-radius:2px}
+.eyebrow{font-size:12px;font-weight:650;letter-spacing:.14em;color:#70ebcf;margin:6px 0}
+.big{font-size:clamp(37px,4.3vw,67px);font-weight:690;letter-spacing:-.055em;line-height:1.3}
+.big span{font-size:.54em;color:#bbcdde;letter-spacing:-.02em}.meta{gap:20px;color:#c3d4e4}
+.spread{justify-content:space-between;gap:4px;margin:9px 0}.spread>span{color:#c1d2e2}.spread b{font-size:17px}
+section{border-top:1px solid #304454;margin:19px 0 0;padding-top:11px}
+.bar{background:#1b3143;height:11px;display:flex;overflow:hidden;border-radius:3px;margin:13px 0}
+.bar div{flex-shrink:0}.base{background:#849eb6}.core{background:#65ebcc}.pad{background:#549ffe}
+.warn{color:#ffbc78}.ok{color:#65ebcc}.btns{display:flex;gap:8px;align-items:center}
+input[type=checkbox]{accent-color:#65ebcc}label{cursor:pointer;display:flex;align-items:center;gap:6px}
+code{display:block;overflow-wrap:anywhere;color:#c0d8eb;font:13px/1.6 ui-monospace,monospace;background:#112333;padding:12px;border-radius:6px;margin-bottom:10px;max-height:105px;overflow:auto;user-select:all}
+footer{border-top:1px solid #304454;padding-top:14px;margin-top:22px}.note{font-size:13px}
+@media(max-width:890px){.layout{display:block}.layout aside{margin-top:20px}nav button{padding:6px 9px;min-width:auto}.maptip{font-size:13px}main{padding:14px 4% 32px}}
+</style>
+<main>
+<header><div class="choice"><strong>TokyoRT</strong><span> / </span><span data-t="Street planner|街区规划"></span></div><div class="choice"><small id="source"></small><button id="lang">中文</button></div></header>
+<div class="layout">
+<figure>
+<div class="spread"><b data-t="Shibuya · E5|涩谷 · E5"></b><small data-t="1.024 km per square    /    North ↑|每格 1.024 km　/　北 ↑"></small></div>
+<canvas width="1800" height="1800" tabindex="0" aria-label="Shibuya focus area"></canvas>
+<div class="legend"><span><i style="--c:#ffbf69"></i><span data-t="Film area|录屏参考区"></span></span><span><i style="--c:#65ebcc"></i><span data-t="Selection|当前选区"></span></span><span><i style="--c:#78aaff"></i><span data-t="128 m buffer|128 米缓冲"></span></span><span><i style="--c:#274157"></i><span data-t="Planned area|规划范围"></span></span></div>
+<div class="spread"><label><input type="checkbox" id="installed"><span data-t="Show permanent blocks in white|用白色叠加已永久安装的街块"></span></label><small id="point"></small></div>
+<p class="maptip" data-t="Drag to paint or erase. Use the arrow keys and Space for individual squares.|拖动涂选或擦除。也可用方向键移动，空格选中。"></p>
+</figure>
+<aside>
+<div class="eyebrow" data-t="FOCUS AREA   /   PROPOSAL|精修范围　/　方案预览"></div>
+<h1 data-t="Grow from Shibuya|从涩谷向外扩展"></h1>
+<p data-t="Select a footprint for street detail. This file does not change the game.|选择需要精修的街区。此图用于规划，不会改动游戏或安装包。"></p>
+<nav><button data-n="1">1 × 1</button><button data-n="3">3 × 3</button><button data-n="5">5 × 5</button><button data-n="7">7 × 7</button><button data-n="9">9 × 9</button><button id="clear" data-t="Clear|清空"></button></nav>
+<div class="big"><b id="area"></b><span> km²</span></div>
+<div class="meta"><span id="count"></span><span id="relative"></span></div>
+<section>
+<div class="eyebrow" data-t="DISK ESTIMATE   /   NEW INSTALLATION|磁盘估算　/　全新安装"></div>
+<div class="spread"><span data-t="Shared data and cache allowance|全城基础、文件预留和缓存"></span><b id="fixed"></b></div>
+<div class="spread"><span data-t="Selected street detail|选区内近景"></span><b id="detail"></b></div>
+<div class="spread"><span data-t="One surrounding block|外围一圈保护街块"></span><b id="halo"></b></div>
+<div class="bar"><div class="base"></div><div class="core"></div><div class="pad"></div></div>
+<div class="spread"><b id="total"></b><b id="delta"></b></div>
+<div class="spread"><span data-t="If all existing permanent blocks stay|保留现有永久街块时的总量"></span><b id="merge"></b></div>
+<p class="note" id="confidence"></p>
+</section>
+<section><div class="spread"><b data-t="Build selection|生成选区"></b><button id="copy" data-t="Copy|复制命令"></button></div>
+<code id="cmd"></code>
+<small data-t="Run in the project after building the base. The writer stops at the installation limit. A partial build is possible.|在项目中构建基础层后执行。达到上限会停止写入，大选区可能只完成一部分。"></small></section>
+</aside></div>
+<footer>
+<div data-t="Footprints include parks, rail land and water. Manhattan uses the 2020 New York County land area of 22.66 square miles.|选区按几何面积统计，含公园、铁路和水域。曼哈顿按纽约县 2020 年陆地面积 22.66 平方英里计算。"></div>
+<a href="https://www.census.gov/quickfacts/fact/table/newyorkcountynewyork">U.S. Census Bureau</a>　·　© OpenStreetMap contributors　·　PLATEAU
+</footer>
+</main>
+<img id="roads" hidden src="data:image/png;base64,__ROADS__" alt="">
+<script>
+const data=__GRID__;
+const $=s=>document.querySelector(s), canvas=$("canvas"), ctx=canvas.getContext("2d"), roads=$("#roads");
+const {grid:g,cells,block,filmCells,landmarks}=data,N=g.columns.length,S=g.size/block;
+const chosen=new Set(),id=(x,y)=>g.columns[x]+(y+1),addr=i=>id(i%N,Math.floor(i/N));
+let zh=document.documentElement.lang==="zh", current=40, painting=false, adding=true, last=-1;
+const t=(en,cn)=>zh?cn:en, f=n=>n.toFixed(2), gb=n=>f(n/1e9)+" GB";
+const unit=canvas.width/10, edge=unit/2;
+const startX=g.x/block-S*N/2,startZ=g.z/block-S*N/2;
+const table=new Map(cells.map(c=>[c[0]+","+c[1],c]));
+function paint(){
+  const x=ctx, small=canvas.clientWidth<490;
+  x.clearRect(0,0,1800,1800);x.drawImage(roads,edge,edge,N*unit,N*unit);
+  const set=new Set(),all=new Set();
+  for(const i of chosen){
+    const a=i%N,b=Math.floor(i/N);
+    for(let k=-1;k<=S;k++)for(let h=-1;h<=S;h++){
+      const p=(startX+a*S+k)+","+(startZ+b*S+h);
+      all.add(p);if(k>=0&&k<S&&h>=0&&h<S)set.add(p);
+    }
+  }
+  const toPoint=(v,o)=>edge+(v-o)*unit/S;
+  function square(c,color){
+    x.fillStyle=color;x.fillRect(toPoint(c[0],startX),toPoint(c[1],startZ),unit/S+.3,unit/S+.3);
+  }
+  let bytes=0,halo=0,saved=0,known=0,missing=0;
+  for(const p of all){
+    const c=table.get(p);if(!c){missing++;continue;}
+    if(set.has(p)){bytes+=c[2];square(c,"#41ddb945")}else{halo+=c[2];square(c,"#568dffaa")}
+    if(c[3]===2)saved+=c[2];if(c[3])known++;
+  }
+  if($("#installed").checked)for(const c of cells)if(c[3]===2&&c[0]>=startX&&c[1]>=startZ&&c[0]<startX+N*S&&c[1]<startZ+N*S)square(c,"#ffffff85");
+  x.fillStyle="#ffc05ce8";for(const [a,b,r,d] of filmCells)x.fillRect(toPoint(a/2,startX),toPoint(b/2,startZ),(r-a+1)*unit/S/2,(d-b+1)*unit/S/2);
+  x.font=small?"bold 50px system-ui":"bold 38px system-ui";x.fillStyle="#bbcede";x.textAlign="center";x.textBaseline="middle";
+  for(let i=0;i<N;i++){
+    x.fillText(g.columns[i],edge+(i+.5)*unit,edge/2);x.fillText(String(i+1),edge/2,edge+(i+.5)*unit);
+  }
+  for(let i=0;i<N*N;i++){
+    const a=i%N,b=Math.floor(i/N),u=edge+a*unit,v=edge+b*unit;
+    x.lineWidth=small?5:3;x.strokeStyle="#aec9e6b0";x.strokeRect(u,v,unit,unit);
+    if(!chosen.has(i))continue;
+    for(const [dx,dy] of [[0,-1],[1,0],[0,1],[-1,0]]){
+      const r=a+dx,s=b+dy;if(r>=0&&r<N&&s>=0&&s<N&&chosen.has(r+s*N))continue;
+      x.lineWidth=6;x.strokeStyle="#65ebcc";x.beginPath();
+      x.moveTo(u+Number(dx>0)*unit,v+Number(dy>0)*unit);
+      x.lineTo(u+Number(dx>=0)*unit,v+Number(dy>=0)*unit);x.stroke();
+    }
+  }
+  const blocked=[];
+  x.textAlign="left";x.font=small?"600 46px system-ui":"600 32px system-ui";
+  for(const [px,pz,name] of landmarks){
+    if(small && !["Shibuya","Harajuku","Shinjuku","Tokyo Tower","Sangenjaya","Shinagawa"].includes(name))continue;
+    const u=toPoint(px/block,startX),v=toPoint(pz/block,startZ);
+    const w=Math.ceil(x.measureText(name).width)+26;
+    const at=[[15,-28],[15,36],[-w-15,-26],[-w-15,31],[-w/2,50]]
+      .map(([a,b])=>[u+a,v+b]).find(([l,h])=>l>edge&&l+w<1800-edge&&h>edge+15&&h<1780-edge&&blocked.every(([a,b,r,d])=>l>r||l+w<a||h-28>d||h+28<b));
+    if(!at)continue;
+    const [l,h]=at;blocked.push([l,h-26,l+w,h+26]);x.fillStyle="#091527e8";x.fillRect(l,h-(small?31:24),w,small?62:48);x.fillStyle="#fff";x.fillText(name,l+13,h);
+    x.beginPath();x.arc(u,v,9,0,2*Math.PI);x.fill();x.strokeStyle="#0c1f2a";x.lineWidth=4;x.stroke();
+  }
+  const row=Math.floor(current/N),col=current%N;
+  x.strokeStyle="#fff";x.lineWidth=5;x.strokeRect(edge+col*unit+5,edge+row*unit+5,unit-10,unit-10);
+  const area=chosen.size*g.size**2/1e6,base=data.fixed+data.reserve,total=base+bytes+halo,remain=data.limit-total;
+  const display=(key,s)=>$("#"+key).textContent=s;
+  display("area",f(area));display("count",chosen.size+t(" squares"," 格")+"  ·  "+set.size+t(" blocks"," 个街块"));
+  display("relative",f(area/(22.66*2.589988110336))+t(" × Manhattan"," 倍曼哈顿"));
+  display("point",addr(current)+"  ·  "+(chosen.has(current)?t("selected","已选中"):t("not selected","未选中")));
+  display("fixed",gb(base));display("detail",gb(bytes));display("halo",gb(halo));display("total","≈ "+gb(total));
+  display("delta",missing?t("Outside index","超出索引"):remain<0?t("Over by ","超出 ")+gb(-remain):t("Free ","余量 ")+gb(remain));
+  $("#delta").className=remain<0||missing?"warn":"ok";
+  display("merge","≈ "+gb(total+data.seed-saved));
+  for(const [k,v] of [["base",base],["core",bytes],["pad",halo]])$("."+k).style.width=(v/Math.max(data.limit,total)*100)+"%";
+  display("confidence",zh?`选区及缓冲共 ${all.size} 个街块，其中 ${known} 个用实测体积，其余按本次构建的 ${data.measured} 个样本估算。${missing?"缺少 "+missing+" 个街块的估价。":""}`:`${known} of ${all.size} blocks including the buffer use measured sizes. Estimates use ${data.measured} measured blocks.${missing?" Missing prices for "+missing+" blocks.":""}`);
+  let preset=0;
+  for(const b of document.querySelectorAll("button[data-n]")){
+    const n=+b.dataset.n;
+    const match=n*n===chosen.size&&[...chosen].every(i=>Math.max(Math.abs(i%N-(N-1)/2),Math.abs(Math.floor(i/N)-(N-1)/2))<n/2);
+    b.setAttribute("aria-pressed",String(match));if(match)preset=n;
+  }
+  display("cmd",!chosen.size?t("Select at least one square.","请先选中一格。"):"npm run streets -- warm --dir="+(data.target||t("YOUR-DIRECTORY","你的安装目录"))+" "+(preset?"--core="+preset:"--zones="+[...chosen].sort((a,b)=>a-b).map(addr).join(",")));
+  $("#copy").disabled=!chosen.size;
+}
+function select(n){
+  chosen.clear();current=(N*N-1)/2;
+  for(let i=0;i<N*N;i++)if(Math.max(Math.abs(i%N-(N-1)/2),Math.abs(Math.floor(i/N)-(N-1)/2))<n/2)chosen.add(i);
+  paint();
+}
+function cell(e){
+  const r=canvas.getBoundingClientRect(),x=Math.floor(((e.clientX-r.left)/r.width*1800-edge)/unit),z=Math.floor(((e.clientY-r.top)/r.height*1800-edge)/unit);
+  return x>=0&&z>=0&&x<N&&z<N?x+z*N:-1;
+}
+function change(i){if(i===-1)return;if(adding)chosen.add(i);else chosen.delete(i);current=i}
+canvas.onpointerdown=e=>{
+  const i=cell(e);if(i<0)return;
+  canvas.setPointerCapture(e.pointerId);painting=true;adding=!chosen.has(i);last=i;change(i);paint();
+};
+canvas.onpointermove=e=>{
+  const i=cell(e);if(i<0||current===i)return;
+  if(painting){
+    const dx=i%N-last%N,dz=Math.floor(i/N)-Math.floor(last/N),n=Math.max(Math.abs(dx),Math.abs(dz));
+    for(let j=1;j<=n;j++)change(last%N+Math.round(dx*j/n)+N*(Math.floor(last/N)+Math.round(dz*j/n)));
+    last=i;
+  }else current=i;
+  paint();
+};
+canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=()=>{painting=false;last=-1};
+canvas.onkeydown=e=>{
+  const {key:k}=e;
+  if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(k))return;
+  e.preventDefault();
+  if(k===" "){adding=!chosen.has(current);change(current)}
+  if(k==="ArrowUp"&&current>=N)current-=N;
+  if(k==="ArrowDown"&&current<N*(N-1))current+=N;
+  if(k==="ArrowRight"&&current%N<N-1)current++;
+  if(k==="ArrowLeft"&&current%N>0)current--;paint();
+};
+document.querySelectorAll("button[data-n]").forEach(b=>b.onclick=()=>select(+b.dataset.n));
+$("#clear").onclick=()=>select(0);
+$("#copy").onclick=async()=>{
+  const s=$("#cmd").textContent;
+  try{await navigator.clipboard.writeText(s);$("#copy").textContent=t("Copied","已复制")}
+  catch{const r=document.createRange();r.selectNodeContents($("#cmd"));const p=getSelection();p.removeAllRanges();p.addRange(r);$("#copy").textContent=t("Press ⌘/Ctrl+C","按 ⌘/Ctrl+C")}
+  setTimeout(()=>{$("#copy").textContent=t("Copy","复制命令")},1800);
+};
+function translate(){
+ document.documentElement.lang=zh?"zh":"en";
+ for(const e of document.querySelectorAll("[data-t]"))e.textContent=e.dataset.t.split("|")[Number(zh)];
+ $("#lang").textContent=t("中文","English");$("#source").textContent=t("Survey ","调查数据 ")+data.source.slice(0,8);
+}
+$("#lang").onclick=()=>{zh=!zh;translate();paint()};
+window.addEventListener("resize",()=>{if(roads.naturalWidth)paint()});
+translate();roads.decode().then(()=>select(data.focusSide));
+</script></html>

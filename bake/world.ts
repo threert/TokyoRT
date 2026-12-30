@@ -1,5 +1,6 @@
 // node bake/world.ts <tiles dir> <out>: the index of what has been baked so far, at any time. `world.json` has what is there from
 // the start: the districts and the quarters. What lies in a quarter, its blocks and cells, is a piece of `index.bin`.
+import { flatMesh as mesh } from "../src/street-format.ts";
 import { crowned } from "./layers.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,9 +15,6 @@ const baked = [...new Map(lines("cells.ndjson").map(c => [`${c.x}_${c.z}`, c])).
 // The parts of a cell that was baked when they had other numbers would be any parts at all: it stands without them.
 const strange = baked.filter(c => !holds(pieces, c.kit)); for (const c of strange) { c.counts = []; c.side = { ...c.side, placed: c.side.bytes, parts: 0 }; }
 if (strange.length) console.warn(`${strange.length} of ${baked.length} cells were baked with another kit and stand without their parts: bake them again`);
-/** Without what follows from the rest. */
-const mesh = ({ name, offset, bytes, center, radius, size, steps }: MeshRecord) => { void name; const r = (v: number) => +v.toFixed(3); /* The errors to the last digit: they are compared with those of the clusters. */ return { offset, bytes, center: center.map(r), radius: r(radius), size: size.map(r), steps: steps.flatMap(s => [s.error, s.clusters, s.vertices, s.refs, s.triangles, s.offset, s.bytes]) }; };
-
 // Room for the parts of the cells that can be near at once: those that begin within so many metres of the eye. The GPU notes for
 // each cluster of each place whether it was seen, so places cost memory. The few eyes that would need more than there is, over
 // the largest lawns and stations, see the furthest cells as one mesh a little sooner.
@@ -60,6 +58,7 @@ const quarters = new Map<string, { cells: any[]; blocks: any[] }>(), of = (x: nu
 for (const { x, z, near, far, leaves, shade, side } of cells) of(x, z, QUARTER / CELL).cells.push({ x, z, near: mesh(near), far: mesh(far), ...(leaves && { leaves: mesh(leaves) }), shade, side });
 for (const a of afar) if (a.level === 1) of(a.x, a.z, QUARTER / BLOCK).blocks.push({ x: a.x, z: a.z, mesh: mesh(a.mesh), ...(a.leaves && { leaves: mesh(a.leaves) }), rays: a.rays });
 const chunks: Buffer[] = []; let offset = 0; const whole = (level: number) => afar.filter(a => a.level === level).map(a => { const node = { x: a.x, z: a.z, mesh: mesh(a.mesh), rays: a.rays }, q = level === 2 ? quarters.get(`${a.x}_${a.z}`) : undefined; if (!q) return node; const b = Buffer.from(JSON.stringify(q)); chunks.push(b); offset += b.length; return { ...node, at: [offset - b.length, b.length] }; });
-const world = { version: 2, near: NEAR, cell: CELL, block: BLOCK, quarter: QUARTER, district: DISTRICT, pieces, crowns, capacity, sizes, districts: whole(3), quarters: whole(2), attribution: new City(tiles).manifest.attribution };
+const towers = ["towers.json", "towers.bin", "towers-rooms.bin"].every(f => existsSync(join(out, f)));
+const world = { version: 2, ...(towers ? { towers: 1 } : {}), near: NEAR, cell: CELL, block: BLOCK, quarter: QUARTER, district: DISTRICT, pieces, crowns, capacity, sizes, districts: whole(3), quarters: whole(2), attribution: new City(tiles).manifest.attribution };
 writeFileSync(join(out, "index.bin"), Buffer.concat(chunks)); writeFileSync(join(out, "world.json"), JSON.stringify(world));
 console.log(`${cells.length} cells of ${baked.length}, ${world.quarters.length} quarters, ${world.districts.length} districts; index ${(offset / 1e6).toFixed(1)} MB, ${((cells.length ? offset / cells.length : 0) / 1e3).toFixed(1)} KB a cell; room for ${capacity.reduce((a, b) => a + b, 0)} parts near, ${(memory / 2 ** 20).toFixed(0)} MB, tight at ${(tight.size / Math.max(1, eye) * 100).toFixed(2)}% of places`);

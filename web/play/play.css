@@ -29,6 +29,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 #places { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-bottom: 12px }
 #places button { text-align: left; padding: 7px 8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #places button:hover { background: #ffffff1f }
+#progress { display:block; width:100%; padding:10px; margin-bottom:10px; border-radius:8px; background:#ffffff18; text-align:left }
+#places span { display:block; margin:3px 0 0 16px; color:#bbccdd; font-size:11px }
 #places small { opacity: .55; margin-right: 8px; font-variant-numeric: tabular-nums }
 dl { display: grid; grid-template-columns: auto 1fr; font-size: 13px }
 dt, dd { padding: 5px 0; border-top: 1px solid #ffffff17 }
@@ -49,6 +51,6 @@ dd { opacity: .8 }
 #sorry p { opacity: .85; margin-top: 8px }
 @media (max-height: 480px) { #native figure { display: none } #native h2 { margin-top: 18px } }
 @media (max-width: 860px), (max-height: 480px) {
-  #app small { display: none } #native { top: 60px; max-height: calc(100vh - 68px) } #place { bottom: auto; top: 56px } #place b { font-size: 17px } #stats { top: 104px; font-size: 10px }
+  #app small { display: none } #native { top: 60px; max-height: calc(100vh - 68px) } #place { bottom: auto; top: 56px } #place b { font-size: 17px } #stats { top: 153px; font-size: 10px }
   #bar { bottom: 30px; right: 12px; max-width: calc(100vw - 24px) } #bar button { padding: 9px 11px; font-size: 12px } #help { bottom: 84px; right: 12px; max-height: calc(100vh - 110px) }
 }

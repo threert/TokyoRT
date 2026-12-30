@@ -1,5 +1,7 @@
 # Status, 28 December 2026
 
+The [native street build](streets.md) adds local generation and a disk budget. The measurements below describe the film and the static website.
+
 ## What there is
 
 - The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather, traffic and people.

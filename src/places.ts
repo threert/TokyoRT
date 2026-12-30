@@ -14,6 +14,10 @@ export const PLACES: Place[] = [
   { name: "東京タワー Tokyo Tower", x: 4300, z: 3640, up: 60, turn: 311, tilt: 12 },
   { name: "東京湾から Over the bay", x: 9795, z: 1342, up: 330, turn: 250, tilt: -3 },
 ];
+/** A pavement outside the film area. The map gives it its own shortcut. */
+export const streetStops: Place[] = [
+  { name: "青山 Aoyama", x: 1241, z: 2650, up: 0, turn: 294, tilt: 3 },
+];
 /** Metres over the ground where the city has no streets yet: from there its blocks look like what they stand for. */
 export const ALOFT = 190;
 /** Quarters of the town, by their middle. */
