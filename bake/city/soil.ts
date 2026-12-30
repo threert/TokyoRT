@@ -6,6 +6,8 @@ import { layer, MARKING } from "../layers.ts";
 import { CELL } from "./data.ts";
 import type { City } from "./data.ts";
 import { placedMesh, type Builder } from "./build.ts";
+import { thresholds } from "./thresholds.ts";
+import { windowLight, lightTreads } from "./window-light.ts";
 import { uneven } from "./craft.ts";
 
 /** What moves on, or has no foot, or lies in the ground: it leaves less, or nothing. (Leaves from afar are a few large ones, that reach the ground where the plant does not.) */
@@ -15,6 +17,8 @@ const LAID = new Set([layer.asphalt, layer.asphaltWorn, layer.paverBlock, layer.
 const S = 0.08, REACH = 0.46, SPLASH = 0.6;
 
 export function soil(b: Builder, city: City, far: Map<string, MeshData>) {
+  const glazing=b.walkLighting?windowLight(b):undefined;
+  if(glazing)lightTreads(b,glazing);
   const { pos, nor, surf, paint, uv, idx, ox, oz } = b, M = 1, N = Math.ceil((CELL + 2 * M) / S), map = new Float32Array(N * N), G = (x: number, z: number) => city.ground(x + ox, z + oz);
   // Stamps of what touches the ground, each as far as its place lets it: water runs one way and brooms come another.
   const R = Math.ceil(REACH / S), stamp = (x: number, z: number, by: number, reach: number) => {
@@ -61,8 +65,29 @@ export function soil(b: Builder, city: City, far: Map<string, MeshData>) {
   for (const t of rest) mine.push(t);
   for (let head = 0; head < mine.length; head++) for (let again = true; again;) { again = false; const t = mine[head]; for (let r = 0; r < 3; r++) if (mids.has(edge(idx[t + r], idx[t + (r + 1) % 3]))) { mine.push(halve(t, r)); again = true; break; } }
   const touched = new Set<number>(); for (const t of mine) for (let k = 0; k < 3; k++) touched.add(idx[t + k]);
+  const use = thresholds(b.placed,b.canopies);
   for (const v of touched) {
     const x = pos[v * 3], z = pos[v * 3 + 2]; let s: number; if (kind[v] === 1) s = at(x, z); else { const n = uneven((x + ox) * 0.45, 0.4, (z + oz) * 0.45, 0.6), t = 1 - Math.max(0, H[v] - 0.13) / (SPLASH * Math.min(1, Math.max(0.35, n * 0.62))); s = t > 0 ? t * t * 0.8 : 0; }
+    if (kind[v] === 1) {
+      const i = v*4, l = surf[i+3];
+      const paved=l===layer.paverBlock||l===layer.paverSlab||l===layer.stonePave;
+      // Private yards are draped at LOT_Y. Exclude lanes, patches and
+      // parking paint. Never claim UVs belonging to another surface.
+      const yard=l===layer.asphaltWorn && Math.abs(H[v]-.1)<.018 && paint[i]===242 && !paint[i+3];
+      if(glazing&&(yard||paved)&&!uv[2*v]&&!uv[2*v+1]) {
+        const {apron,flux}=glazing(x,pos[v*3+1],z);
+        if(yard&&apron>0)uv[2*v]=-apron;
+        if(flux>0)uv[2*v+1]=-Math.sqrt(flux);
+      }
+      if (paved) {
+        const { walked, sheltered, drip } = use(x, pos[v*3+1], z);
+        // The blue paint channel on horizontal paving carries shelter.
+        // A walk polishes stone, and sweeps away dirt left by the building.
+        paint[i+2] = Math.round(255*sheltered);
+        paint[i] = Math.round(paint[i]*(1-0.40*walked));
+        s = Math.min(1, (s*(1-0.54*sheltered)+0.35*drip)*(1-0.81*walked));
+      }
+    }
     if (s < 0.01) continue; paint[v * 4 + 1] = Math.min(255, Math.round(paint[v * 4 + 1] + s * 165)); const dark = 1 - 0.22 * s; for (let k = 0; k < 3; k++) surf[v * 4 + k] = Math.round(surf[v * 4 + k] * dark);
   }
 }

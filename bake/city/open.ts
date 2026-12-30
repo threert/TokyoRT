@@ -98,6 +98,7 @@ export function bands(city: City, x0: number, z0: number): Pt[][] {
 const YELLOW = look(0xe3b112, layer.paint, 0.45), DARK = look(0x1c1d1e, layer.paint, 0.5), WHITE = look(0xf0efea, layer.paint, 0.45), REAR = look(0x9a9f9e, layer.metal, 0.5, 0.5), POST = look(0xb4b8b8, layer.metal, 0.45, 0.6);
 export function openGround(b: Builder, city: City, free: (x: number, z: number, r: number) => boolean, take: (x: number, z: number, r: number) => void) {
   const x0 = b.ox, z0 = b.oz, here = (x: number, z: number) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL;
+  const parking = b.placed.length;
   for (const p of parksIn(city, x0, z0, x0 + CELL, z0 + CELL)) {
     const d = new Dice(p.seed, p.bays), at = (u: number, v: number): Pt => [p.x + p.tx * u + p.nx * v, p.z + p.tz * u + p.nz * v], y = (x: number, z: number) => city.ground(x, z) + 0.1, turn = Math.atan2(p.nx, p.nz), W = p.bays * BAY, full = d.range(0.35, 0.85), flaps = d.chance(0.7), put = (piece: string, u: number, v: number, t = 0, o = {}) => { const [x, z] = at(u, v); if (here(x, z)) b.put(piece, x, y(x, z), z, turn + t, o); };
     for (let k = 0; k < p.bays; k++) {
@@ -110,6 +111,7 @@ export function openGround(b: Builder, city: City, free: (x: number, z: number, 
     const e = p.out > 0 ? W + 0.12 : -0.12; put("open.machine", e, 4.1, p.out > 0 ? -Math.PI / 2 : Math.PI / 2, { tint: d.pick([0xd8b020, 0xd8b020, 0xc8412c, 0x2f6db5]) });
     { const [x, z] = at(e, DEEP + 0.1); if (here(x, z)) board(b, d, x, y(x, z), z, p.tx * p.out, p.tz * p.out, p.bays); }
   }
+  b.trace?.tag(b.placed, parking, { location: "parking" });
   // Squares: nothing in the way of those who walk along the bands.
   const { at, open, a, range: [i0, j0, i1, j1] } = net(city, x0, z0);
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -165,7 +167,7 @@ function kiosk(b: Builder, d: Dice, x: number, y: number, z: number, turn: numbe
   for (const w of [0.8, -0.8]) { const [px, pz] = P(0, w); b.put("in.spots", px, y + H, pz, 0); }
   for (const a of [0, 1, 2, 3]) { const t = turn + a * Math.PI / 2, nx = Math.sin(t), nz = Math.cos(t), out = (a & 1 ? A : B) + 0.421; write(b, { o: [x + nx * out, 0, z + nz * out], tx: nz, tz: -nx, nx, nz }, say, 0, y + H + 0.23, a & 1 ? 1.4 : 2.2, 0.27, { font: 3, look: look(ink, layer.paint, 0.4), raise: 0.012 }); }
   // What does not find room inside stands before it.
-  for (const u of [-1.1, 1.1]) if (d.chance(0.6)) { const [px, pz] = P(u, B + 0.5); b.put(d.pick(["in.wagon", "foot.pots2", "prop.aboard"]), px, y, pz, turn); }
+  for (const u of [-1.1, 1.1]) if (d.chance(0.6)) { const [px, pz] = P(u, B + 0.5); b.put(d.pick(["in.wagon", "foot.pots2", "in.wagon2"]), px, y, pz, turn); }
 }
 const wave = (x: number, z: number) => Math.sin(x * 0.71 + 1.7 * Math.sin(z * 0.37)) * Math.sin(z * 0.83 + 1.3 * Math.sin(x * 0.29));
 /** How well the grass stands, 0 to 1. */

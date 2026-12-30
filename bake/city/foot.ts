@@ -19,6 +19,65 @@ export type FootStyle = { kind: FootKind; wall: Look; foot: Look; trim: Look; fr
 /** What `face` found on each wall near the ground: openings that reach it, doors, and stretches that parts stand on. */
 export type Marks = { /** Every opening: from, to, sill, head. */ holes: Map<Facet, [number, number, number, number][]>; gaps: Map<Facet, Pt[]>; doors: { f: Facet; u: number; w: number; out: number }[]; taken: Map<Facet, Pt[]> };
 export const marks = (): Marks => ({ holes: new Map(), gaps: new Map(), doors: [], taken: new Map() });
+
+type Strip = Pick<Facet,"x"|"z"|"tx"|"tz"|"w">;
+type Opening = [number,number,number,number];
+/** Survey buildings can have two overlapping skins just a few
+ * centimetres apart. The skirting on either one must respect the
+ * openings in both, including the part around a recessed step. */
+export function skirtingCuts(f:Strip,holes:ReadonlyMap<Strip,Opening[]>){
+  const out=[...(holes.get(f)??[])];
+  for(const [g,list] of holes){
+    if(g===f || !list.length)continue;
+    const dot=f.tx*g.tx+f.tz*g.tz;
+    if(Math.abs(dot)<.996)continue;
+    const x=g.x-f.x,z=g.z-f.z,at=x*f.tx+z*f.tz;
+    const offset=z*f.tx-x*f.tz,rate=g.tz*f.tx-g.tx*f.tz;
+    // Two outlines can agree at the corner, then separate by several
+    // decimetres over a long frontage. Require a common end of their
+    // overlap and a shallow angle. Keep detached, parallel walls intact.
+    const start=Math.max(0,Math.min(at,at+dot*g.w)),end=Math.min(f.w,Math.max(at,at+dot*g.w));
+    const gap=(u:number)=>Math.abs(offset+rate*(u-at)/dot);
+    const paired=end-start>4 && Math.abs(rate)<.025 && Math.min(gap(start),gap(end))<.055;
+    const duplicate:Opening[]=[];
+    for(const [l,r,b,t] of list){
+      const a=Math.max(0,at+Math.min(dot*l,dot*r)),c=Math.min(f.w,at+Math.max(dot*l,dot*r));
+      if(c<=a || gap((a+c)*.5)>(paired ? .52 : .225))continue;
+      out.push([a,c,b,t]);
+      if(paired&&gap((a+c)*.5)>.085)duplicate.push([a,c,b,t]);
+    }
+    // A narrow pier between adjoining shops has its own base. A second
+    // copy on the diverging outer skin would leave an isolated bollard.
+    duplicate.sort((p,q)=>p[0]-q[0]);
+    for(let i=1;i<duplicate.length;i++){
+      const [,l,b,t]=duplicate[i-1],[r,,B,T]=duplicate[i];
+      if(l<r&&r-l<.29&&Math.min(t,T)-Math.max(b,B)>1.4)
+        out.push([l,r,Math.max(b,B),Math.min(t,T)]);
+    }
+  }
+  return out;
+}
+/** The distance recorded on the rounded rail includes the arc along
+ * a corner, while shop dimensions run along the straight wall. Convert
+ * from one to the other by projecting the jamb on the actual segments.
+ * Unwrap the seam of a closed path against the unrounded distance. */
+export function railStation(path:Rail,total:number,f:Strip,start:number,u:number){
+  const x=f.x+u*f.tx,z=f.z+u*f.tz,expected=start+u;
+  let answer=expected,best=Infinity;
+  for(const [i,j] of path.spans){
+    const a=path.points[i],c=path.points[j],dx=c.x-a.x,dz=c.y-a.y,dd=dx*dx+dz*dz;
+    if(dd<1e-12)continue;
+    const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.y)*dz)/dd));
+    const d=(x-a.x-t*dx)**2+(z-a.y-t*dz)**2;
+    const extent=c.at-a.at+(path.closed&&c.at<a.at-1e-6?total:0);
+    let point=a.at+t*extent;
+    if(path.closed && total>0)point+=Math.round((expected-point)/total)*total;
+    const score=d+.000001*(point-expected)**2;
+    if(score<best){best=score;answer=point;}
+  }
+  return Math.abs(answer-expected)<1e-6?expected:answer;
+}
+
 export const mark = (m: Map<Facet, Pt[]>, f: Facet, a: number, c: number) => { const l = m.get(f); if (l) l.push([a, c]); else m.set(f, [[a, c]]); };
 
 // ---- paths
@@ -86,7 +145,10 @@ export function feet(b: Builder, city: City, q: Building, s: FootStyle, v: Volum
   for (const { path, list: walls } of list) {
     const from: number[] = []; let total = 0; for (const f of walls) { from.push(total); total += f.w; }
     // Along a slope the top of the foot goes down in steps, each as long as the street lets it.
-    const holes = walls.flatMap((f, i) => (m.holes.get(f) ?? []).map(([a, c, y0, y1]) => [from[i] + a, from[i] + c, y0, y1])), most = v.y1 - 0.4, runsAt: { a: number; c: number; y: number }[] = [];
+    const holes = walls.flatMap((f, i) => {
+      const project=(u:number)=>railStation(path,total,f,from[i],u);
+      return skirtingCuts(f,m.holes).map(([a,c,y0,y1])=>[project(a),project(c),y0,y1]);
+    }), most = v.y1 - 0.4, runsAt: { a: number; c: number; y: number }[] = [];
     { const k = Math.max(1, Math.round(total / 0.5)), hs = Array.from({ length: k }, (_, i) => { const [x, z, nx, nz] = locate(path, (i + 0.5) * total / k); return Math.min(most, Math.max(q.base, floor(city, x + nx * 0.4, z + nz * 0.4))); }); let i0 = 0, lo = hs[0], hi = hs[0];
       for (let i = 1; i <= k; i++) { const l = Math.min(lo, hs[i] ?? 0), h = Math.max(hi, hs[i] ?? 0); if (i === k || (h - l > 0.34 && (i - i0) * total / k > 1.4)) { runsAt.push({ a: i0 * total / k, c: i * total / k, y: hi }); i0 = i; lo = hi = hs[i]; } else { lo = l; hi = h; } } }
     let rise = tall; for (const s of runsAt) for (const o of holes) if (o[0] < s.c && o[1] > s.a && o[2] > s.y + 0.2) rise = Math.min(rise, o[2] - s.y - 0.05);

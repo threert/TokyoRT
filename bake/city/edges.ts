@@ -126,7 +126,13 @@ export function guard(b: Builder, s: Finish, f: Facet, g: Facet, y: number, d: D
   const what = d.weigh([[2, "steel"], [o.cars ? 2 : 0.6, "stripes"], [2, "stone"], [1.4, "rubber"]] as const);
   if (what === "steel") { both(0.12, 0.06, 1.15, 0.042, ZINC); for (const v of [0.24, 0.6, 1.0]) for (const [q, u] of [[f, f.w - bend - 0.085], [g, bend + 0.085]] as const) b.bar([spot(q, u, y + v, more + 0.036), spot(q, u, y + v, more + 0.05)], 0.009, ZINC, 6); }
   else if (what === "stripes") for (let i = 0; i < 7; i++) both(0.14, 0.12 + i * 0.13, 0.12 + (i + 1) * 0.13 - 0.001, 0.034, i % 2 ? look(0x232425, layer.paint, 0.7) : look(0xe6b417, layer.paint, 0.6), 0);
-  else if (what === "stone") { const k = d.range(0.42, 0.75); both(0.34, -0.3, k, 0.085, s.stone, 0.03); both(0.3, k, k + 0.05, 0.05, toned(s.stone, 0.9), 0.015); }
+  else if (what === "stone") {
+    const k=d.range(.42,.75);
+    const free=(q:Facet,side:number)=>o.clear(q,side>0?bend+.2:q.w-bend-.2,.156,y+.08,y+k+.05);
+    const a=free(f,-1)?.34:.132,c=free(g,1)?.34:.132;
+    bent(b,f,g,a,y-.3,y+k,.085+more,s.stone,.03,c);
+    bent(b,f,g,a-.04,y+k,y+k+.05,.05+more,toned(s.stone,.9),.015,c-.04);
+  }
   else { both(0.12, 0.2, 0.95, 0.045, look(0x2d2e30, layer.paint, 0.85), 0.016); for (const v of [0.42, 0.72]) both(0.121, v, v + 0.06, 0.047, look(0xe6c21a, layer.paint, 0.5), 0.002); }
   // On one of the two walls: the block's plate, a box with its pipe, bills one over the other.
   const [q, sign] = d.chance(0.5) ? [f, -1] as const : [g, 1] as const, U = (a: number) => sign < 0 ? q.w - bend - a : bend + a, at: Frame = { o: [q.x, 0, q.z], x: [q.tx, 0, q.tz], y: [0, 1, 0], z: [q.nx, 0, q.nz] }, on = (w: number) => ({ o: [q.x + q.nx * w, 0, q.z + q.nz * w] as V3, tx: q.tx, tz: q.tz, nx: q.nx, nz: q.nz });

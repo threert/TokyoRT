@@ -9,6 +9,8 @@ import { bare, fields, type Dress, type Front } from "./dress.ts";
 import { louvres } from "./facade.ts";
 import { hall, type Rooms } from "./interior.ts";
 import { name } from "./signs.ts";
+import { doorDecals } from "./paper.ts";
+import { shutterFittings } from "./shutter.ts";
 import { write } from "./text.ts";
 
 type Opening = { u0: number; u1: number; y0: number; y1: number; depth: number; back?: Look };
@@ -45,7 +47,11 @@ export function wayside(b: Builder, F: Front, d: Dress, openings: Opening[], put
       } else if (what === "louvre") {
         const L = l + 0.22, R = l + bay - 0.22, v0 = Math.max(y0 + 0.05, g + 0.35), v1 = r1 - 0.2; if (R - L < 0.8 || v1 - v0 < 0.8 || !F.clear(L, R, v0, v1)) continue; cut(L, R, v0, v1, 0.32, DARK); louvres(b, f, L, R, v0, v1, o.id); b.sweep(rail([[L, v0], [L, v1], [R, v1], [R, v0]], { closed: true }), CASE, frame, { at });
       } else if (what === "shutter") {
-        const W = Math.min(bay - 0.4, 3.6), H = Math.min(2.6, r1 - g - 0.2), m = W > 3 ? 1 : 1; if (H < 2 || !F.clear(u - W / 2, u + W / 2, g + 0.02, g + H)) continue; put("shop.shutter", u, g + 0.01, -0.12, { sx: W / 2.6 / m, sy: H / 2.6, tint: e.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92]) }); cut(u - W / 2, u + W / 2, g + 0.01, g + H, 0.16);
+        const W = Math.min(bay - 0.4, 3.6), H = Math.min(2.6, r1 - g - 0.2);
+        if (H < 2 || !F.clear(u - W / 2, u + W / 2, g + 0.02, g + H)) continue;
+        put("shop.shutter", u, g + 0.01, -0.12, { sx: W / 2.6, sy: H / 2.6, tint: e.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92]) });
+        shutterFittings(b,{...f,o:at.o},u,g+0.01,-0.12,W,H);
+        cut(u - W / 2, u + W / 2, g + 0.01, g + H, 0.16);
       }
     }
   }
@@ -53,9 +59,20 @@ export function wayside(b: Builder, F: Front, d: Dress, openings: Opening[], put
 
 /** The way up, at the foot of the tower that has the stairs and lifts: doors of glass in a frame of stone, a roof over them, and who is on which floor. */
 export function lobby(b: Builder, f: Front["f"], openings: Opening[], put: Put, o: { id: number; top: number; levels: number; trim: Look; earth: (u: number, half: number) => number; /** Nothing hangs there. */ clear: Front["clear"]; /** Whether a place lies in the building, and the rooms that it has. */ free: (x: number, z: number) => boolean; rooms: Rooms }): { u: number; w: number } | undefined {
-  const d = new Dice(o.id, 223), u = f.w / 2, g = o.earth(u, 0.8) + 0.035, W = Math.min(1.9, f.w - 0.95), H = Math.min(2.6, o.top - g - 0.2); if (W < 0.95 || H < 2.05) return undefined;
-  const at: Frame = { o: [f.x, 0, f.z], x: [f.tx, 0, f.tz], y: [0, 1, 0], z: [f.nx, 0, f.nz] }, q = (a: number, w: number): [number, number] => [f.x + f.tx * (u + a) + f.nx * w, f.z + f.tz * (u + a) + f.nz * w], L = u - W / 2, R = u + W / 2, tone = d.pick(METALS), s = W / 2, sy = H / 2.7, y = g + 0.02;
-  openings.push({ u0: L, u1: R, y0: y, y1: y + H, depth: 0.15, back: hall(b, f, u, W, y, H, new Dice(o.id, 295), o.free, o.rooms) ? undefined : look(d.pick([0xf0e2c8, 0xe9e6dc, 0xd9e2e4]), EMISSIVE, 0.5, 0.16) }); put("door.auto", u, y, -0.08, { sx: s, sy, tint: tone }); for (const e of [-1, 1]) put("glass.pane", u + e * 0.475 * s, y + 1.07 * sy, -0.115, { sx: 0.89 * s, sy: 2.02 * sy }); put("glass.pane", u, y + 2.46 * sy, -0.12, { sx: 1.92 * s, sy: 0.36 * sy });
+  const d = new Dice(o.id,223), u = f.w/2, g = o.earth(u,0.8)+0.035, y = g+0.02;
+  const width = Math.min(1.9,f.w-0.95), height = Math.min(2.6,o.top-g-0.2);
+  if (width < 0.95 || height < 2.05) return;
+  const glazed = hall(b,f,u,width,y,height,new Dice(o.id,295),o.free,o.rooms);
+  // Where the lift has no visible lobby, use a solid access door.
+  const W = glazed ? width : Math.min(1.05,width), H = glazed ? height : Math.min(2.22,height);
+  const at: Frame = { o: [f.x, 0, f.z], x: [f.tx, 0, f.tz], y: [0, 1, 0], z: [f.nx, 0, f.nz] }, q = (a: number, w: number): [number, number] => [f.x + f.tx * (u + a) + f.nx * w, f.z + f.tz * (u + a) + f.nz * w], L = u - W / 2, R = u + W / 2, tone = d.pick(METALS), s = W / 2, sy = H / 2.7;
+  openings.push({ u0: L, u1: R, y0: y, y1: y + H, depth: 0.15 });
+  if (glazed) {
+    put("door.auto", u, y, -0.08, { sx: s, sy, tint: tone });
+    doorDecals(b,{...f,o:[f.x,0,f.z]},u,y,-0.08,s,sy);
+    for (const e of [-1, 1]) put("glass.pane", u + e*0.475*s, y + 1.07*sy, -0.115, { sx: 0.89*s, sy: 2.02*sy });
+    put("glass.pane", u, y + 2.46*sy, -0.12, { sx: 1.92*s, sy: 0.36*sy });
+  } else put("door.steel", u, y, -0.12, { sx: W/0.94, sy: H/2.12, tint: tone });
   b.sweep(rail([[L, g - 0.2], [L, y + H], [R, y + H], [R, g - 0.2]]), rail([[0, -0.02], [0, 0.05], [0.03, 0.08], [0.15, 0.08], [0.18, 0.05], [0.18, -0.01]], { radius: i => i > 0 && i < 5 ? 0.01 : 0 }), o.trim, { at });
   if (o.clear(L - 0.3, R + 0.3, y + H + 0.2, y + H + 0.5)) {
     b.sweep(rail([q(-W / 2 - 0.3, -0.02), q(-W / 2 - 0.3, 0.8), q(W / 2 + 0.3, 0.8), q(W / 2 + 0.3, -0.02)], { radius: 0.06, tolerance: 0.003 }), rail([[-0.82, 0.12], [0, 0.09], [0, -0.03], [-0.82, -0.03]], { radius: 0.016 }), look(tone, layer.paint, 0.45), { at: { o: [0, y + H + 0.3, 0], x: [1, 0, 0], y: [0, 0, 1], z: [0, 1, 0] } });

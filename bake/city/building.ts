@@ -1,6 +1,10 @@
 // A building: its body, cut and stepped as the street has them; walls opened for windows; piers, bands and mouldings that
 // run round its corners in one piece; parts of the kit hung on it; a roof with what stands on roofs. What it looks like
 // follows from its use, height and the dice. No wall meets another in a bare edge, and nothing ends where a corner is.
+import { wallSurvey } from "../../src/elevations.ts";
+import { DISPLAY_GLASS, DINING_GLASS, dumplingShop, storefrontGlass } from "../../src/glazing.ts";
+import { elevation } from "./elevation.ts";
+import { cornerPassage, doorReservations, occludedApproach, protectShopReturn } from "./doorway.ts";
 import earcut from "earcut";
 import { feet, mark, marks, porch, splash, type FootKind, type Marks } from "./foot.ts";
 import { rail } from "@threert/sculpt";
@@ -9,10 +13,24 @@ import { EMISSIVE, FACADE, layer } from "../layers.ts";
 import { encode } from "../wall-code.ts";
 import { Builder, glassOf, look, raise, type Look, type V3 } from "./build.ts";
 import { behind, type Behind } from "./behind.ts";
-import { room, tradeOf, trading, type Rooms } from "./interior.ts";
+import { rearAisle, room, shopAccess, shopPlan, tradeOf, trading, type Rooms } from "./interior.ts";
 import { finned, fins, hexOf, hoarding, louvres, nameOf, nameplate, panelled, share, tall as opening, told, type Fact, type Fins, type Panels } from "./facade.ts";
 import { board, colours, fontFor, formFor, tenants } from "./signs.ts";
+import { lobbyFront, shopFittings, splitCovers } from "./frontage.ts";
+import { arcade, type Stair } from "./arcade.ts";
+import { shutterFittings } from "./shutter.ts";
+import { fitPortal,storeFinish } from "./portal.ts";
+import { smallKitchen } from "./eatery.ts";
+import { doorFinish, shopDoor } from "./shop-door.ts";
+import { noren } from "./noren.ts";
+import { graniteBase, shopSteps, type Notch } from "./stoop.ts";
 import { boardOf } from "./stands.ts";
+import { windowNotice } from "./notices.ts";
+import { doorDecals } from "./paper.ts";
+import { cafeKind } from "./cafe-plan.ts";
+import { cuisine } from "./samples.ts";
+import { tenantTrade } from "./tenants.ts";
+import { broadShop, signedReturns, tenantSign } from "./shop-signs.ts";
 import { Dice, LOT, ROAD, type Building, type City } from "./data.ts";
 import { BAGS, floor } from "./street.ts";
 import { lay, pitched } from "./roof.ts";
@@ -24,6 +42,12 @@ import { adorn, dressed, fill, hungOn, surround, trade as commerce, type Dress, 
 import { boxes, coreOf, gallery, loggia, portal, scheme, skinned, STAIR, stairwell, strong, type Scheme, type Skin } from "./front.ts";
 import { attire } from "./colour.ts";
 import { lobby, wayside } from "./low.ts";
+import { showFloors } from "./show-floors.ts";
+import { fullStore } from "../../src/survey/shopfronts.ts";
+import { footwear } from "./shoes.ts";
+import { cargo,receiving } from "./receiving.ts";
+import { adWindow } from "./window-ad.ts";
+import type { ShopWindow } from "./merchandise.ts";
 import { corner, goods } from "./shopfront.ts";
 import { pictured } from "../kit/interior.ts";
 import { CALM, POSTERS } from "../layers.ts";
@@ -75,29 +99,40 @@ function sloping(q: Building): number {
 /** What was built, for whoever wants to count. */
 export const PLANS: { id: number; x: number; z: number; h: number; kind: string; order: string; was: string; plan: string; suit: string; wall: readonly number[]; front?: Facet; stair: boolean; roof: string }[] = [];
 export function building(b: Builder, city: City, q: Building) {
+  const begin = b.placed.length;
   const dice = new Dice(q.id, 11), view = outlook(q, city), style = choose(q, city, view, dice, told(city, q), commerce(city, q)), all = q.height < 1.8 ? [] : volumes(q, city, style.shape, new Dice(q.id, 23));
   if (!all.length || !all[0].facets.length) { roofs(b, city, q, deck(q), dice, undefined, []); return; }
   const walls = all.filter(v => v.role === "body" || v.role === "top").flatMap(v => v.facets), main = walls.filter(f => f.street > 0.5).sort((a, c) => c.street * c.w - a.street * a.w)[0];
+  const measured = new Map<Facet, NonNullable<ReturnType<typeof wallSurvey>>>();
+  for (const f of walls) {
+    const e = wallSurvey(f);
+    if (e) measured.set(f, e);
+  }
   // A roof over the shops would go through a board that hangs there.
   if (style.canopy) { const y = style.levels[1]; for (const f of walls) if (f.street > 0.5 && city.around(f.x - 2, f.z - 2, f.x + 2, f.z + 2, f.w).some(t => t.signs.some(g => { const dx = g.x - f.x, dz = g.z - f.z, u = dx * f.tx + dz * f.tz, o = dx * f.nx + dz * f.nz; return u > -1.2 && u < f.w + 1.2 && Math.abs(o) < 1.2 && g.y - g.h / 2 < y + 0.3 && g.y + g.h / 2 > y - 0.25; }))) { style.canopy = 0; break; } }
   // One in some sixty is in repair, and stands in a scaffold.
-  const mend = new Dice(q.id, 185), hurt = (style.kind === "zakkyo" || style.kind === "office" || style.kind === "ribbon" || style.kind === "flats") && q.height > 9 && q.height < 48 && !!main && !main.outline && mend.chance(1 / 60) && !walls.some(f => hungOn(city, f).length);
+  const mend = new Dice(q.id, 185), hurt = !measured.size && (style.kind === "zakkyo" || style.kind === "office" || style.kind === "ribbon" || style.kind === "flats") && q.height > 9 && q.height < 48 && !!main && !main.outline && mend.chance(1 / 60) && !walls.some(f => hungOn(city, f).length);
   if (hurt) { style.repair = true; style.plan = { ...style.plan, kind: "none", boxes: 0, stair: undefined }; style.canopy = 0; }
   const was = style.plan.kind; if (style.plan.kind === "gallery" && walls.some(f => f.street > 0.4 && hungOn(city, f).some(g => g[3] > style.levels[style.plan.from]))) style.plan = { ...style.plan, kind: style.kind === "zakkyo" || style.kind === "office" ? "loggia" : "none", rail: style.plan.rail === "rods" ? "bars" : style.plan.rail, d: 1.2 };
   const count = (roof: string) => { if (process.env.PLANS) PLANS.push({ id: q.id, x: q.x, z: q.z, h: q.height, kind: style.kind, order: style.order, was, plan: style.plan.kind, suit: style.dress.suit, wall: style.wall.tint, front: main, stair: style.plan.stair !== undefined, roof: style.repair ? "repair" : style.decked ? "deck" : roof }); };
   let above = "";
   // On the longest face that has room, if none looks on a street.
   const front = main ?? [...walls].sort((a, c) => Math.min(c.gap, 6) * c.w - Math.min(a.gap, 6) * a.w)[0], rooms: Rooms = [], spots = marks();
+  const approaches = measured.size>1 ? doorReservations(measured.values()) : undefined;
   for (const v of all) {
     const s = v.role === "core" || v.role === "house" ? { ...style, wall: v.role === "core" ? style.accent : style.wall, foot: v.role === "core" ? style.accent : style.wall } : style;
-    for (const f of v.facets) face(b, city, q, flank(q, s, v, f, front), v, f, f === front || (f.street > 0.5 && (f.w > 1.7 || !!f.curved)), f === front, dice, rooms, spots);
-    mouldings(b, s, v, q);
+    for (const f of v.facets) {
+      const e = measured.get(f);
+      if (e) elevation(b, city, q, f, e, rooms, approaches?.(e));
+      else face(b, city, q, flank(q, s, v, f, front), v, f, f === front || (f.street > 0.5 && (f.w > 1.7 || !!f.curved)), f === front, dice, rooms, spots);
+    }
+    if (!v.facets.some(f => measured.has(f))) mouldings(b, s, v, q);
   }
   const kind: FootKind = style.kind === "house" || style.kind === "hall" || style.kind === "glass" ? style.kind : style.kind === "flats" || style.kind === "hotel" ? "flats" : style.kind === "zakkyo" ? "zakkyo" : style.kind === "tower" ? "glass" : "office";
-  const proud = new Map<Volume, number>(); for (const v of all) if (v.role === "body" || v.role === "core" || v.role === "top") proud.set(v, feet(b, city, q, { kind, wall: style.wall, foot: v.role === "core" ? style.accent : style.foot, trim: style.trim, frame: style.frame, pipe: style.pipe, shop: style.shop }, v, spots));
+  const proud = new Map<Volume, number>(); for (const v of all) if (!v.facets.some(f => measured.has(f)) && (v.role === "body" || v.role === "core" || v.role === "top")) proud.set(v, feet(b, city, q, { kind, wall: style.wall, foot: v.role === "core" ? style.accent : style.foot, trim: style.trim, frame: style.frame, pipe: style.pipe, shop: style.shop }, v, spots));
   // Corners: something along them, something at their foot.
   if (style.kind !== "house") for (const v of all) if (v.role === "body" || v.role === "top" || v.role === "core") for (const f of v.facets) {
-    const g = f.next; if (!g || g === f || f.curved || g.curved || f.a1 < 0.35 || f.r1 > 0.6 || Math.max(f.street, g.street) < 0.2 && Math.max(f.gap, g.gap) < 2) continue; if (f.covered.some(c => c[1] > f.w - 0.3) || g.covered.some(c => c[0] < 0.3)) continue;
+    const g = f.next; if (!g || measured.has(f) || measured.has(g) || g === f || f.curved || g.curved || f.a1 < 0.35 || f.r1 > 0.6 || Math.max(f.street, g.street) < 0.2 && Math.max(f.gap, g.gap) < 2) continue; if (f.covered.some(c => c[1] > f.w - 0.3) || g.covered.some(c => c[0] < 0.3)) continue;
     const P = post(f, f.w), Q = post(g, 0), y0 = Math.max(P[0], Q[0]), y1 = Math.min(P[1], Q[1]); if (y1 - y0 < 0.6) continue; const body = Math.abs(y0 - q.base) < 1.2, e = f.nx + g.nx, w = f.nz + g.nz, l = Math.hypot(e, w) || 1; angle(b, style.finish, f, g, y0 + (body ? 0.7 : 0.02), y1 + (v.ring ? style.edge * 0.98 : 0), style.window === "win.curtain" || style.window === "win.fin" ? 0.13 : 0.24, v.role === "core" ? style.accent : style.wall, v.role === "core" ? style.accent : style.foot, body ? style.levels[Math.max(1, style.podium)] : y0);
     if (!BARE && style.order === "bands" && v.role !== "core" && [f, g].every(h => h.street > 0.4 || h.gap > 5)) for (let k = Math.max(1, style.podium); k < style.levels.length - 1; k++) { const y = style.levels[k]; if (y > y0 + 0.5 && y < y1 - 0.8) bent(b, f, g, style.band.d + 0.09, y - HEAD + 0.02, y + SILL - 0.02, style.band.d + 0.016, style.finish.metal, 0.004); }
     if (!body || Math.max(f.street, g.street) < 0.4) continue; const y = floor(city, g.x + e / l * 0.45, g.z + w / l * 0.45), d = new Dice(q.id, Math.round(g.x * 4), Math.round(g.z * 4), 193), done = Math.abs(y - y0) < 1.6 && !BARE; b.corners.push({ at: [g.x + e / l * 0.1, y, g.z + w / l * 0.1], done });
@@ -105,12 +140,13 @@ export function building(b: Builder, city: City, q: Building) {
   }
   roofs(b, city, q, deck(q), dice, style, all); for (const lay of style.later) lay();
   if (style.repair) { const sheet = mend.pick([0xe9ebea, 0xe9ebea, 0xb9c3c9, 0x7f97ad, 0x6d7a70]), open = mend.chance(0.35); for (const v of all) if (v.role === "body") for (const f of v.facets) if (!f.curved && !f.outline && f.w > 2.2 && (f.street > 0.3 || f.gap > 2)) { const from = f.a0 > 0.3 ? 0 : 0.05, to = f.w + (f.a1 > 0.3 ? 1.22 : -0.05); let y = Infinity; for (let u = from; u <= to; u += 1) y = Math.min(y, floor(city, f.x + f.tx * u + f.nx * 0.8, f.z + f.tz * u + f.nz * 0.8)); scaffold(b, { x: f.x + f.tx * from, z: f.z + f.tz * from, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, to - from, Math.max(y, f.y0 - 1.5) + 0.01, f.y1 + Math.min(1, style.edge), mend, { sheet, open, banner: f === main }); } }
-  if (main && style.kind !== "house" && style.kind !== "hall" && q.height > 11) {
+  if (!measured.size && main && style.kind !== "house" && style.kind !== "hall" && q.height > 11) {
     const d = new Dice(q.id, 91), n = style.levels.length - 1, top = main.y1, high = top + style.edge - (style.cornice ? 0.35 : 0.06) - (style.dress.frieze && style.dress.suit === "classic" ? 0.36 : 0), low = Math.abs(top - q.base - q.height) < 0.4 ? top - (style.order === "bands" ? HEAD : style.kind === "glass" || style.kind === "tower" ? -0.1 : 0.4) : top - 0.2, name = nameOf(q, style.fact, d), hung = city.around(main.x - 2, main.z - 2, main.x + 2, main.z + 2, main.w).some(t => t.signs.some(g => { const dx = g.x - main.x, dz = g.z - main.z, u = dx * main.tx + dz * main.tz; return u > -1 && u < main.w + 1 && Math.abs(dx * main.nx + dz * main.nz) < 1.2 && g.y + g.h / 2 > low; }));
     const said = name && city.around(main.x - 30, main.z - 30, main.x + 30, main.z + 30, 10).some(t => t.signs.some(g => g.text && (g.text.includes(name.slice(0, 4)) || name.includes(g.text)) && Math.hypot(g.x - main.x, g.z - main.z) < 45));
     if (name && !said && !hung && !main.outline && n > 2) nameplate(b, main, name, style.wall, low, high, (style.order === "bands" ? 0.01 : 0) + (style.fins ? style.fins.d + 0.02 : style.finish.crown === "blades" ? 0.11 + style.finish.out * 0.8 : 0.065), d);
     if (style.kind !== "flats" && style.kind !== "tower" && q.height > 14 && q.height < 52 && !hung && !style.decked && !style.repair && d.chance(0.22 + style.busy * 0.5) && hoarding(b, city, walls, q.base + q.height, d)) above = "board";
   }
+  b.trace?.tag(b.placed, begin, { use: style.kind });
   count(above);
 }
 
@@ -166,7 +202,7 @@ export function distant(b: Builder, city: City, q: Building) {
   if (style.kind !== "house" && q.height > 6) {
     const walls = all.flatMap(v => v.role === "body" || v.role === "top" ? v.facets : []), taken = (y: number) => (x: number, z: number) => all.some(v => v.ring && v.y0 > y - 0.5 && v.y1 > y + 0.5 && [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([a, c]) => inside(v.ring!, x + a, z + c)));
     const some = new Builder(b.ox, b.oz); for (const v of all) if (v.ring && (v.role === "body" || v.role === "top") && (v.role === "top" || !all.some(o => o.role === "top")) && !q.surfaces.length) equip(some, city, q, style, { ring: v.ring, y: v.y1 }, walls, new Dice(q.id, 7), taken(v.y1));
-    for (const r of q.surfaces) if (r.roof && r.rings[0].length >= 12) { const R = r.rings[0], ring: Pt[] = []; let lo = Infinity, hi = -Infinity; for (let i = 0; i < R.length; i += 3) { ring.push([R[i], R[i + 2]]); lo = Math.min(lo, R[i + 1]); hi = Math.max(hi, R[i + 1]); } if (hi - lo < 0.25 && Math.abs(areaOf(ring)) > 60) equip(some, city, q, style, { ring, y: hi }, [], new Dice(q.id, Math.round(hi * 3), 7), () => false); }
+    onSurveyedRoofs(some, city, q, style);
     for (const p of some.placed) { const o = BOXES[p.piece]; if (!o) continue; const [w, h, d, tint] = o, c = Math.cos(p.turn), s = Math.sin(p.turn), at = (u: number, y: number, v: number): V3 => [p.x + b.ox + u * w / 2 * c + v * d / 2 * s, p.y + y * h, p.z + b.oz - u * w / 2 * s + v * d / 2 * c], m = look(tint, layer.paint, 0.55); if (h < 0.7 && p.piece !== "roof.solar") continue;
       for (const [u, v] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const [A, B] = v ? [[-v, v], [v, v]] : [[u, u], [u, -u]]; b.quad(at(A[0], 0, A[1]), at(B[0], 0, B[1]), at(B[0], 1, B[1]), at(A[0], 1, A[1]), m); } b.quad(at(-1, 1, 1), at(1, 1, 1), at(1, 1, -1), at(-1, 1, -1), p.piece === "roof.condenser" ? { ...m, tint: [96, 98, 98] } : m); }
   }
@@ -289,6 +325,7 @@ type Put = (piece: string, u: number, y: number, w: number, more?: PutMore) => v
 type Open = (piece: string, u: number, y: number, sx: number, sy: number, depth: number, tint?: number, room?: number) => boolean;
 
 function face(b: Builder, city: City, q: Building, s: Style, v: Volume, f: Facet, street: boolean, front: boolean, dice: Dice, rooms: Rooms, spots: Marks) {
+  const firstOnWall = b.placed.length, stairs: Stair[] = [];
   const openings: Opening[] = [], turn = Math.atan2(-f.tz, f.tx), tall = f.y1 - f.y0, c0 = f.r0 * Math.tan(Math.abs(f.a0)), c1 = f.r1 * Math.tan(Math.abs(f.a1)), m0 = f.curved ? 0.03 : c0 + 0.1, m1 = f.curved ? 0.03 : c1 + 0.1;
   const at = (u: number, w: number): Pt => [f.x + f.tx * u + f.nx * w, f.z + f.tz * u + f.nz * w];
   const used: [number, number, number, number][] = [], put: Put = (piece, u, y, w, more = {}) => { const [x, z] = at(u, w); b.put(piece, x, y, z, turn, piece.startsWith("win.") ? { seed: s.behind(x, y, z), ...more } : more); if (w > -0.05) { const [hw, h] = HUNG.find(([n]) => piece.startsWith(n))?.[1] ?? [0, 0]; if (h) used.push([u - hw, u + hw, y - 0.1, y + h * (more?.sy ?? 1)]); } if (y < f.y0 + 0.9 && w > -0.05 && /^(ac|box\.(gas|heater)|prop|stair|pipe\.duct|lamp)/.test(piece)) { const half = piece.startsWith("stair") ? 1.6 : piece.startsWith("box.gas") ? 0.25 : 0.5; mark(spots.taken, f, u - half, u + half); } };
@@ -308,6 +345,7 @@ function face(b: Builder, city: City, q: Building, s: Style, v: Volume, f: Facet
     return true;
   };
   const n = s.levels.length - 1, whole = [m0 + (f.curved ? 0 : 0.18), f.w - m1 - (f.curved ? 0 : 0.18)], broad = whole[1] - whole[0], ground = f.y0 < s.levels[0] + 1.2, panes: Pane[] = [], glaze: [number, number, number, number][] = [], signs = hungOn(city, f); let columns: number[] = [], door: number | undefined;
+  const reserved = lobbyFront(v.role, ground, f);
   if (v.role === "core") core(b, s, f, openings, open, dice);
   const groove = (f as Facet & { groove?: Pt }).groove;
   if (groove) { const D = 0.62, cu = (groove[0] + groove[1]) / 2, w = groove[1] - groove[0]; openings.push({ u0: groove[0], u1: groove[1], y0: s.levels[1], y1: f.y1 - 0.5, depth: D, back: s.accent }); for (let k = 1; k < n; k++) { const h = s.levels[k + 1] - s.levels[k]; if (s.levels[k + 1] < f.y1 - 0.2) put("win.pane", cu, s.levels[k] + 0.9, -D + 0.01, { sx: (w - 0.24) / kit["win.pane"].size![0], sy: Math.min(1.2, (h - 1.4) / kit["win.pane"].size![1]), tint: s.frame }); } }
@@ -319,16 +357,22 @@ function face(b: Builder, city: City, q: Building, s: Style, v: Volume, f: Facet
       for (let i = 0; i < m; i++) { const u = L0 + (i + 0.5) * bay, lo = Math.max(lo0, earth(u, w / 2) + 0.35); if (hi - lo < 1.6 || !fits(u - w / 2, u + w / 2, lo, hi) || hidden(u - w / 2, u + w / 2, lo, hi) ) continue; if (front && !from && (m > 1 ? i === m >> 1 : f.w > 5) && door === undefined) { door = u; if (m > 1 && bay > 2.9) continue; } openings.push({ u0: u - w / 2, u1: u + w / 2, y0: lo, y1: hi, depth: 0.42, own: true }); opening(b, f, u - w / 2, u + w / 2, lo, hi, 0.42, frame, s.behind, glassOf(s.frame), s.levels); }
       based = s.podium; }
   }
+  const tenant=street && ground && s.shop && v.role==="body" ? fullStore(told(city,q)) : undefined;
+  const curtain=tenant && showFloors(b,f,s.levels[1],put,openings,tenant);
   if (!f.blind && broad > 0.45 && tall > 2) for (let k = 0; k < n; k++) {
     const y = s.levels[k], h = s.levels[k + 1] - y;
     if (y < f.y0 - 0.6 || y + h > f.y1 + 0.4 || h < 2.2) continue;
     const [r0, r1] = f.outline ? reach(Math.max(y, f.y0) + 0.1, Math.min(y + h, f.y1) - 0.1) : [0, f.w], L = [Math.max(whole[0] + (k ? left : 0), r0 + 0.18), Math.min(whole[1] - (k ? right : 0), r1 - 0.18)]; let [L0, L1] = L, usable = L1 - L0; if (usable < 0.45) continue;
+    // The lobby owns this bay. A shop here would leave two overlapping
+    // entrances, signs and goods in front of the lift.
+    if (k && curtain)continue;
+    if (k === 0 && reserved) continue;
     if (k === 0 && s.shop && street && Math.abs(f.y0 - q.base) < 1.2) {
       let need = y; if (!f.curved) for (let u = 0.3; u < f.w; u += 0.8) need = Math.max(need, floor(city, ...at(u, 0.4)));
       if (f.curved && corner(b, city, q, f, v.facets, y, h, openings, put, dice, rooms, { frame: s.frame, foot: s.foot, trim: s.trim, canopy: !!s.canopy, busy: s.busy })) continue;
       const up = Math.min(need, y + Math.max(0, h - 2.45));
       // Where the street is too far up there is no room for a shop, only for windows.
-      if (!f.curved && need < up + 0.12) { shops(b, city, q, s, f, up, y + h - up, openings, put, dice, front, rooms); continue; }
+      if (!f.curved && need < up + 0.12) { shops(b, city, q, s, f, up, y + h - up, openings, put, dice, front, rooms, stairs); continue; }
     }
     if (k === 0 && f.curved && based > 0) continue;
     if (s.plant.includes(k) && h > 2.4) { const a = Math.max(r0 + 0.12, f.curved ? 0.02 : c0 + 0.12), e = Math.min(r1 - 0.12, f.w - (f.curved ? 0.02 : c1 + 0.12)); if (!hidden(a, e, y, y + h)) { openings.push({ u0: a, u1: e, y0: y + 0.2, y1: y + h - 0.25, depth: 0.32, back: DARK }); louvres(b, f, a, e, y + 0.2, y + h - 0.25, q.id); continue; } }
@@ -386,7 +430,10 @@ function face(b: Builder, city: City, q: Building, s: Style, v: Volume, f: Facet
   // What the building wears, and what tenants stick on their panes.
   const taken: { u0: number; u1: number; y0: number; y1: number }[] = openings, own = v.role === "body" || v.role === "top", F: Front = { f, panes, columns, openings: taken, levels: s.levels, low: Math.max(f.y0, s.levels[Math.min(n, Math.max(1, based, s.podium))] ?? f.y0) + (v.role === "core" ? 0.25 : 0), high: f.y1, top: f.y1 + (own && !f.outline ? s.edge : 0), from: whole[0] - 0.16, to: whole[1] + 0.16, turn, used, decor: s.kind === "house" ? undefined : [], clear: (u0, u1, y0, y1) => !hidden(u0, u1, y0, y1) && (f.outline ? fits(u0, u1, y0, y1) : u0 > -0.4 && u1 < f.w + 0.4) && !signs.some(g => g[0] < u1 && g[1] > u0 && g[2] < y1 && g[3] > y0) && !taken.some(p => p.u0 < u1 - 0.01 && p.u1 > u0 + 0.01 && p.y0 < y1 - 0.01 && p.y1 > y0 + 0.01) };
   if (ground && s.kind !== "house" && v.role !== "house" && v.role !== "core" && v.role !== "bay" && !f.blind && !f.outline && (f.street > 0.35 || f.gap > 5)) wayside(b, F, s.dress, openings, put, { id: q.id, busy: s.busy, kind: s.kind, wall: s.wall, top: Math.min(s.levels[1], f.y1) - 0.25, earth });
-  if (v.role === "core" && ground && f.street > 0.5 && f.w > 1.9) { const way = lobby(b, f, openings, put, { id: q.id, top: s.levels[1], levels: n, trim: s.dress.suit === "classic" ? s.dress.stone : s.trim, earth, clear: F.clear, free: (x, z) => within(q, x, z), rooms }); if (way) spots.doors.push({ f, u: way.u, w: way.w + 0.5, out: 1.2 }); }
+  if (reserved) { const first = b.placed.length; const way = lobby(b, f, openings, put, { id: q.id, top: s.levels[1], levels: n, trim: s.dress.suit === "classic" ? s.dress.stone : s.trim, earth, clear: F.clear, free: (x, z) => within(q, x, z), rooms }); b.trace?.tag(b.placed, first, { location: "lobby" }); if (way) spots.doors.push({ f, u: way.u, w: way.w + 0.5, out: 1.2 }); }
+  if (ground && street && s.shop && !s.repair && v.role==="body" && s.busy>.18)
+    arcade(b,city,f,{id:q.id,kind:s.kind,levels:s.levels,first:firstOnWall,left:c0+left,right:c1+right,
+      stand:Math.max(proud,before,framed),signs,used,spots,ground:earth,clear:F.clear,free,fits,stairs});
   for (const p of openings) if (!p.back && p.y0 < f.y0 + 6) { const g = earth((p.u0 + p.u1) / 2, (p.u1 - p.u0) / 2); if (p.y0 < g + 0.5 && p.y1 > g + 1.3) mark(spots.gaps, f, p.u0, p.u1); if (p.y0 < g + 2) { const l = spots.holes.get(f), o: [number, number, number, number] = [p.u0, p.u1, p.y0, p.y1]; if (l) l.push(o); else spots.holes.set(f, [o]); } }
   {
     if (v.role !== "house") adorn(b, F, s.dress, { order: s.order === "grid" && !(street || f.curved) ? "wall" : s.order, band: s.band, pier: s.pier, sill: SILL, head: HEAD, street, front, core: v.role === "core", cornice: s.cornice, seed: dice, out: plan.kind === "gallery" ? plan.d + 0.02 : undefined });
@@ -395,7 +442,7 @@ function face(b: Builder, city: City, q: Building, s: Style, v: Volume, f: Facet
   }
   // The wall in pieces, once it is known where its top begins.
   if (s.kind !== "house" && v.role !== "house" && !f.curved && f.w > 0.9 && tall > 1.6 && (f.street > 0.2 || f.gap > 0.9)) {
-    const decor = F.decor!, hang = [...used], shopped = ground && s.shop && street, ground0 = ground ? Math.max(f.y0, earth(f.w / 2, f.w / 2 - 0.2)) : f.y0, foot = shopped ? s.levels[1] + 0.03 : ground ? Math.max(f.y0, earth(f.w / 2, f.w / 2 - 0.2)) + 0.8 : f.y0 + 0.03, bent = (a: number, c: number, r: number) => c + (r > ROUND ? 0.03 : a > 0.35 ? s.finish.corner === "stone" ? 0.25 : s.finish.corner === "angle" ? 0.092 : 0.012 : a < -0.2 ? 0.02 : 0.03), belts = s.order === "bands" && (f.street > 0.4 || f.gap > 5) && v.role !== "core";
+    const decor = F.decor!, hang = [...used], shopped = !reserved && ground && s.shop && street, ground0 = ground ? Math.max(f.y0, earth(f.w / 2, f.w / 2 - 0.2)) : f.y0, foot = shopped ? s.levels[1] + 0.03 : ground ? Math.max(f.y0, earth(f.w / 2, f.w / 2 - 0.2)) + 0.8 : f.y0 + 0.03, bent = (a: number, c: number, r: number) => c + (r > ROUND ? 0.03 : a > 0.35 ? s.finish.corner === "stone" ? 0.25 : s.finish.corner === "angle" ? 0.092 : 0.012 : a < -0.2 ? 0.02 : 0.03), belts = s.order === "bands" && (f.street > 0.4 || f.gap > 5) && v.role !== "core";
     const u0 = bent(f.a0, c0, f.r0), u1 = f.w - bent(f.a1, c1, f.r1), wallOf = v.role === "core" ? s.accent : f.look ?? s.wall, holes = (): Rect[] => [...openings.map((p): Rect => [p.u0 - 0.015, p.u1 + 0.015, p.y0 - 0.015, p.y1 + 0.015]), ...decor, ...f.covered.map((c): Rect => [c[0], c[1], c[2], c[3]])];
     s.later.push(() => {
       const top = Math.min(s.tops.get(f) ?? f.y1 - 0.05, f.y1); if (shopped && s.levels[1] > ground0 + 1.5) clad(b, f, laid(s.foot, q.id), s.foot, { u0, u1, levels: [], near: hang as Rect[], fits: f.outline ? fits : undefined, plain: false, base: q.base, y0: ground0 + 0.42, y1: s.levels[1] - 0.05, holes: holes(), w: 0 });
@@ -473,6 +520,7 @@ function mouldings(b: Builder, s: Style, v: Volume, q: Building) {
 function wall(b: Builder, f: Facet, openings: Opening[], s: Style, first: number, ground: boolean, from: number, usable: number, dice: Dice) {
   const foot = f.y0 - (ground ? 1.2 : 0), us = [0, f.w], ys = [foot, f.y1], stained = s.wall.layer !== layer.paint && s.wall.layer !== layer.metal, base = f.look ?? s.wall;
   for (const [a, r, end] of [[f.a0, f.r0, 0], [f.a1, f.r1, 1]] as const) { const t = r * Math.tan(Math.abs(a)); if (t > 1e-4) { const n = Math.max(1, Math.ceil(Math.abs(a) / 0.3)); for (let i = 1; i <= n; i++) us.push(end ? f.w - t * i / n : t * i / n); } }
+  splitCovers(f,foot,us,ys);
   for (const p of openings) { us.push(p.u0, p.u1); ys.push(p.y0, p.y1); if (stained && !p.back && p.u1 - p.u0 < 6) ys.push(Math.max(foot + 0.01, p.y0 - 0.95)); }
   if (stained) for (const d of [0.4, 1.4, 3]) if (f.y1 - d > ys[0] + 1) ys.push(f.y1 - d);
   if (first > ys[0] + 0.5 && first < f.y1 - 0.5) ys.push(first);
@@ -492,7 +540,7 @@ function wall(b: Builder, f: Facet, openings: Opening[], s: Style, first: number
   const tri = f.outline && earcut(f.outline.flat());
   for (let j = 0; j + 1 < Y.length; j++) for (let i = 0; i + 1 < U.length; i++) {
     const u0 = U[i], u1 = U[i + 1], y0 = Y[j], y1 = Y[j + 1], cu = (u0 + u1) / 2, cy = (y0 + y1) / 2;
-    if (openings.some(p => cu > p.u0 && cu < p.u1 && cy > p.y0 && cy < p.y1) || f.covered.some(c => u0 > c[0] - 0.01 && u1 < c[1] + 0.01 && y0 > c[2] && y1 < c[3])) continue;
+    if (openings.some(p => cu > p.u0 && cu < p.u1 && cy > p.y0 && cy < p.y1) || f.covered.some(c => cu > c[0] && cu < c[1] && cy > c[2] && cy < c[3])) continue;
     const m = (u1 - u0 < SEAM * 2.2 && seamU.some(u => Math.abs(u - cu) < SEAM)) || (y1 - y0 < SEAM * 2.2 && seamY.some(y => Math.abs(y - cy) < SEAM)) ? seam : cy < first && ground ? s.foot : base;
     if (!tri || f.outline!.length < 3) { const p = u0 > c0 - 1e-4 && u1 < c1 + 1e-4 ? m === s.foot ? low : m === base ? own : undefined : undefined, [a, c, d, e] = [id(u0, y0, m, p), id(u1, y0, m, p), id(u1, y1, m, p), id(u0, y1, m, p)]; b.idx.push(a, c, d, a, d, e); continue; }
     for (let t = 0; t < tri.length; t += 3) {
@@ -529,8 +577,9 @@ function entrance(b: Builder, city: City, q: Building, s: Style, f: Facet, y: nu
     if (dice.chance(0.6)) hood(w, sill + 2.33 * sy); if (dice.chance(0.8)) put("box.intercom", u + 0.75, sill + 1.25, 0); if (dice.chance(0.6)) put("lamp.wall", u - 0.72, sill + 1.85, 0);
     if (dice.chance(0.6)) put("foot.mat", u, sill + 0.002, 0.3, { sx: 0.95, sz: Math.min(1, out / 0.6), tint: dice.pick([0x6b5a45, 0x4d5b4a, 0x7a3a30, 0x55585c]) }); if (out > 0.5 && dice.chance(0.5)) put("foot.umbrellas", u - w / 2 + 0.18, sill, 0.04, { tint: dice.pick([0x2f4a7a, 0x8a2f34, 0xb9b2a4]) });
   } else if (f.w > 5 && open("door.auto", u, g + 0.05, 1, 1, 0.15)) {
+    doorDecals(b,{...f, o:[f.x,0,f.z]},u,g+0.05,-0.15);
     // The hall behind it, and a frame of stone round it.
-    room(b, f, u - 1.7, u + 1.7, g + 0.06, 2.8, "office", new Dice(q.id, 141), (x, z) => within(q, x, z), rooms);
+    room(b, f, shopPlan(f, u-1.7, u+1.7, (x,z) => within(q,x,z), rooms), g + 0.06, 2.8, "office", new Dice(q.id, 141), rooms);
     b.sweep(rail([[u - 1.12, g - 0.1], [u - 1.12, g + 2.88], [u + 1.12, g + 2.88], [u + 1.12, g - 0.1]]), rail([[0, -0.02], [0, 0.1], [0.05, 0.13], [0.26, 0.13], [0.3, 0.09], [0.3, -0.01]], { radius: i => i > 0 && i < 5 ? 0.012 : 0 }), s.dress.suit === "classic" ? s.dress.stone : s.accent, { at: { o: [f.x, 0, f.z], x: [f.tx, 0, f.tz], y: [0, 1, 0], z: [f.nx, 0, f.nz] } });
     for (const e of [-1, 1]) put("glass.pane", u + e * 0.475, g + 0.05 + 1.07, -0.185, { sx: 0.89, sy: 2.02 }); put("glass.pane", u, g + 0.05 + 2.46, -0.2, { sx: 1.92, sy: 0.36 });
     const out = Math.max(0.3, Math.min(1.3, deep - 0.2)); porch(b, city, f, u, 2.7, out, g + 0.055, tile); spots.doors.push({ f, u, w: 3, out: 1.4 }); hood(3, g + 2.95); if (dice.chance(0.7)) put("box.mail", u + 1.75, g + 0.75, 0); put("lamp.wall", u + 1.25, g + 2.2, 0); if (out > 0.45) put("foot.mat", u, g + 0.057, Math.min(0.4, out / 2), { sx: 1.9, sz: Math.min(1.3, (out - 0.1) / 0.46), tint: 0x4a4c4e });
@@ -566,7 +615,7 @@ const facing = (d: Dice): Look => { const [hue, on, rough] = d.weigh([
   [2.4, [d.pick([0x7a5638, 0x4f3524, 0x9a744c, 0x2f2620]), layer.wood, 0.6]], [2, [d.pick([0x8a3a2a, 0xb9a88c, 0x5d6a6e, 0x2f4d44, 0xd9d3c6, 0x3a3c40]), layer.tileNicho, 0.45]], [2.4, [d.pick([0xe2ddd0, 0xc9bda6, 0xb98f5c, 0x7d3b30, 0x54606a, 0x8b8f7c]), layer.plaster, 0.85]],
   [2.4, [d.pick([0x26282b, 0x4a2622, 0x24384c, 0x2f463a, 0xd6d4cc, 0x8c8f90]), layer.paint, 0.45]], [1, [d.pick([0x8a4a38, 0x6e4032, 0xa89a86]), layer.brick, 0.8]]] as [number, [number, number, number]][]); return look(hue, on, rough); };
 
-function shops(b: Builder, city: City, q: Building, s: Style, f: Facet, y: number, h: number, openings: Opening[], put: Put, dice: Dice, front: boolean, rooms: Rooms) {
+function shops(b: Builder, city: City, q: Building, s: Style, f: Facet, y: number, h: number, openings: Opening[], put: Put, dice: Dice, front: boolean, rooms: Rooms, stairs: Stair[]) {
   const base: V3 = [f.x, y, f.z], head = h - (s.canopy ? 0.32 : 0.12), most = Math.min(2.75, Math.max(2.1, head - 0.62)); let top = most;
   // Where another front with shops meets this one, both keep clear of the corner.
   const clear = (a: number, g?: Facet) => a > 0.3 && g && !g.curved && g.street > 0.5 && g.w > 1.7 ? a > 0.55 ? 0.38 : 0.2 : a < -0.3 ? 0.4 : 0.22;
@@ -576,52 +625,234 @@ function shops(b: Builder, city: City, q: Building, s: Style, f: Facet, y: numbe
   if (end - u < 1.1) return;
   /** Height of the paving before the shop, which on a slope is not that of its floor. */
   const paved = (u: number, w: number) => floor(city, f.x + f.tx * u + f.nx * w, f.z + f.tz * u + f.nz * w) + 0.035;
+  const fx = f.x + f.tx * f.w, fz = f.z + f.tz * f.w;
+  const boards = city.around(Math.min(f.x, fx), Math.min(f.z, fz), Math.max(f.x, fx), Math.max(f.z, fz), 5).flatMap(t => t.signs);
+  const layout = dice;
+  const unit=broadShop(boards,f,u,end,y,h), start=u;
+  const chain=fullStore(told(city,q)), sign=chain && tenantSign(boards,f,u,end,y,h);
+  const store=chain && (!sign || sign.text===chain.caption) ? chain : undefined;
+  const adjacent=[f.prev,f.next].filter((g):g is Facet=>!!g && !g.curved && g.street>.5);
+  const reserved=signedReturns(boards,f,adjacent,y,h);
   // Stairs up to the other floors.
-  if (front && s.levels.length > 2 && f.w > 4.2 && y - paved(u + 0.73, 0.4) < 0.3) { const w = 1.5, sy = Math.min(1, (top - 0.1) / 2.12); cut(u + 0.25, u + 0.25 + 0.96, 0.35, 2.12 * sy); put("door.service", u + 0.73, y + 0.04, -0.35, { sy, tint: dice.pick([0x6a6d70, 0x4a3b30, 0x9a9b98]) }); if (dice.chance(0.6)) put("box.intercom", u + 1.36, y + 1.35, 0); u += w; }
+  if (!unit && !store && front && s.levels.length > 2 && f.w > 4.2 && y - paved(u + 0.73, 0.4) < 0.3) { const w = 1.5, sy = Math.min(1, (top - 0.1) / 2.12); stairs.push({u:u+.73, y:y+.04, top, sy}); cut(u + 0.25, u + 0.25 + 0.96, 0.35, 2.12 * sy); put("door.service", u + 0.73, y + 0.04, -0.35, { sy, tint: dice.pick([0x6a6d70, 0x4a3b30, 0x9a9b98]) }); if (dice.chance(0.6)) put("box.intercom", u + 1.36, y + 1.35, 0); u += w; }
+  let lastBrand="",windowOrder=0;
   while (end - u > 1.1) {
+    let dice = layout;
+    const first = b.placed.length;
     // Each was fitted out by somebody else: how high its front is, what it is faced with, what board it could pay for.
     const fit = new Dice(q.id, Math.round(u * 10), 327), faced = f.w > 6 && fit.chance(0.55) ? facing(fit) : undefined; top = Math.max(2.1, most - fit.weigh([[5, 0], [2, 0.14], [2, 0.28], [1, 0.45]] as const));
-    const left = end - u, w = left < 6.6 ? left : Math.min(left - 2.6, fit.weigh([[3, 3.2], [4, 4.3], [3, 5.6], [1.4, 7.4]] as const) * dice.range(0.86, 1.14)), v = u + w - 0.16, high = y - Math.min(paved(u + 0.5, 0.4), paved(v - 0.5, 0.4)) > 0.3;
+    const lease = u===start ? unit : undefined;
+    const left = end - u, w = lease ? lease.v-u+.16 : store || left < 6.6 ? left : Math.min(left - 2.6, fit.weigh([[3, 3.2], [4, 4.3], [3, 5.6], [1.4, 7.4]] as const) * dice.range(0.86, 1.14)), v = u + w - 0.16, high = y - Math.min(paved(u + 0.5, 0.4), paved(v - 0.5, 0.4)) > 0.3;
     // Where the street falls away before a shop there are only windows.
-    const drawn = dice.weigh([[f.gap > 11 ? 8 : 5, "glass"], [(f.gap > 11 ? 0.5 : 1.5) * (1 - 0.6 * s.busy), "shutter"], [f.gap > 11 ? 1.6 : 2.4, "pub"], [1.2 - s.busy * 0.8, "panel"]] as const), type = high && drawn !== "panel" ? "glass" : drawn;
+    const drawn = dice.weigh([[f.gap > 11 ? 8 : 5, "glass"], [(f.gap > 11 ? 0.5 : 1.5) * (1 - 0.6 * s.busy), "shutter"], [f.gap > 11 ? 1.6 : 2.4, "pub"], [1.2 - s.busy * 0.8, "panel"]] as const);
+    let type = high && drawn !== "panel" ? "glass" : drawn;
+    if (store) type="glass";
+    if (lease || store) top=most;
     // A board of the survey hangs here already: the shop is what it says.
-    const hung = city.around(f.x - 1, f.z - 1, f.x + 1, f.z + 1, 40).flatMap(t => t.signs).find(g => { const du = (g.x - f.x) * f.tx + (g.z - f.z) * f.tz; return g.style === 0 && du + g.w / 2 > u && du - g.w / 2 < v && Math.abs((g.x - f.x) * f.nx + (g.z - f.z) * f.nz) < 0.8 && g.y > y + top - 0.6 && g.y < y + h + 0.6; });
-    let { trade, name: say } = trading(dice, (hung?.text && tradeOf(hung.text)) || (type === "pub" ? "food" : undefined)); { /* No two shops of a street have one name. */ let there = named.get(b); if (!there) named.set(b, there = new Set()); for (let k = 0; k < 9 && !hung && there.has(say); k++) ({ trade, name: say } = trading(fit, trade)); there.add(say); }
-    if (type === "shutter") { const m = Math.max(1, Math.round((w - 0.16) / 2.6)), sx = (w - 0.2) / (m * 2.6), sy = top / 2.6, t = dice.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92, 0xa8a08e]); for (let i = 0; i < m; i++) put("shop.shutter", u + (i + 0.5) * 2.6 * sx, y + 0.04, -0.06, { sx, sy, tint: t }); cut(u, v, 0.1); }
-    else {
-      const door = high ? 0 : type === "glass" && w > 3 ? 2.0 : 1.0, side = dice.chance(0.5), panes = Math.max(1, Math.round((v - u - door) / 1.6)), sx = (v - u - door) / (panes * 1.6), sy = top / 2.7, d0 = side ? u : v - door, p0 = side ? u + door : u, dark = type === "pub" ? 0x3a2a20 : dice.pick(FRAMES);
-      if (high) { /* none */ } else if (type === "glass" && w > 3) put("door.auto", d0 + 1, y + 0.04, -0.2, { sy, tint: dark }); else { put("door.service", d0 + 0.5, y + 0.04, -0.2, { sy: Math.min(1.15, top / 2.12), tint: type === "pub" ? 0x5a3d29 : 0x5d6163 }); }
-      const pane = (u: number, v: number, w: number, h: number, d = -0.245) => put("glass.pane", u, y + 0.04 + v * sy, d, { sx: w, sy: h * sy });
-      if (sx > 0.3) for (let i = 0; i < panes; i++) { const c = p0 + (i + 0.5) * 1.6 * sx; put("shop.pane", c, y + 0.04, -0.2, { sx, sy, tint: dark }); pane(c, 1.47, 1.52 * sx, 2.38); }
-      // Windows that do not go down to the ground.
-      if (sx > 0.3 && !high && trade !== "clothes" && trade !== "goods" && fit.chance(faced ? 0.6 : 0.3)) { const sill = fit.pick([0.34, 0.5, 0.66, 0.8]), e = p0 + panes * 1.6 * sx; b.slab(base, f.tx, f.tz, p0, e, 0.03, sill, -0.28, -0.07, faced ?? s.foot, { bevel: 0.008, skip: "bd" }); b.slab(base, f.tx, f.tz, p0, e, sill, sill + 0.03, -0.28, -0.045, look(dark, layer.metal, 0.45, 0.4), { bevel: 0.005, skip: "bd" }); }
-      if (high) { /* none */ } else if (type === "glass" && w > 3) { for (const s of [-1, 1]) pane(d0 + 1 + s * 0.475, 1.07, 0.89, 2.02, -0.235); pane(d0 + 1, 2.46, 1.92, 0.36); } else b.slab(base, f.tx, f.tz, d0, d0 + 1, 0.04 + 2.12 * Math.min(1.15, top / 2.12), 0.06 + top, -0.27, -0.2, look(type === "pub" ? 0x5a3d29 : 0x5d6163, layer.paint, 0.5), { skip: "b" });
-      room(b, f, u - 0.06, v + 0.06, y + 0.05, top + 0.12, trade, dice, (x, z) => within(q, x, z) && city.ground(x, z) + 0.1 < y + 0.05, rooms);
-      cut(u, v, 0.22);
-      if (type === "pub") { put("shop.noren", d0 + 0.5, y + top - 0.72, 0.0, { sx: 0.62, tint: dice.pick([0x1f2f55, 0x7a1f1c, 0x2c2a28, 0x5a2a52, 0xb9a27a]) }); const lanterns = 2 + dice.int(3); if (!hung) for (let i = 0; i < lanterns; i++) put("shop.lantern", u + 0.4 + i * 0.62, y + top + 0.2, 0.04, { s: 0.9, tint: dice.pick([0xd4281c, 0xe8d9b8, 0xd4281c]) }); if (dice.chance(0.5)) put("prop.crates", side ? v - 0.4 : u + 0.4, paved(side ? v - 0.4 : u + 0.4, 0.3), 0.3, { tint: dice.pick([0xc9a022, 0xa52a20, 0x2f5fa0]) }); }
-      if (type === "glass" && dice.chance(0.28)) { const m = Math.max(1, Math.round((v - u) / 2)), tint = dice.pick([0x2f5a46, 0x8a2f28, 0xd8cdb4, 0x2a3f66, 0x3b3b3c]); if (!hung) for (let i = 0; i < m; i++) put("shop.awning", u + (i + 0.5) * (v - u) / m, y + top - 0.44, 0.01, { sx: (v - u) / m / 2, tint }); }
-      goods(b, city, f, u, v, high ? [0, 0] : [d0, d0 + door], trade, s.busy, dice, put, paved);
-      if (dice.chance(0.35)) { const a = u + dice.range(0.4, Math.max(0.41, w - 0.6)), o = dice.range(0.5, 0.9); put(boardOf(type === "pub" ? "pub" : trade, q.x + a), a, paved(a, o), o, {}); } if (dice.chance(0.3)) { const a = d0 + (side ? door + 0.2 : -0.2); put("leaf.mound1", a, paved(a, 0.35) + 0.27, 0.35, { s: dice.range(0.46, 0.62),  tint: dice.pick([0xffffff, 0xe6ecd0, 0xf4e8d8]) }); put("prop.pot", a, paved(a, 0.35), 0.35, { tint: dice.pick([0x8a4a33, 0x4b4a48, 0xb9b2a4]) }); }
+    const hung = lease?.sign ?? tenantSign(boards, f, u, v, y, h);
+    const tenant=hung?.tenant;
+    const showroom=hung&&storeFinish(hung.text,tenant);
+    if(showroom)top=most;
+    const brand=showroom&&hung?hung.text:"";
+    windowOrder=brand&&brand===lastBrand?windowOrder+1:0;
+    lastBrand=brand;
+    // Decide the original bay and its entrance before fitting a tenant.
+    // Supplying a name must not move the entrance to the other end.
+    let { trade, name: say } = trading(layout, type === "pub" ? "food" : undefined);
+    let there = named.get(b);
+    if (!there) named.set(b, there = new Set());
+    if (hung) {
+      trade = tradeOf(hung.text) ?? trade;
+      say = hung.text;
+    } else if(store){
+      say=store.caption; trade=tradeOf(say)??trade;
+    } else {
+      for (let k = 0; k < 9 && there.has(say); k++) ({ trade, name: say } = trading(fit, trade));
     }
-    if (faced) {
+    there.add(say);
+    // A surveyed shop that has room for a window should not be randomly
+    // boarded up. Put the window under the name and the door alongside it.
+    const preferLeft = type === "shutter" && hung
+      ? (hung.x-f.x)*f.tx + (hung.z-f.z)*f.tz > (u+v)/2 : type !== "shutter" && layout.chance(0.5);
+    if (hung) dice = new Dice(q.id, f.x, f.z, u, 714);
+    if (hung && (type === "shutter" || trade === "goods" || lease) && !high) type = "glass";
+    if (type === "pub" && trade !== "food") type = "panel";
+    // Keep the bay's profile and the opening width when refitting a shop.
+    const openingTrade=trade;
+    if(tenant)trade=tenantTrade(tenant);
+    let display = high;
+    let notch:Notch|undefined;
+    if (type === "shutter") {
+      shopFittings(b, f, base, { left: u, right: v, top, door: u, width: 0, trade, shutter: true, awning: false, frame: s.frame, busy: s.busy });
+      const m = Math.max(1, Math.round((v-u) / 2.6)), pitch = (w - 0.2) / m;
+      const tint = dice.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92, 0xa8a08e]);
+      for (let i = 0; i < m; i++) {
+        const x = (u+v)/2 + (i-(m-1)/2)*pitch;
+        put("shop.shutter", x, y + 0.04, -0.06, { sx: pitch/2.6, sy: top/2.6, tint });
+        shutterFittings(b,{...f,o:base},x,0.04,-0.06,pitch,top);
+      }
+      cut(u, v, 0.1);
+    }
+    else {
+      const free = (x:number,z:number)=>within(q,x,z) && city.ground(x,z)+.1<y+.05;
+      const limits=hung || !reserved.length ? rooms : [...rooms,...reserved];
+      const covered=(centre:number)=>occludedApproach(f,centre,(x,z)=>within(q,x,z));
+      const neighbour=(centre:number)=>occludedApproach(f,centre,(x,z)=>{
+        const owner=city.buildingAt(x,z);
+        return owner!==0 && owner!==q.id;
+      });
+      const hidden=!hung && !store && covered((u+v)*.5) && covered(u+.51) && covered(v-.51);
+      const measured=hidden?undefined:shopPlan(f,u-.06,v+.06,free,limits);
+      const initial=measured && !hung && !store ?
+        protectShopReturn(f,measured,adjacent) : measured;
+      const split=limits!==rooms && initial && !high && type==="pub" ?
+        cornerPassage(f,u,v,free,limits,initial,1,preferLeft) : undefined;
+      const plan=split?.plan ?? initial;
+      const centered = lease && plan && plan.depth>=1.45 && !high &&
+        (u+v-lease.door)/2>=plan.left && (u+v+lease.door)/2<=plan.right ? lease.door : 0;
+      const coffee=trade==="food" && !cuisine(say,tenant) && cafeKind(say,tenant);
+      const displayCase=(trade==="food" && (!!cuisine(say,tenant)||tenant==="diner"||tenant==="sushi"||tenant==="burgers")) || (trade==="clothes" && footwear(say,tenant));
+      const narrow=type==="glass" && hung && openingTrade==="goods" && w>2.54 && w<=3;
+      const width = centered || (type === "glass" && w > 3 ? 2 : narrow ? 1.46 : 1);
+      const trimmed=plan && initial!==measured;
+      let access = high ? undefined : centered ? (u+v-width)/2 : split?.at ?? shopAccess(plan,u,v,width,preferLeft);
+      const reservedDoor=access;
+      const blocked=(at:number)=>covered(at+width*.5)||neighbour(at+width*.5);
+      let enclosed=false;
+      if(access!==undefined && !split && !centered && blocked(access)){
+        const other=shopAccess(plan,u,v,width,!preferLeft);
+        if(other!==undefined && !blocked(other))access=other;
+        else if(!hung && !store && neighbour(access+width*.5)){
+          // A neighbouring building can close both ends of a bay.
+          // Keep its window, leave this wedge free of street furniture.
+          access=undefined;
+          enclosed=true;
+        }
+      }
+      display = access === undefined;
+      if (display && !enclosed) type = "glass";
+      const door = display ? 0 : width, side = access === u, bay=(v-u-door)/(centered?2:1);
+      const panes=Math.max(1,Math.round(bay/1.6)), sx=bay/(panes*1.6), sy=top/2.7;
+      const d0=access ?? u, p0=side?u+door:u, scale=door/2;
+      const jamb = type === "pub" ? 0x3a2a20 : dice.pick(FRAMES);
+      const dark=showroom?.frame??jamb;
+      const sliding=door>1.4 || (door===1&&!!showroom);
+      if (sliding) doorDecals(b,{...f, o:base},d0+scale,0.04,-0.2,scale,sy);
+      const single=!sliding && door===1 && tenant!=="basement" && tenant!=="vacant" && trade!=="office";
+      const joinery=single?new Dice(q.id,f.x,f.z,u,716).int(120):0;
+      const kitchen=trade==="food"&&!coffee?smallKitchen(say,tenant):undefined;
+      const face={...f,o:base};
+      if(sliding)put("door.auto",d0+scale,y+.04,-.2,{sx:scale,sy,tint:dark});
+      else if(!display){
+        const tint=single ? doorFinish(trade,!!coffee,joinery,kitchen) : type==="pub" ? 0x5a3d29 : 0x5d6163;
+        put("door.service",d0+.5,y+.04,-.2,{sy:Math.min(1.15,top/2.12),tint});
+        if(single)shopDoor(b,face,d0+.5,top,trade,!!coffee,joinery,!!(hung||store),kitchen);
+      }
+      const tint = b.walkLighting && !hung && !store && trade==="food" && dumplingShop(say) ? DINING_GLASS :
+        displayCase || coffee || kitchen || tenant==="jewels" || tenant==="optics" || tenant==="treats" || tenant==="bakery" ? DISPLAY_GLASS : storefrontGlass(trade);
+      const pane = (u: number, v: number, w: number, h: number, d = -0.245) =>
+        put("glass.pane", u, y + 0.04 + v * sy, d, { sx: w, sy: h * sy, tint });
+      if (sx > 0.3) for (const begin of centered ? [u,d0+door] : [p0]) for (let i = 0; i < panes; i++) { const c = begin + (i + 0.5) * 1.6 * sx; put("shop.pane", c, y + 0.04, -0.2, { sx, sy, tint: dark }); pane(c, 1.47, 1.52 * sx, 2.38); }
+      // Windows that do not go down to the ground.
+      if (sx > 0.3 && !display && !displayCase && trade !== "clothes" && trade !== "goods" && fit.chance(faced ? 0.6 : 0.3)) { const height = fit.pick([0.34, 0.5, 0.66, 0.8]), sill=coffee||kitchen?Math.min(.34,height):height, e = p0 + panes * 1.6 * sx; b.slab(base, f.tx, f.tz, p0, e, 0.03, sill, -0.28, -0.07, faced ?? s.foot, { bevel: 0.008, skip: "bd" }); b.slab(base, f.tx, f.tz, p0, e, sill, sill + 0.03, -0.28, -0.045, look(dark, layer.metal, 0.45, 0.4), { bevel: 0.005, skip: "bd" }); }
+      if (display) { /* window */ } else if (sliding) { for (const s of [-1, 1]) pane(d0 + scale*(1+s*.475), 1.07, .89*scale, 2.02, -.235); pane(d0+scale, 2.46, 1.92*scale, .36); } else b.slab(base, f.tx, f.tz, d0, d0 + 1, 0.04 + 2.12 * Math.min(1.15, top / 2.12), 0.06 + top, -0.27, -0.2, look(type === "pub" ? 0x5a3d29 : 0x5d6163, layer.paint, 0.5), { skip: "b" });
+      const recess=centered && plan ? rearAisle(f,plan,[d0,d0+door],free,rooms) : undefined;
+      if (trimmed && plan) {
+        // The divider returns behind the corner pane, clear of its frame.
+        for (const [a,c] of [[u-.065,plan.left+.012],[plan.right-.012,v+.065]]) {
+          if(c-a>.055)b.slab(base,f.tx,f.tz,a,c,.033,top+.10,-.402,-.29,s.foot,{bevel:.006});
+        }
+      }
+      const shopWindow:ShopWindow={ name: say, tenant, order:windowOrder, surveyed:!!(hung||store), passage: display ? undefined : [d0, d0 + door], recess,
+          panes:trade==="salon" || trade==="clothes" || coffee || kitchen ? (centered ? [u,d0+door]:[p0]).map(start=>({start,pitch:1.6*sx,count:panes})) : undefined,
+          leaseWidth:trimmed && measured ? measured.right-measured.left : undefined };
+      room(b, f, plan, y + 0.05, top + 0.12, trade, dice, rooms, 1,shopWindow);
+      if(split)room(b,f,split.wing,y+.05,top+.12,trade,new Dice(q.id,f.x,f.z,u,715),rooms,.87,{name:say,tenant,surveyed:!!(hung||store)});
+      cut(u, v, 0.22);
+      const aperture=openings[openings.length-1];
+      if (type === "pub" && trade==="food" && tenant!=="burgers") {
+        const fabric=dice.pick([0x1f2f55, 0x7a1f1c, 0x2c2a28, 0x5a2a52, 0xb9a27a]);
+        const cloth=single && !coffee && !store && tenant!=="pasta" && !/\bBAR\b|パスタ|ピザ|イタリアン/i.test(say);
+        if(cloth)noren(b,face,d0+.5,top,say,tenant,fabric,joinery);
+        const lanterns=2+dice.int(3);
+        if(!hung)for(let i=0;i<lanterns;i++){
+          const tint=dice.pick([0xd4281c,0xe8d9b8,0xd4281c]);
+          const at=side?u+1.38+i*.62:v-1.38-i*.62;
+          if(cloth && at>=u+.235 && at<=v-.235)put("shop.lantern",at,y+top+.2,.04,{s:.9,tint});
+        }
+        if(dice.chance(.5)){
+          const at=side?v-.4:u+.4,tint=dice.pick([0xc9a022,0xa52a20,0x2f5fa0]);
+          if(!enclosed&&!coffee&&kitchen!=="curry"&&kitchen!=="sushi")put("prop.crates",at,paved(at,.3),.3,{tint});
+        }
+      }
+      const awning = !store && type === "glass" && dice.chance(0.28) && top >= 2.54;
+      if (awning) { const m = Math.max(1, Math.round((v - u) / 2)), tint = dice.pick([0x2f5a46, 0x8a2f28, 0xd8cdb4, 0x2a3f66, 0x3b3b3c]); if (!hung) for (let i = 0; i < m; i++) put("shop.awning", u + (i + 0.5) * (v - u) / m, y + top - 0.44, 0.01, { sx: (v - u) / m / 2, tint }); }
+      const title = hung?.text || say;
+      if(!store && tenant!=="vacant" && tenant!=="basement")windowNotice(b,f,y,{ tenant, start:p0, span:1.6*sx, panes, trade, name:title, surveyed:!!hung?.text,
+        byLeft:side, entrance:!display, top });
+      // Preserve the stock order on this run, even if the display
+      // is inaccessible. A party wall must not re-roll later tenants.
+      const at=enclosed?reservedDoor:access;
+      const place = goods(b, city, f, u, v, at===undefined ? [0, 0] : [at,at+width],
+        trade,s.busy,dice,put,paved,title,tenant,enclosed||!!showroom,
+        trade==="clothes"&&plan&&!hung?adWindow(plan,shopWindow,face,top):undefined);
+      if (!store && dice.chance(0.35)) {
+        const a = u + dice.range(0.4, Math.max(0.41, w - 0.6)), o = dice.range(0.5, 0.9);
+        const board = boardOf(trade, title,tenant);
+        if (board && !display) place(a, 0.34, o, (at,y) => put(board,at,y,o));
+      }
+      if (dice.chance(0.3) && !displayCase && tenant!=="vacant") {
+        const a = display ? u + 0.34 : d0 + (side ? door + 0.37 : -0.37);
+        const s = dice.range(0.46,0.62), tint = dice.pick([0xffffff,0xe6ecd0,0xf4e8d8]);
+        const pot = dice.pick([0x8a4a33,0x4b4a48,0xb9b2a4]);
+        place(a, 0.255, 0.35, (at,y) => {
+          put("leaf.mound1",at,y+0.27,0.35,{ s,tint }); put("prop.pot",at,y,0.35,{ tint:pot });
+        });
+      }
+      const stock=door&&plan&&!enclosed&&!showroom?cargo(trade,title,tenant):undefined;
+      if(stock)receiving(b,face,u,v,[d0,d0+door],stock);
+      const steps=door?shopSteps(b,face,city,d0+scale,door):undefined;
+      if(steps?.inset){
+        notch={x:d0+scale,half:steps.half,drop:steps.drop};
+        aperture.y0-=steps.drop+.035;
+      }
+      shopFittings(b, f, base, { left:u, right:v, top, door:d0, width:door, sliding, trade, shutter:false, awning:awning && !hung, frame:dark, busy:s.busy,inset:steps?.inset });
+    }
+    if(showroom){
+      fitPortal(b,{...f,o:base},showroom,u,v,top,head);
+    } else if (lease || store) {
+      // A continuous rolled metal fascia between the full-height lintel
+      // and the sign track. Do not leave the brick infill on a broad shop.
+      const sill=look(store?.background??0x909596,layer.metal,.38,.46);
+      b.slab(base,f.tx,f.tz,u-.01,v+.01,top+.04,Math.max(top+.08,head),-.01,.065,sill,{bevel:.009,skip:"b"});
+    } else if (faced) {
       // Its own facing over the opening.
       if (head - top > 0.1) b.slab(base, f.tx, f.tz, u - 0.01, v + 0.01, top + 0.03, head, -0.02, 0.045, faced, { bevel: 0.006, skip: "b" });
     }
     // It stands on a sill of stone.
-    b.slab(base, f.tx, f.tz, u - 0.02, v + 0.02, -0.9, 0.04, -0.3, 0.05, look(dice.pick([0x55514d, 0x76716b, 0x3f3d3b, 0x8a837a]), layer.granite, 0.6), { bevel: 0.012, skip: "db" });
+    graniteBase(b,base,f.tx,f.tz,u-.02,v+.02,look(dice.pick([0x55514d,0x76716b,0x3f3d3b,0x8a837a]),layer.granite,.6),notch);
     // The board over the shop, where its name goes.
     const lit = dice.pick([0x26282a, 0xe4e0d6, 0x7a2320, 0x27425f, 0x2f4a3a, 0xb8892f, 0x5a4636, 0xd9d9d6]);
     let hung0 = u, hung1 = v, above = Math.min(head, top + 0.98);
     if (head - top > 0.42) {
       // As wide as the shop and as high as there is room, or a low one, or a short one at one end of its front.
       const room = head - top - 0.14, how = fit.weigh([[4, "full"], [room > 0.62 ? 2.4 : 0, "low"], [w > 3.4 ? 2.6 : 0, "short"]] as const), high = how === "full" ? Math.min(room, fit.range(0.7, 1.2)) : how === "low" ? fit.range(0.38, 0.5) : Math.min(room, fit.range(0.5, 0.85)), lo = top + 0.14 + (room - high) * fit.pick([0, 0.5, 0.5, 1]), hi = lo + high, long = how === "short" ? (v - u) * fit.range(0.42, 0.74) : v - u - (faced ? 0.16 : 0), mid = (u + v) / 2 + (how === "short" ? (v - u - long - 0.16) / 2 * fit.pick([-1, 0, 1]) : 0); hung0 = mid - long / 2; hung1 = mid + long / 2; above = Math.min(head, hi + 0.03);
-      if (!hung && dice.chance(type === "shutter" ? 0.7 : 1)) board(b, { o: faced ? [base[0] + f.nx * 0.045, base[1], base[2] + f.nz * 0.045] : base, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, mid, (lo + hi) / 2, long, hi - lo, how === "low" ? 0.07 : 0.12, say, colours(dice), fontFor(say, dice), false, how === "low" ? "panel" : formFor(dice));
+      if (!hung && store) {
+        const p={o:[base[0]+f.nx*.068,base[1],base[2]+f.nz*.068] as V3,tx:f.tx,tz:f.tz,nx:f.nx,nz:f.nz};
+        const hi=Math.min(head,top+.94),low=top+.133;
+        b.slab(p.o,p.tx,p.tz,u+.014,v-.014,low,hi,-.015,.072,look(store.background,layer.metal,.46,.23),{skip:"b",bevel:.006});
+        write(b,{...p,o:[p.o[0]+p.nx*.075,p.o[1],p.o[2]+p.nz*.075]},store.format,(u+v)/2,(low+hi)/2,
+          Math.min(3.5,v-u-.136),(hi-low)*.46,{font:3,look:look(store.ink,EMISSIVE,.37,.4),raise:.023});
+      } else if (!hung && dice.chance(type === "shutter" ? 0.7 : 1)) board(b, { o: faced ? [base[0] + f.nx * 0.045, base[1], base[2] + f.nz * 0.045] : base, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, mid, (lo + hi) / 2, long, hi - lo, how === "low" ? 0.07 : 0.12, say, colours(dice), fontFor(say, dice), false, how === "low" ? "panel" : formFor(dice));
       else if (!hung) b.plate({ o: base, x: [f.tx, 0, f.tz], y: [0, 1, 0], z: [f.nx, 0, f.nz] }, (u + v) / 2, (lo + hi) / 2, v - u, hi - lo, 0, 0.1, 0.05, 0.012, look(lit, layer.paint, 0.5));
     }
-    if (dice.chance(0.3)) { const n = Math.max(1, Math.round((hung1 - hung0) / fit.range(1.3, 2.4))); for (let i = 0; i < n; i++) put("lamp.sign", hung0 + (i + 0.5) * (hung1 - hung0) / n, y + above, 0.02); }
+    if (dice.chance(0.3) && !showroom) { const n = Math.max(1, Math.round((hung1 - hung0) / fit.range(1.3, 2.4))); for (let i = 0; i < n; i++) put("lamp.sign", hung0 + (i + 0.5) * (hung1 - hung0) / n, y + above, 0.02); }
     if (dice.chance(0.25)) put("box.camera", v - 0.1, y + top + 0.05, 0.01);
     // A flag or two over one shop and none over the next, and a post between two of them.
-    if (s.dress.flags && !hung && !s.canopy) { const own = new Dice(q.id, Math.round(u * 10), 253), m = own.weigh([[5, 0], [3, 1], [1.4, 2]] as const), tint = own.pick([0xc8302a, 0xf2efe8, 0x1f3f73, 0xd8a92a, 0x2c5a41, 0x3b3a3a, 0xe9e4da]); for (let i = 0; i < m; i++) put("flag.wall", u + (m === 1 ? own.range(0.12, 0.88) * w : own.range(0.08, 0.2) * w + i * w * 0.64), y + h + 0.5, 0, { tint }); }
+    if (s.dress.flags && !hung && !store && !s.canopy) { const own = new Dice(q.id, Math.round(u * 10), 253), m = own.weigh([[5, 0], [3, 1], [1.4, 2]] as const), tint = own.pick([0xc8302a, 0xf2efe8, 0x1f3f73, 0xd8a92a, 0x2c5a41, 0x3b3a3a, 0xe9e4da]); for (let i = 0; i < m; i++) put("flag.wall", u + (m === 1 ? own.range(0.12, 0.88) * w : own.range(0.08, 0.2) * w + i * w * 0.64), y + h + 0.5, 0, { tint }); }
+    b.trace?.tag(b.placed, first, { tenant: {
+      trade, name: hung?.text || say, sign: hung?.text || store ? "survey" : "generated", front: display && type !== "shutter" ? "display" : type,
+    } });
     u += w; if (end - u > 1.1) b.slab(base, f.tx, f.tz, u - 0.17, u + 0.01, -0.3, head, -0.02, 0.07, s.dress.suit === "classic" ? s.dress.stone : s.foot, { bevel: 0.012, skip: "b" });
   }
   // One ledge over all of them.
@@ -683,6 +914,26 @@ function roofs(b: Builder, city: City, q: Building, look0: Look, dice: Dice, s: 
   for (const r of flat) equip(b, city, q, s, r, all.flatMap(v => v.role === "body" || v.role === "top" ? v.facets : []), dice, (x, z) => all.some(v => v.ring && v.y0 > r.y - 0.5 && v.y1 > r.y + 0.5 && [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].some(([a, c]) => inside(v.ring!, x + a, z + c))));
   const hut = all.find(v => v.role === "house"); if (hut) { const g = hut.facets.filter(f => f.w > 1.4).sort((a, c) => a.w - c.w)[0]; if (g && hut.y1 - hut.y0 > 2) rungs(b, g, g.w * 0.5, hut.y0 + 0.1, hut.y1 + 0.9, 0.16, ZINC, false); const f = [...hut.facets].sort((a, c) => c.w - a.w)[0]; b.put("door.steel", f.x + f.tx * f.w * 0.5 + f.nx * 0.01, hut.y0 + 0.07, f.z + f.tz * f.w * 0.5 + f.nz * 0.01, Math.atan2(-f.tz, f.tx), { tint: 0x8d9294 }); }
 }
+// Share placement with the distant boxes, including the survey's individual
+// roof heights. A replacement casing has to fit precisely over its proxy.
+function onSurveyedRoofs(some: Builder, city: City, q: Building, style: Style) {
+  for (const r of q.surfaces) if (r.roof && r.rings[0].length >= 12) { const R = r.rings[0], ring: Pt[] = []; let lo = Infinity, hi = -Infinity; for (let i = 0; i < R.length; i += 3) { ring.push([R[i], R[i + 2]]); lo = Math.min(lo, R[i + 1]); hi = Math.max(hi, R[i + 1]); } if (hi - lo < 0.25 && Math.abs(areaOf(ring)) > 60) equip(some, city, q, style, { ring, y: hi }, [], new Dice(q.id, Math.round(hi * 3), 7), () => false); }
+}
+export function measuredRoofEquipment(city: City, q: Building) {
+  // Above 62 m the equipment layout depends on the building ID, not the
+  // street outlook. The small station pack does not need a city-wide raster.
+  if (q.height <= 62) return [];
+  const style = choose(q, city, { width: 16, street: false, corner: false, lift: 0 }, new Dice(q.id, 11), undefined, 0);
+  const some = new Builder(0, 0);
+  onSurveyedRoofs(some, city, q, style);
+  return some.placed.flatMap(({ x, y, z, turn, piece }) => {
+    const box = BOXES[piece];
+    if (!box || y < q.base + 12) return [];
+    const [width, height, depth] = box;
+    return [{ x, y, z, turn, piece, width, height, depth }];
+  });
+}
+
 function equip(b: Builder, city: City, q: Building, s: Style, r: { ring: Pt[]; y: number }, walls: Facet[], dice: Dice, taken0: (x: number, z: number) => boolean) {
   const p = r.ring;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area = 0, best = 0, tx = 1, tz = 0;
