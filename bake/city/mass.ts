@@ -97,7 +97,7 @@ function curves(list: Facet[]): Facet[] | undefined {
 }
 
 /** Walls of the survey, where it has them. */
-function surveyed(q: Building): Facet[] {
+export function surveyed(q: Building): Facet[] {
   const out: Facet[] = []; let vote = 0;
   const list = q.surfaces.filter(s => !s.roof).map(({ rings: [r] }) => {
     let nx = 0, ny = 0, nz = 0; const n = r.length;

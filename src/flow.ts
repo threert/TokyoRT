@@ -2,6 +2,7 @@
 // Where each car is follows from the time, on the GPU: nothing here costs the script anything but the choice of squares.
 import * as THREE from "three/webgpu";
 import { Fn, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, mod, normalize, positionGeometry, screenSize, select, sign, smoothstep, step, storage, uniform, uv, varying, vec2, vec3, vec4 } from "three/tsl";
+import { siteRoofLights, type RoofLight } from "./rooflights.ts";
 import { world } from "./material.ts";
 
 type N = any;
@@ -22,10 +23,12 @@ export class Flow {
   readonly group = new THREE.Group(); private readonly squares: Square[] = [];
   /** Where cars and people of their own are about: middle and radius. Nothing is drawn there from here. */ readonly hole = uniform(new THREE.Vector3(0, 0, 0));
   private readonly eye = new THREE.Vector3();
-  static async load(base: string): Promise<Flow | undefined> {
-    const r = await fetch(`${base}/flow.json`).catch(() => undefined); if (!r?.ok) return undefined; const index = await r.json() as Index, data = new Float32Array(await (await fetch(`${base}/flow.bin`, { priority: "low" })).arrayBuffer()); return new Flow(index, data);
+  static async load(base: string, lights: RoofLight[] = []): Promise<Flow | undefined> {
+    const r = await fetch(`${base}/flow.json`).catch(() => undefined); if (!r?.ok) return undefined; const index = await r.json() as Index, data = new Float32Array(await (await fetch(`${base}/flow.bin`, { priority: "low" })).arrayBuffer());
+    const surveyed = lights.length > 0 && siteRoofLights(data, index.squares, lights) > 0;
+    return new Flow(index, data, surveyed);
   }
-  private constructor(index: Index, data: Float32Array) {
+  private constructor(index: Index, data: Float32Array, surveyed: boolean) {
     const { squares: S, step: STEP } = index, posts: N = ((storage as N)(new THREE.StorageBufferAttribute(data.slice(0, index.posts * 4), 4), "vec4", index.posts)).toReadOnly(), hole: N = this.hole;
     // ---- cars
     const way: N = attribute("way", "vec4"), look: N = attribute("look", "vec2"), size: N = attribute("size", "vec3"), L: N = way.y.mul(STEP);
@@ -42,7 +45,11 @@ export class Flow {
     const beam = new THREE.MeshBasicNodeMaterial(); beam.positionNode = Fn(() => { const p = place(), g: N = positionGeometry; return p.mid.add(p.ahead.mul(g.x.mul(select(g.x.greaterThan(0), float(19), float(5))).add(size.x.mul(0.5).mul(sign(g.x))))).add(p.right.mul(g.z.mul(select(g.x.greaterThan(0), float(4.6), float(2.6))))).mul(1).add(p.up.mul(0.16)).add(vec3(0, p.ends.oneMinus().mul(-50), 0)); })();
     beam.colorNode = Fn(() => { const g: N = varying(positionGeometry), a: N = clamp(g.x.abs(), 0, 1), across: N = clamp(g.z.abs().mul(2), 0, 1).oneMinus(), fade: N = a.oneMinus().pow(1.6).mul(smoothstep(0, 0.5, across)).mul(smoothstep(0, 0.12, a)); return (mix as N)(vec3(0.25, 0.025, 0.018), vec3(0.75, 0.68, 0.55), step(0, g.x)).mul(fade).mul(world.night).mul(world.lamps); })(); add(beam);
     // ---- points of light, never smaller than about a pixel
-    const point = (colour: (at: N) => N, metres: number, least: number, strength: number, /** Nearer than this others stand for it. */ from = 0) => { const m = new THREE.MeshBasicNodeMaterial(), at: N = attribute("at", "vec4"), v: N = cameraViewMatrix.mul(vec4(at.xyz, 1)), clip: N = cameraProjectionMatrix.mul(v), d: N = v.z.negate().max(0.1), pixel: N = clip.w.mul(2).div(screenSize.y), own: N = (cameraProjectionMatrix as N).element(1).y.mul(metres), wide: N = max(own, pixel.mul(least)), gain: N = varying((own as N).div(wide).pow(1.15));
+    const point = (colour: (at: N) => N, metres: number, least: number, strength: number, /** Nearer than this others stand for it. */ from = 0) => { const m = new THREE.MeshBasicNodeMaterial(), at: N = attribute("at", "vec4"), v: N = cameraViewMatrix.mul(vec4(at.xyz, 1)), clip: N = cameraProjectionMatrix.mul(v), d: N = v.z.negate().max(0.1), pixel: N = clip.w.mul(2).div(screenSize.y);
+      // A close beacon sits in a small lens. Restore the large halo gradually
+      // as it recedes, preserving subpixel brightness over the skyline.
+      const radius: N = !from && surveyed ? (mix as N)(float(.219), float(metres), smoothstep(51, 245, d)) : float(metres),
+      own: N = (cameraProjectionMatrix as N).element(1).y.mul(radius), wide: N = max(own, pixel.mul(least)), gain: N = varying((own as N).div(wide).pow(1.15));
       m.vertexNode = clip.add((vec4 as N)(positionGeometry.x.mul(wide).mul(screenSize.y.div(screenSize.x)), positionGeometry.y.mul(wide), 0, 0)); const u: N = (uv() as N).sub(0.5).length().mul(2); m.colorNode = (varying as N)(colour(at)).mul(smoothstep(1, 0.2, u)).mul(gain).mul(strength).mul(world.lamps).mul(varying((exp as N)(d.mul(world.thick).mul(-0.55)).mul(from ? smoothstep(from * 0.35, from, d) : float(1)).mul(min(float(1), float(from ? 2600 : 1700).div(d)).pow(from ? 1.25 : 1.1)))); add(m); return m; };
     const lamp = point(at => (mix as N)(vec3(0.86, 0.94, 1), vec3(1, 0.66, 0.36), at.w).mul(world.night), 0.62, 1.05, 26, 260), beacon = point(at => vec3(1, 0.04, 0.02).mul((smoothstep as N)(0.35, 0.9, world.time.mul(0.62).add(at.w).mul(Math.PI * 2).sin().mul(0.5).add(0.5))).mul(world.night), 1.1, 1.7, 26);
     function add(m: THREE.MeshBasicNodeMaterial) { m.blending = THREE.AdditiveBlending; /* It dims with the distance by itself. */ m.fog = false; m.transparent = true; m.depthWrite = false; }
