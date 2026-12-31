@@ -172,10 +172,11 @@ try {
   }
   await page.locator("#app").click();
   assert.ok(await page.locator('#native a[href="https://threert.dev/download/"]').count());
-  if (process.platform === "darwin" || process.platform === "win32") {
-    const key = await page.locator("body").getAttribute("data-place");
-    assert.ok(await page.locator('#native a[href="threert://github.com/threert/TokyoRT/open/threert/tokyo/' + key + '"]').count());
-  }
+  const key = await page.locator("body").getAttribute("data-place");
+  assert.ok(key);
+  assert.equal(await page.locator('#native a[href^="threert:"]').count(), 1);
+  assert.equal(await page.locator('#native a[href^="threert:"]').getAttribute("href"),
+    "threert://github.com/threert/TokyoRT/open/threert/tokyo/" + key);
   await picture(page, "client");
   await page.close();
 

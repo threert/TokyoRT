@@ -85,7 +85,7 @@ After setup and data preparation, run `npm run preview:bake`, `npm run preview:b
 
 ### Share a district in Places
 
-[place.json](place.json) describes two Shibuya walks, a wider flight area, evening lights and a ring course. It belongs to the optional Places collection. TokyoRT keeps its own city renderer and can run independently.
+[place.json](place.json) describes two Shibuya walks, a wider flight area, evening lights and a ring course. It belongs to the optional [Places](https://github.com/threert/Places) collection. TokyoRT keeps its own city renderer and can run independently.
 
 After setup and data preparation, use a native bake covering the crossing and bridge. The exporter needs 20 detailed cells, the self-contained `city/kit.bin` and the source survey tiles. The standard 16-cell bridge alone misses part of the crossing. The bake rounds the selection out to whole blocks.
 
