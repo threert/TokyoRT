@@ -334,7 +334,7 @@ async function begin() {
     onTurn: (yaw, pitch) => session?.input({ type: "face", yaw: stop.view[2] + yaw, pitch })
   });
   session = mountPreview<Visit, Input, Feedback>({
-    canvas, visit, module, inline: () => import(module), message: receive
+    canvas, revealOnReady: true, visit, module, inline: () => import(module), message: receive
   });
 }
 void begin().catch(e => { if (!entry.signal.aborted) end(false, String(e)); });
