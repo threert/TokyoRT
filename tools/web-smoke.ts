@@ -196,7 +196,7 @@ try {
   await looking.waitForSelector("#stats[data-sample]", {state:"attached"});
   const delta = ((await details(looking)).yaw - cold.view[2] + 720) % 360;
   assert.ok(delta > 19 && delta < 33, "Wrong initial heading: " + delta);
-  assert.equal(await looking.locator("#sphere img").count(),0);
+  assert.equal(await looking.locator("#sphere canvas").count(),0);
   await looking.close();
   console.log("Interactive cover and camera handoff OK");
 
@@ -246,17 +246,16 @@ try {
     await fitsOnScreen(fallback);
     await picture(fallback, low);
     if (low === "save" || low === "slow") {
-      const cube = fallback.locator("#sphere > div").first();
-      const transform = await cube.evaluate(el => el.style.transform);
+      const yaw = await fallback.locator("#sphere canvas").getAttribute("data-yaw");
       await swipe(fallback, [270, 400], [90, 410]);
-      await fallback.waitForFunction(t => document.querySelector<HTMLElement>("#sphere > div")!.style.transform !== t, transform);
+      await fallback.waitForFunction(t => document.querySelector<HTMLCanvasElement>("#sphere canvas")!.dataset.yaw !== t, yaw);
       assert.equal(assets(at).length, 0);
       await fallback.locator("#live").tap();
       await fallback.waitForSelector("body[data-mode=ready]", { timeout: 60000 });
       assert.match(fallback.url(), /live=1/);
     }
     await fallback.close();
-    console.log(low, "panorama, no renderer or geometry");
+    console.log(low, "panorama, no live scene worker or geometry");
   }
   const mobile = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, locale: "en-US" });
   mobile.on("pageerror", e => errors.push(String(e)));
