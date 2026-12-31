@@ -7,6 +7,7 @@ import { createDecoded, decodeStep, cutMesh } from "@threert/three/virtual";
 import { sliceMesh, slicePrefix } from "@threert/three/virtual/slice-build";
 import { unpackSlice } from "@threert/three/virtual/slice";
 import { PLACED_BYTES } from "../src/placement.ts";
+import { City } from "../bake/city/data.ts";
 import { KINDS, Traffic } from "../src/traffic.ts";
 import { Net } from "../src/net.ts";
 import { unpack } from "../bake/bc7.ts";
@@ -78,6 +79,7 @@ function convert(file, m, error, copies, views, track, roll) {
   }
   out.mesh({ position, normal, uv, color: surf, material, index, copies, track, roll }, views);
 }
+// Each view receives just the surveyed outlines outside its detailed cells.
 const byKit = new Map(), [west,north,east,south] = out.place.native.bounds;
 let count = 0;
 for (const row of read("cells.ndjson").toString().trim().split("\n")) {
@@ -112,6 +114,32 @@ for (const [id, group] of byKit) {
   const leaves = m.name.startsWith("leaf.");
   convert("kit.bin", m, Math.max(leaves ? 0.12 : 0.016, group.distance*0.003), new Float32Array(group.positions), [...group.views]);
 }
+// The outside band is deliberately a line drawing. Reuse real survey
+// footprints, including the grade and measured height of each building.
+const source = new City(join(root,"data/city/tiles",json("area").area));
+const outlines=new Map();
+for (const tile of source.around(0,z0,0,z0,720)) for (const b of tile.buildings) {
+  const z=b.z-z0, x=b.x;
+  if (b.height<2 || Math.hypot(x,z)>Math.min(700,310+b.height*7)) continue;
+  const X=Math.floor(x/64)*64, Z=Math.floor(b.z/64)*64-z0;
+  const keep=out.place.views.filter(({bounds:[a,c,d,f]})=>X>=d || X+64<=a || Z>=f || Z+64<=c);
+  if (!keep.length) continue;
+  const views=keep.map(v=>v.key), key=views.join("/");
+  if (!outlines.has(key)) outlines.set(key,{rings:[],views});
+  const {rings}=outlines.get(key);
+  for (const [r] of b.polygons) {
+    const points=[];
+    for(let i=0; i<r.length; i+=2) {
+      const u=Math.round(r[i]*10), v=Math.round((r[i+1]-z0)*10);
+      if (i && Math.hypot(u-points.at(-2),v-points.at(-1))<8) continue;
+      points.push(u,v);
+    }
+    if (points.length>=6 && points.length<=512) rings.push(points.length/2,Math.round(b.base*10),
+      Math.round((b.base+b.height)*10),...points);
+  }
+}
+for (const {views,rings} of outlines.values()) out.add({kind:"survey",rings:new Int16Array(rings)},views);
+
 // Author the large signs as geometry. Each panorama and flight starts at
 // the same point in the loop, independent of frame rate or device.
 const boards = json("screens").filter(([x,,z])=>x>west && x<east && z-z0>north && z-z0<south);

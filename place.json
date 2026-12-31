@@ -1,5 +1,5 @@
 {
-  "format": "places/1", "id": "threert/tokyo", "version": 2,
+  "format": "places/1", "id": "threert/tokyo", "version": 3,
   "title": "Tokyo", "region": "Japan",
   "origin": { "latitude": 35.6595, "longitude": 139.7005, "elevation": 0, "bearing": 0 },
   "credits": [
@@ -16,10 +16,10 @@
   "source": "surface/1",
   "views": [
     { "key": "crossing", "title": "Shibuya Crossing", "bounds": [-32, -31, 35, 24], "eye": [10, 16.78, 0], "yaw": 308, "pitch": 4, "hour": 15.2 },
-    { "key": "bridge", "title": "Railway Bridge", "bounds": [5, -28, 95, 18], "eye": [13, 16.74, 1], "yaw": 92, "pitch": 4, "hour": 14.2 }
+    { "key": "bridge", "title": "Railway Bridge", "bounds": [5, -28, 95, 18], "eye": [10, 16.78, 3], "yaw": 89, "pitch": 4, "hour": 14.2 }
   ],
   "native": {
     "bounds": [-120, -128, 180, 100], "ceiling": 240, "activities": ["fly", "tour", "rings"],
-    "route": [[-92, 92, -65], [-45, 52, -34], [1, 32, -10], [53, 53, -5], [121, 93, -50], [68, 131, -99], [-19, 127, -101]]
+    "route": [[1, 36, -7], [53, 48, 1], [118, 106, -50], [68, 131, -89], [-19, 127, -94], [-92, 108, -65], [-45, 66, -34]]
   }
 }
