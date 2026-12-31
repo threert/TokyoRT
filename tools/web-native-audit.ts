@@ -1,4 +1,4 @@
-// npm run native:audit -- city out/native/city/4
+// npm run native:audit -- city out/native/city/5 [--release]
 // Check the independent native archive and actual packaged entry, without a network connection.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,8 +9,10 @@ import { unpack } from "../bake/bc7.ts";
 import { atlasBytes, readAtlas, type AtlasParts } from "../src/atlas.ts";
 import type { File } from "../src/packed.ts";
 import { CITY } from "../src/site.ts";
+import { checkTokyoCoverage } from "./web-coverage.ts";
+import { packWalk } from "../src/survey.ts";
 
-const [city = "city", archive = "out/native" + CITY] = process.argv.slice(2);
+const [city = "city", archive = "out/native" + CITY] = process.argv.slice(2).filter(a => a !== "--release");
 const read = (name: string) => readFileSync(join(archive, name));
 const list: Record<string, { bytes: number; stored: number; br: boolean }> = JSON.parse(read("list.json").toString());
 const decoded = (name: string) => {
@@ -73,6 +75,36 @@ assert.ok(readFileSync(join(program, "game.js"), "utf8").includes(CITY), "Player
 console.log("Native program verified for", CITY);
 
 const checked = new Set<string>();
+const net = JSON.parse(decoded("net.json").toString());
+const world = JSON.parse(decoded("world.json").toString());
+if (process.argv.includes("--release")) {
+  console.log("Native release coverage", checkTokyoCoverage(world, net));
+  // A complete grid can still point into an earlier bake with different offsets.
+  const original = (name: string) => JSON.parse(readFileSync(join(city, name), "utf8"));
+  const { detail: _cells, ...published } = world;
+  assert.deepEqual(published, original("world.json"), "Packaged world differs from the baked index");
+  const { walkBits: _bits, parts: _parts, ...roads } = net;
+  assert.deepEqual(roads, original("net.json"), "Packaged network differs from the baked survey");
+}
+const index = readFileSync(join(city, "index.bin"));
+const detail: number[] = [];
+for (const { at } of world.quarters) if (at) {
+  const part = JSON.parse(index.subarray(at[0], at[0] + at[1]).toString());
+  for (const { x, z } of part.cells) detail.push(x, z);
+}
+assert.deepEqual(world.detail, detail, "Street list differs from the index");
+assert.equal(net.walkBits, 2);
+assert.ok(net.parts.span > 0 && net.parts.span <= 8 * 2 ** 20);
+for (const file of ["terrain.bin", "tops.bin", "walk.bin", ...(net.grades ? ["grades.bin"] : [])]) {
+  const raw = readFileSync(join(city, file));
+  const expected = file === "walk.bin" ? packWalk(raw) : raw;
+  const actual = await readAtlas(file, net.parts, expected.length, async path => {
+    checked.add(String(path));
+    return new Response(new Uint8Array(decoded(String(path))));
+  });
+  assert.equal(Buffer.compare(expected, actual), 0, "Survey mismatch for " + file);
+  console.log(file, "verified,", actual.byteLength, "bytes");
+}
 for (const key of ["layers", "signs"]) {
   const name = key + ".json";
   const { size, layers, parts, packed, plain = size } = JSON.parse(decoded(name).toString()) as {

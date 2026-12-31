@@ -1,15 +1,16 @@
-/** Full native textures can exceed a single response's memory budget. Each
+/** Native textures and survey grids can exceed a single response's memory budget. Each
  * part is a separate Brotli response. Only its decoded bytes count here. */
-export type AtlasParts = { span: number; sizes: Record<string, number> };
+export type FileParts = { span: number; sizes: Record<string, number> };
+export type AtlasParts = FileParts;
 export const atlasProgress = { completed: 0, total: 0 };
 export const atlasPart = (file: string, i: number) => file.replace(/\.(bc7|bin)$/, "-" + i + ".$1");
 
-export async function readAtlas(url: string, layout: AtlasParts, expected: number, get = fetch) {
+export async function readParts(url: string, layout: FileParts, expected: number, get = fetch) {
   const key = url.slice(url.lastIndexOf("/") + 1);
   const { span, sizes } = layout;
   if (!Number.isSafeInteger(span) || span < 1 || !Number.isSafeInteger(expected) || expected < 1 ||
       expected > 1024 ** 3 || sizes[key] !== expected || Math.ceil(expected / span) > 1024) {
-    throw new Error("Invalid texture layout for " + key);
+    throw new Error("Invalid file layout for " + key);
   }
   atlasProgress.total += expected;
   const data = new Uint8Array(expected);
@@ -20,7 +21,7 @@ export async function readAtlas(url: string, layout: AtlasParts, expected: numbe
       next += span;
       const path = atlasPart(url, at / span), size = Math.min(span, expected - at);
       // Keep the other parts in place across a timeout or truncated response. A missing
-      // file or a larger texture belongs to a different publication and cannot heal here.
+      // file or a larger part belongs to a different publication and cannot heal here.
       for (let attempt = 0; !stopped; attempt++) {
         let retry = true;
         try {
@@ -32,7 +33,7 @@ export async function readAtlas(url: string, layout: AtlasParts, expected: numbe
           const b = new Uint8Array(await r.arrayBuffer());
           if (stopped) return;
           retry = b.byteLength < size;
-          if (b.byteLength !== size) throw new Error("Incomplete texture " + path);
+          if (b.byteLength !== size) throw new Error("Incomplete file " + path);
           data.set(b, at);
           atlasProgress.completed += size;
           break;
@@ -46,6 +47,8 @@ export async function readAtlas(url: string, layout: AtlasParts, expected: numbe
   await Promise.all([lane(), lane()]);
   return data;
 }
+
+export const readAtlas = readParts;
 
 export function atlasBytes(size: number, layers: number, packed: boolean) {
   if (!packed) return size * size * 4 * layers;

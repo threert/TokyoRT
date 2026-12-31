@@ -139,15 +139,21 @@ Use `?lang=zh` or `?lang=en` for a language, `?pano=1` for a draggable still, an
 The native client uses the complete [streamer](../src/stream.ts) and can read a local bake directly. To prepare a separate **local** archive for the network player, use a full native bake with appropriate distribution rights. The `--without` option removes named vehicle models from the moving fleet. Check [asset credits](#data-and-asset-credits) and which models were used in the scenery before publication.
 
 ```sh
-npm run native:pack -- city out/native/city/4 --without tesla,crown
-node tools/web-deflate.ts city out/native/city/4 near far side afar whole index kit movers
+npm run native:pack -- city out/native/city/5 --without tesla,crown
+node tools/web-deflate.ts city out/native/city/5 near far side afar whole index kit movers
 node tools/web.ts package
-npm run native:audit -- city out/native/city/4
+npm run native:audit -- city out/native/city/5
 ```
 
 The offline audit compares the standalone archive with its bake. It verifies the program hashes, both texture formats, the range tables, and every compressed piece. It reads the entire archive, so allow time for a full pass before shipping.
 
-The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This branch targets `/city/4`. Keep previous versions intact for existing clients. Verify that the matching archive is available before releasing a new client package. Building a static preview does not upload either artifact.
+The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This release targets `/city/5`. Keep previous versions intact for existing clients. Building a static preview does not upload either artifact.
+
+For the public Tokyo build, append `--release` to the audit command. The check requires all 70 districts, 1,036 quarters and the 400 street cells in `PARTS.street`. Both `node tools/web.ts deploy` and `node tools/web.ts check` check the published survey before proceeding. A successful walk through the four browser entries only verifies those entries.
+
+The publisher bakes the 13 compiled regions together, with `centre` first. Pass their directories joined by `+` to `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts`, `bake/afar.ts` and `bake/world.ts`. Bake the street cells from `centre` using the same kit. Use a fresh output directory when changing the set of regions. Each region keeps its own elevation grid. The network joins boundary nodes by their surveyed coordinates and records the low and high edges of steep slopes.
+
+The network player downloads terrain, roof masks and pavement in parts of at most 8 MiB decoded. Four pavement samples fit into one byte. This preserves all four walking states and lets the client query a metre directly without unpacking a second copy of the map.
 
 The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement. An optional [startup archive](../tools/web-start.ts) requires a read trace from the same bake. Measure the result before enabling it.
 

@@ -8,6 +8,8 @@ import { catalogue, writePages } from "./web-pages.ts";
 import { spawnSync } from "node:child_process"; import { createHash } from "node:crypto"; import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"; import { createRequire } from "node:module"; import { join, resolve, sep } from "node:path"; import { CITY } from "../src/site.ts"; import { PAGE, page } from "./page.ts";
 const root = join(import.meta.dirname, ".."), web = join(root, "web"), dist = join(web, "dist"), SITE = process.env.SITE ?? "https://tokyo.threert.app", { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string; bytes: number }> } }> };
 
+import { checkPublishedCity } from "./web-coverage.ts";
+
 async function make() {
   const source = resolve(root, process.env.PREVIEW_DIR ?? "out/preview");
   if (source === dist || source.startsWith(dist + sep)) throw new Error("Preview export must be outside web/dist");
@@ -36,11 +38,12 @@ function pack() {
   const r = spawnSync("node", [join(root, "engine/cli/threert.ts"), "package", "--project", root, "--out", out], { cwd: root, stdio: "inherit" }); if (r.status !== 0) throw r.error ?? new Error("threert package failed");
 }
 async function check() {
+  await checkPublishedCity(SITE + CITY);
   let bad = 0; const ask = async (path: string, want: number, headers: Record<string, string> = {}, test?: (r: Response) => boolean) => { const r = await fetch(SITE + path, { headers, redirect: "manual" }), good = r.status === want && (test?.(r) ?? true); if (!good) bad++; console.log(`${good ? "ok " : "BAD"} ${r.status} ${path} ${r.headers.get("content-type") ?? ""} ${r.headers.get("content-range") ?? r.headers.get("content-length") ?? ""}`); const text = r.headers.get("content-type")?.startsWith("text/html") ? await r.text() : (await r.body?.cancel(), ""); return text; };
   const own = (html: string, base: string) => [...new Set([...html.matchAll(/(?:src|href|poster|content)="([^"#]+)"/g)].filter(m => /^content/.test(m[0]) ? m[1].startsWith(SITE) : true).map(m => new URL(m[1].replaceAll("&amp;", "&"), SITE + base)).filter(u => u.origin === SITE && !u.pathname.endsWith("/")).map(u => u.pathname + u.search))];
   for (const page of ["/", "/play/"]) for (const p of own(await ask(page, 200), page)) await ask(p, p.endsWith(".mp4") ? 206 : 200, p.endsWith(".mp4") ? { range: "bytes=1000-1999" } : {}, r => !p.endsWith(".mp4") || r.headers.get("content-length") === "1000");
   await ask("/nowhere", 404); await ask(`${CITY}/nowhere.bin`, 404);
-  for (const f of ["world.json", "layers-a-0.bc7", "layers-b-0.bin", "signs-0.bc7", "terrain.bin", "packed.json", "kit.json", "net.json", "layers.json", "signs.json", "movers.json"]) await ask(`${CITY}/${f}`, 200);
+  for (const f of ["world.json", "layers-a-0.bc7", "layers-b-0.bin", "signs-0.bc7", "terrain-0.bin", "walk-0.bin", "tops-0.bin", "packed.json", "kit.json", "net.json", "layers.json", "signs.json", "movers.json"]) await ask(`${CITY}/${f}`, 200);
   /* A city may read what has not changed from where an earlier one has it. */ const { files } = JSON.parse(await (await fetch(new URL(`${CITY}/packed.json`, SITE))).text()) as { files: Record<string, { in?: string }> };
   const starts = (await fetch(SITE + CITY + "/start.json", { method: "HEAD" })).ok;
   for (const f of [...(starts ? ["start"] : []), "near", "far", "side", "afar", "whole", "index", "kit", "movers"]) await ask(new URL(`${files[f]?.in ? `${files[f].in}/` : ""}${f}.z`, new URL(`${CITY}/`, SITE)).pathname, 206, { range: "bytes=65536-66559" }, r => r.headers.get("content-length") === "1024" && /immutable/.test(r.headers.get("cache-control") ?? ""));
@@ -51,5 +54,8 @@ async function check() {
   if (bad) { console.error(`${bad} of these are wrong`); process.exitCode = 1; }
 }
 const what = process.argv[2]; if (what === "page") writeFileSync(PAGE, page()); if (what === "build" || what === "deploy") await make(); if (what === "package" || what === "deploy") pack();
-if (what === "deploy") process.exitCode = spawnSync("npx", ["--yes", "wrangler@4", "deploy", "--config", join(web, "wrangler.jsonc")], { cwd: root, stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
+if (what === "deploy") {
+  await checkPublishedCity(SITE + CITY);
+  process.exitCode = spawnSync("npx", ["--yes", "wrangler@4", "deploy", "--config", join(web, "wrangler.jsonc")], { cwd: root, stdio: "inherit", shell: process.platform === "win32" }).status ?? 1;
+}
 else if (what === "check") await check(); else if (what !== "build" && what !== "package" && what !== "page") { console.error("node tools/web.ts build | package | deploy | check"); process.exitCode = 2; }

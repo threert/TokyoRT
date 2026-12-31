@@ -94,6 +94,8 @@ export class City {
 
   /** The first area's terrain, as the streets are laid on it. */
   get heights(): Float32Array { return this.lands[0].heights; }
+  /** Preserve the native grid and the bridge corrections of each adjoining survey. */
+  get terrains() { return this.lands.map(({ t, heights }) => ({ ...t, heights })); }
 
   private land(x: number, z: number) { return this.lands.length > 1 ? this.lands.find(({ t }) => x >= t.x0 && z >= t.z0 && x <= t.x0 + (t.w - 1) * t.step && z <= t.z0 + (t.h - 1) * t.step) ?? this.nearest(x, z) : this.lands[0]; }
   /** How high the water stands, in or beside it: the ground there is that of the banks. */

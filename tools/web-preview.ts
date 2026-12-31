@@ -15,6 +15,7 @@ import { separation } from "./web-distance.ts";
 import { surroundings } from "./web-surround.ts";
 import { validateCatalogue } from "./web-pages.ts";
 import { CELL, City } from "../bake/city/data.ts";
+import { terrainAt } from "../src/survey.ts";
 import { holds, type Numbering } from "../bake/numbers.ts";
 import { STREETS, FLEET, STREET_ERROR, VEHICLE_ERROR, type Catalogue, type Block, type Fleet, type Place, type Scene, type Surface } from "../src/preview/data.ts";
 
@@ -120,7 +121,9 @@ function crop<G extends Grid>(bytes: Uint8Array, stride: number, grid: G, bounds
 }
 function streets(p: Place, data: Map<string, Uint8Array>) {
   const raw = json<Block["net"]>("net"), [x, z] = p.view;
-  const terrain = crop(read("terrain.bin"), 4, raw.terrain, p.walk, 300);
+  const { offset = 0, ...gridAtView } = raw.terrains ? terrainAt(raw.terrains, x, z) : raw.terrain;
+  const heights = read("terrain.bin").subarray(offset * 4, (offset + gridAtView.w * gridAtView.h) * 4);
+  const terrain = crop(heights, 4, gridAtView, p.walk, 300);
   const walk = crop(read("walk.bin"), 1, raw.walk, p.walk, 32);
   const tops = crop(read("tops.bin"), 1, raw.tops, p.walk, 280);
   data.set("terrain", terrain.result); data.set("walk", walk.result); data.set("tops", tops.result);

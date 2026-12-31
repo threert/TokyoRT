@@ -73,6 +73,17 @@ try {
   home.on("pageerror", e => errors.push(String(e)));
   await home.goto(new URL("/", url).href);
   assert.equal(await home.locator("html").getAttribute("lang"), "en");
+  assert.match(await home.locator(".note.app").innerText(), /1\.6 km².*251 km²/);
+  if (shots) await home.screenshot({ path: join(shots, "home-en.jpg"), quality: 90 });
+  const phoneHome = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "zh-CN", isMobile: true, hasTouch: true });
+  await phoneHome.goto(new URL("/", url).href);
+  assert.equal(await phoneHome.locator("html").getAttribute("lang"), "en");
+  if (shots) await phoneHome.screenshot({ path: join(shots, "home-mobile-en.jpg"), quality: 90 });
+  for (const width of [390, 320]) {
+    await phoneHome.setViewportSize({ width, height: 844 });
+    assert.equal(await phoneHome.evaluate(() => document.documentElement.scrollWidth), width, "The landing page overflows a phone");
+  }
+  await phoneHome.close();
   await home.goto(new URL("/?lang=zh", url).href);
   assert.equal(await home.locator("#watch").isVisible(), false);
   assert.ok(await home.locator('a[href^="threert://github.com/threert/TokyoRT"]').count());
@@ -171,6 +182,7 @@ try {
     await page.keyboard.press("Escape");
   }
   await page.locator("#app").click();
+  assert.match(await page.locator("#native").innerText(), /ThreeRT 0\.6\.12/);
   assert.equal(await page.locator('#native a[href="https://threert.dev/download/"]:visible').count(), 1);
   const key = await page.locator("body").getAttribute("data-place");
   assert.ok(key);

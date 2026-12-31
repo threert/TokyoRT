@@ -6,7 +6,7 @@ import type { Town } from "./town.ts";
 const steps = [
   ["renderer", "Starting renderer", 4],
   ["index", "Opening city index", 4],
-  ["materials", "Reading materials and street signs", 15],
+  ["materials", "Loading surfaces and street maps", 15],
   ["city", "Building city blocks", 13],
   ["traffic", "Preparing traffic", 12],
   ["lighting", "Preparing lights and sky", 8],
