@@ -2,7 +2,7 @@
 
 Walk through Shibuya, then press `G` to rise above Tokyo. TokyoRT turns Japanese survey data and OpenStreetMap into a 3D city. [ThreeRT](https://github.com/meshy-dev/ThreeRT) streams and renders it in three.js as you move. You can change the time and weather as you fly.
 
-[Build and run](#building-it) · [How streaming works](#how-it-is-made) · [Explore a larger area](#more-of-the-city) · [Developer guide](docs/DEVELOPMENT.md)
+[Walk in your browser](https://tokyo.threert.app/play/) · [Download ThreeRT](https://threert.dev/download/) · [Build and run](#building-it) · [How streaming works](#how-it-is-made) · [Explore a larger area](#more-of-the-city) · [Developer guide](docs/DEVELOPMENT.md)
 
 ![Flying over Tokyo at sunrise, with geometry counters and camera ground speed visible](docs/img/tokyo-dawn.jpg)
 
@@ -78,6 +78,10 @@ Start with `npm run play`. Try `G` for the climb, then `F` to explore and `R` to
 Gamepads also work.
 
 ### Browser preview
+
+[Open the Shibuya walk](https://tokyo.threert.app/play/). Choose a street, then wait for the walk to finish loading. Limited connections can start with a panorama. For citywide flight, choose **Open in ThreeRT** or add `https://github.com/threert/TokyoRT` to the [native client](https://threert.dev/download/). The client streams city data as you travel.
+
+For a smaller offline district, [open Shibuya in Places](https://places.threert.app/p/threert/tokyo/crossing/) and choose **Open district in Places**. After the first download and local preparation, that district stays on the device.
 
 The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. The streets continue past the walking boundary and distant districts become outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
 
