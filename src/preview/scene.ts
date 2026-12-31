@@ -116,8 +116,13 @@ export async function visit(
     scene.traverse(o => { if (o === scene || (o as THREE.Group).isGroup) o.matrixAutoUpdate = false; });
     const air = airTo(positionWorld) as any;
     (scene as any).fogNode = vec4(mix(output.rgb, air.rgb, air.a), output.a);
-    // A panorama's faces share one exposure. Local metering at face edges would leave visible seams.
-    const picture = new Picture(renderer, scene, camera, still?.panorama ? { adapt: 0, local: 0, balance: 0, grain: 0 } : undefined);
+    // One daylight curve across the entire cube. Local lift also depends on each
+    // face's meter. Without it the live black point clips shaded cars and trees.
+    // Leave the live camera and the flat cover on their normal adaptive meter.
+    const picture = new Picture(renderer, scene, camera, still?.panorama ? {
+      adapt: 0, local: 0, lift: 0, balance: 0, grain: 0, blots: 0,
+      key: 0.57, black: 0, white: 4, contrast: 1.34, saturation: 1.24, crisp: 1.8, glow: 0.015
+    } : undefined);
     // Adapt only the shading resolution. All clusters and wheels remain resident.
     const pace = new Pace([1, 0.88, 0.78, 0.68].map(share => ({ share, pixels: 1 })), 0, s => { picture.share = s.share; });
     let move = idle(), edge: Reach["state"] | undefined, heading = 0, tilt = 0, weather = 0, hour = stop.view[4];
