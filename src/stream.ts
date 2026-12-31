@@ -7,6 +7,7 @@
 import { hypot } from "./hypot.ts";
 import { PLACED_BYTES as PLACED } from "./placement.ts";
 import { showing } from "./material.ts";
+import { streetPieces, vehicleMinimum } from "./street-budget.ts";
 import type { Shelf } from "./packed.ts";
 import { RAYS, Shells } from "./shade.ts";
 import * as THREE from "three/webgpu";
@@ -45,6 +46,7 @@ type Cell = {
 };
 export type StreetObjects = Pick<CityStream, "each" | "loaded">;
 export type CityOptions = {
+  /** Geometry pool for the whole scene, shared with the fleet. */ poolMiB?: number;
   /** Metres inside which a cell is drawn from its parts, if less than the city has room for. */ near?: number;
   /** Metres inside which rays meet a cell as it is drawn from its parts. */ rays?: number;
   /** Metres inside which a block, a quarter, a district is drawn as what lies in it. */ open?: [number, number, number];
@@ -58,7 +60,7 @@ const PASSING = 0.8;
  *  in the walls of the other. */
 const BEFORE = 0.004;
 /** Leaves by the thousand hide an error that would show along the edge of a wall. */
-const FOLIAGE = (globalThis as any).VIEW?.leafy ?? 0.4;
+const FOLIAGE = (globalThis as any).VIEW?.leafy ?? 1;
 /** Paint and rims show an error that a wall would not. */
 const PARKED = 3;
 /** Rays from a leaf pass so many metres before they meet anything. To them a bush is a few leaves as large as a hand or two. */
@@ -127,6 +129,7 @@ export class CityStream {
   private readonly crowns = new Map<number, THREE.BufferGeometry>();
   /** For each part: metres to the nearest one of all. */
   private nearest = new Float32Array(0);
+  private readonly pieceIds: number[];
   private readonly ahead = new THREE.Vector3(); private readonly last = new THREE.Vector3(NaN);
 
   private readonly store: VirtualStore; readonly world: World;
@@ -134,6 +137,7 @@ export class CityStream {
   private readonly materials: CityMaterials;
 
   private constructor(renderer: THREE.WebGPURenderer, store: VirtualStore, world: World, reads: CityStream["reads"], materials: CityMaterials, o: CityOptions) {
+    this.pieceIds = streetPieces(world.pieces, o.raster ? o.poolMiB ?? Infinity : Infinity);
     this.store = store; this.world = world; this.reads = reads; this.materials = materials; this.shapes = new ShapeStream(renderer, { color: LINEAR, first: GLOW });
     this.raster = !!o.raster; this.shading = !this.raster; this.deep = this.raster ? SHADOWS.deep : DEEP; this.most_ = this.raster ? SHADOWS.triangles : RAY_TRIANGLES; this.reach = this.last_ = this.raster ? SHADOWS.last : LAST; this.traced = this.raster ? new Shells() : new RayGroup(materials.traced); this.traced.layers.set(RAYS);
     this.tiles = new VirtualBatch(materials.tile, { userData: { threeRTTraced: false }, sizes: [1024, 4096, 16384, 65536], ...SPANS() }); this.canopies = new VirtualBatch(materials.canopy, { userData: { threeRTTraced: false, threeRTRayStart: THICKET }, sizes: [2048, 16384], ...SPANS() });
@@ -161,7 +165,13 @@ export class CityStream {
   /** Room for all that can be there at once, and a draw for each size of mesh: neither is made on the way. */
   private prepare(kit: (VirtualGeometry | undefined)[]) {
     const { tile, canopy, piece, leaf } = this.materials, { sizes, pieces, capacity } = this.world, rooms = [tile, canopy, piece, leaf].map(() => new Map<number, number>());
-    /* With a shorter reach there are fewer of all. A browser keeps a word of each cluster that could be there, twice. */ const less = this.raster ? Math.min(1, (this.near / (this.world.near ?? 90)) ** 2 * 0.55) : 1, few = this.raster ? 0.34 : 1; const add = (k: number, bucket: number, n: number) => rooms[k].set(bucket, (rooms[k].get(bucket) ?? 0) + n), leafy = (i: number) => pieces[i].startsWith("leaf"), size = (b: VirtualBatch, g: VirtualGeometry) => b.sizeFor(g.record.steps.at(-1)!.clusters);
+    // A single busy cell can fill a batch even with a tiny viewing radius.
+    // Without occlusion history there is no per-cluster visibility allocation.
+    // Keep all baked instance slots so a full batch cannot hide the street.
+    const pipeline = this.store.pipeline;
+    const less = this.raster && "occlusionCulling" in pipeline && pipeline.occlusionCulling ? 0.55 : 1;
+    const few = this.raster ? 0.34 : 1;
+    const add = (k: number, bucket: number, n: number) => rooms[k].set(bucket, (rooms[k].get(bucket) ?? 0) + n), leafy = (i: number) => pieces[i].startsWith("leaf"), size = (b: VirtualBatch, g: VirtualGeometry) => b.sizeFor(g.record.steps.at(-1)!.clusters);
     // As many as can be alive at a time: cells within half a kilometre, blocks within one, quarters within three.
     for (const [k, what, most] of [[0, "near", 56 * few], [0, "far", 420 * few], [1, "leaves", 420 * few], [1, "crowns", 420], [0, "block", 420], [0, "quarter", 260], [0, "district", 1e9]] as const) for (const [b, n] of Object.entries(sizes[what] ?? {})) add(k, (k ? this.canopies : this.tiles).sizeFor(+b), Math.min(Math.ceil(most), n));
     kit.forEach((g, i) => { if (g) add(leafy(i) ? 3 : 2, size(leafy(i) ? this.leaves : this.pieces, g), Math.max(16, Math.ceil(capacity[i] * less))); });
@@ -206,7 +216,8 @@ export class CityStream {
       const r = kit.index.meshes.find(m => m.name === name)!, d = createDecoded(r, 1);
       decodeStep(r, 0, await kit.read(r.offset, r.steps[0].bytes), d);
       if (this.world.crowns?.includes(name)) { const grow = async () => { this.crowns.set(i, await crown(kit, r, this.raster ? SHADOWS.crown : CROWN)); }; if (this.raster) this.unshaded.push(grow); else await grow(); }
-      return this.store.geometry(r, kit.read, cutMesh(d, r.steps[0].error), { errorScale: name.startsWith("leaf") ? FOLIAGE : name.startsWith("car.") ? PARKED : 1 });
+      const minimumSteps = this.pieceIds[i] === i ? vehicleMinimum(name, r.steps) : 1;
+      return this.store.geometry(r, kit.read, cutMesh(d, r.steps[0].error), { minimumSteps, errorScale: name.startsWith("leaf") ? FOLIAGE : name.startsWith("car.") ? PARKED : 1 });
     }));
   }
 
@@ -452,7 +463,7 @@ export class CityStream {
   private lay(v: DataView, origin: THREE.Vector3): Pick<Side, "placed" | "laid"> {
     const count = v.byteLength / PLACED, piece = new Uint16Array(count), matrix = new Float32Array(count * 16), tint = new Float32Array(count * 4), reach = new Float32Array(count * 5), needs = new Uint32Array(this.pools.length);
     for (let i = 0, o = 0; i < count; i++, o += PLACED) {
-      const k = piece[i] = v.getUint16(o + 32, true), c = v.getUint32(o + 28, true), { round: [wide, low, high], pool } = this.kinds[k], m = stood(v, o, origin).elements;
+      const k = piece[i] = this.pieceIds[v.getUint16(o + 32, true)], c = v.getUint32(o + 28, true), { round: [wide, low, high], pool } = this.kinds[k], m = stood(v, o, origin).elements;
       needs[pool]++; matrix.set(m, i * 16); tint.set([LINEAR[c >> 16 & 255], LINEAR[c >> 8 & 255], LINEAR[c & 255], v.getUint16(o + 34, true) / 65535.5 + (c >>> 24 & 1)], i * 4);
       reach.set([m[12], m[14], wide * Math.sqrt(Math.max(m[0] * m[0] + m[2] * m[2], m[8] * m[8] + m[10] * m[10])), m[13] + low * m[5], m[13] + high * m[5]], i * 5);
     }

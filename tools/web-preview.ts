@@ -200,7 +200,7 @@ async function district(p: Place, source: Cell[]) {
   for (const [i, name] of pieces.entries()) {
     if (name === "glass.pane") continue;
     const m = byName.get(name)!;
-    const error = name.startsWith("car.") ? 0.01 : name.startsWith("leaf.") ? (species.test(name) ? 0.35 : 0.09) :
+    const error = name.startsWith("car.") ? 0.01 : name.startsWith("leaf.") ? (species.test(name) ? 0.31 : 0.09) :
       name.startsWith("tree.") ? 0.095 : Math.max(0.021, nearest[i] * 0.006);
     parts.push(surface(data, "kit", m, error));
   }

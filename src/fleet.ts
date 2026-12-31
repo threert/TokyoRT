@@ -2,16 +2,22 @@
 import * as THREE from "three/webgpu";
 import { type VirtualBatch, type VirtualGeometry, type VirtualPart, type VirtualStore, createDecoded, cutMesh, decodeStep, loadPack, type MeshRecord } from "@threert/three/virtual";
 import { RAYS } from "./shade.ts";
+import { vehicleMinimum } from "./street-budget.ts";
 
 export type Pack = Awaited<ReturnType<typeof loadPack>>;
 /** A mesh that some of the movers wear. The store asks how near the nearest of them is. */
 export class Shape {
   readonly geometry: VirtualGeometry; readonly clusters: number; readonly record: MeshRecord; near = Infinity;
+  readonly nearest = new THREE.Matrix4();
   private constructor(geometry: VirtualGeometry, record: MeshRecord) { this.geometry = geometry; this.record = record; this.clusters = record.steps[record.steps.length - 1].clusters; }
   /** `errorScale`: what the errors of its meshes count for. */
   static async load(store: VirtualStore, pack: Pack, name: string, near?: () => number, errorScale = 1): Promise<Shape> {
     const r = pack.index.meshes.find(m => m.name === name); if (!r) throw new Error(`No mesh ${name}`); const d = createDecoded(r, 1); decodeStep(r, 0, await pack.read(r.offset, r.steps[0].bytes), d);
-    const s = new Shape(store.geometry(r, pack.read, cutMesh(d, r.steps[0].error), { errorScale }) as VirtualGeometry, r), reach = Math.hypot(...r.center) + r.radius; store.add({ geometry: s.geometry, matrixWorld: new THREE.Matrix4() }, () => Math.max(0.05, (near ? near() : s.near) - reach)); return s;
+    const minimumSteps = vehicleMinimum(name, r.steps);
+    const s = new Shape(store.geometry(r, pack.read, cutMesh(d, r.steps[0].error), { errorScale, minimumSteps }), r);
+    const reach = Math.hypot(...r.center) + r.radius;
+    store.add({ geometry: s.geometry, matrixWorld: s.nearest }, () => Math.max(0.05, (near ? near() : s.near) - reach));
+    return s;
   }
 }
 /** One of the movers' parts: it has a place in the batch from when it is first worn. */
@@ -20,7 +26,13 @@ export class Worn {
   constructor(batch: VirtualBatch, room = 0) { this.batch = batch; this.room = room; }
   /** `fresh`: it is somebody else now. */
   wear(shape: Shape, m: ArrayLike<number>, distance: number, fresh = false): boolean {
-    let p = this.part, made = false; shape.near = Math.min(shape.near, distance);
+    let p = this.part, made = false;
+    // Let the store measure on-screen importance at the same instance as
+    // distance. An identity transform would rank a passing vehicle at (0,0,0).
+    if (distance <= shape.near) {
+      shape.near = distance;
+      shape.nearest.fromArray(m as number[]);
+    }
     if (p && (fresh || p.geometry !== shape.geometry)) { if (this.room >= shape.clusters) this.batch.show(p, shape.geometry); else { p.visible = false; this.batch.withdraw(p); p = undefined; } }
     if (!p) { p = this.part = this.batch.place(shape.geometry, new THREE.Matrix4().fromArray(m as number[]), this.room); made = true; } else this.batch.move(p, m); p.visible = true; return made;
   }
