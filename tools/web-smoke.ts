@@ -171,7 +171,7 @@ try {
     await page.keyboard.press("Escape");
   }
   await page.locator("#app").click();
-  assert.ok(await page.locator('#native a[href="https://threert.dev/download/"]').count());
+  assert.equal(await page.locator('#native a[href="https://threert.dev/download/"]:visible').count(), 1);
   const key = await page.locator("body").getAttribute("data-place");
   assert.ok(key);
   assert.equal(await page.locator('#native a[href^="threert:"]').count(), 1);

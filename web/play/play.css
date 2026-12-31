@@ -86,7 +86,7 @@ nav .places { color: var(--accent) }
 #stick i { position: absolute; left: 27px; top: 27px; width: 40px; height: 40px; background: #fffe; border-radius: 50% }
 footer { position: absolute; z-index: 3; inset: auto 0 0; text-align: center; padding: 12px 0 var(--bottom); font-size: 11px; color: #ffffffe0; text-shadow: 0 1px 4px #000; background: linear-gradient(transparent, #070b1177); pointer-events: none }
 footer a { pointer-events: auto }
-footer a:hover, dialog a:not(.dk-btn, .stop) { text-decoration: underline }
+footer a:hover, dialog a:not(.dk-btn, .stop, .dk-steps a) { text-decoration: underline }
 dialog { background: #15191e; color: var(--ink); border: 1px solid var(--line); padding: 22px; border-radius: 20px; margin: auto; width: min(440px, calc(100% - 24px)); max-height: calc(100% - var(--top) - var(--bottom) - 12px); box-shadow: 0 12px 75px #0006; overscroll-behavior: contain }
 dialog::backdrop { background: #080a0e88; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px) }
 .sheetHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px }
@@ -104,6 +104,8 @@ section > p { color: #cdd1d7; font-size: 14px }
 #ways { margin-bottom: 18px; --dk-accent: var(--accent) }
 #ways .dk { --dk-accent: var(--accent); font-size: 14px }
 #ways .dk-note { color: #cdcfd3 }
+/* The kit can already offer the general downloads page. */
+#ways:has(a[href="https://threert.dev/download/"]) + p { display: none }
 dl { display: grid; grid-template-columns: auto 1fr; font-size: 13px }
 dt, dd { padding: 7px 0; border-top: 1px solid var(--line) }
 dt { font-weight: 600; margin-right: 12px }

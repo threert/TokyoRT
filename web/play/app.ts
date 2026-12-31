@@ -34,8 +34,9 @@ export function ways(zh: boolean, key: string) {
   if (!root.querySelector('a[href^="threert:"]')) {
     const open = document.createElement("a");
     open.href = app.open;
-    open.textContent = zh ? "已安装？在 ThreeRT 中打开" : "Already installed? Open in ThreeRT";
-    root.append(open);
+    open.className = "dk-btn";
+    open.textContent = zh ? "在 ThreeRT 中打开" : "Open in ThreeRT";
+    (root.querySelector(".dk-cta") ?? root).append(open);
   }
   return root;
 }
