@@ -10,7 +10,7 @@ const film = $('#film')
 const video = film.querySelector('video')
 let locale = navigator.language
 try { locale = localStorage.getItem('language') || locale } catch {}
-let zh = locale.startsWith('zh')
+let zh = (new URLSearchParams(location.search).get('lang') || locale).startsWith('zh')
 
 function slide() {
   const value = divider.valueAsNumber
@@ -29,6 +29,11 @@ function translate() {
   language.lang = zh ? 'en' : 'zh-Hans'
   language.textContent = zh ? 'EN' : '中文'
   for (const [el, en] of words) el.textContent = zh ? el.dataset.zh : en
+  for (const el of document.querySelectorAll('a[href^="/play/"]')) {
+    const dest = new URL(el.href)
+    dest.searchParams.set('lang', zh ? 'zh' : 'en')
+    el.setAttribute('href', dest.pathname + dest.search + dest.hash)
+  }
   divider.setAttribute('aria-label', zh ? '左右拖动对比画面' : 'Image comparison divider')
   $('#close').setAttribute('aria-label', zh ? '关闭短片' : 'Close film')
   slide()
@@ -43,9 +48,12 @@ new ResizeObserver(slide).observe(comparison)
 translate()
 
 function openFilm(play) {
+  if ($('#watch').hidden) return
   if (!film.open) film.showModal()
   if (play) video.play().catch(() => {}) // The player keeps its own controls.
 }
+// The local preview serves only built static files. The film lives in the release bucket.
+if (root.hasAttribute('data-offline')) $('#watch').hidden = true
 $('#watch').addEventListener('click', () => openFilm(true))
 $('#close').addEventListener('click', () => film.close())
 film.addEventListener('click', (event) => { if (event.target === film) film.close() })

@@ -8,7 +8,7 @@ import { RIDES, cityMaterial, folkMaterial, world, type Layers } from "./materia
 import { RayGroup } from "@threert/three/streaming";
 import { RAYS } from "./shade.ts";
 import type { Shelf } from "./packed.ts";
-import type { CityStream } from "./stream.ts";
+import type { StreetObjects } from "./stream.ts";
 import { Crowd } from "./crowd.ts";
 import { Shades, Shape, Worn, plain } from "./fleet.ts";
 import type { Net } from "./net.ts";
@@ -44,12 +44,12 @@ export class Movers {
   private readonly m = new Float32Array(16); private readonly w = new Float32Array(16);
   /** Lit lenses of the traffic lights: where each stands and whom it is for. */
   private readonly lenses: THREE.InstancedMesh; private lights: { at: THREE.Vector3; right: THREE.Vector3; out: THREE.Vector3; junction: number; heading: number; foot: boolean; shown: number }[] = []; private loaded = -1;
-  private constructor(net: Net, walkers: (Folk & { share: number })[], metal: THREE.Material, cloth: THREE.Material, cars: number, people: number, reach: number) {
-    this.net = net; this.traffic = new Traffic(net, cars); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
+  private constructor(net: Net, walkers: (Folk & { share: number })[], metal: THREE.Material, cloth: THREE.Material, cars: number, people: number, reach: number, kinds: typeof KINDS, range?: number) {
+    this.net = net; this.traffic = new Traffic(net, cars, range, kinds); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = (attribute("instanceColor", "vec3") as N).mul(world.lamps).mul(mix(float(6), float(9), world.night)); void vec3; this.lenses = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20), m, 512); this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(512 * 3), 3); (this.lenses.geometry as any).setAttribute("instanceColor", this.lenses.instanceColor); this.lenses.frustumCulled = false; this.lenses.castShadow = false; this.lenses.userData.threeRTTraced = false; this.lenses.matrixAutoUpdate = false; this.group.add(this.lenses);
   }
   /** Finds the traffic lights that stand in the loaded cells. */
-  private find(city: CityStream) {
+  private find(city: StreetObjects) {
     this.loaded = city.loaded; this.lights = [];
     for (const [piece, foot] of [["road.signal", false], ["road.pedsignal", true]] as const) city.each(piece, (x, y, z, turn, sx) => { if (this.lights.length >= 512) return; const out = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)), right = new THREE.Vector3(Math.cos(turn), 0, -Math.sin(turn)).multiplyScalar(sx); this.lights.push({ at: new THREE.Vector3(x, y, z), right, out, junction: this.net.junctionAt(x, z, 60), heading: Math.atan2(-out.z, -out.x), foot, shown: -1 }); });
     this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceMatrix.needsUpdate = true;
@@ -66,26 +66,44 @@ export class Movers {
   }
 
   static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120 } = {}): Promise<Movers> {
-    const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = await folkMaterial(base, info.size, info.people, info.paint);
+    const fixed = store.delivery === "resident";
+    const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = fixed && !people ? new THREE.MeshBasicMaterial() : await folkMaterial(base, info.size, info.people, info.paint);
     // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.
     cloth.userData.threeRTRoom = () => Math.ceil(Math.max(16, people * 1.25)); metal.userData.threeRTRoom = (clusters: number) => clusters > 1024 ? cars * 4 : people + cars * 5;
     // A city may have been given without some of the vehicles.
-    for (let i = KINDS.length - 1; i >= 0; i--) if (!pack.index.meshes.some(m => m.name === `body.${KINDS[i].piece}`)) KINDS.splice(i, 1);
+    const kinds = KINDS.filter(k => pack.index.meshes.some(m => m.name === `body.${k.piece}`));
+    if (!kinds.length && cars) throw new Error("A moving fleet needs at least one vehicle");
     // The pictures of some show each garment by itself: those come in many colours, and so they are most of the crowd.
-    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
+    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach, kinds, fixed ? 108 : undefined), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
     // One of each stands by, out of the rays' way: what they need of it is ready before the first one comes round the corner.
     spare.layers.set(RAYS); me.group.add(spare);
-    await Promise.all([...KINDS.map(async (k, i) => { const [body, wheel, g] = await Promise.all([shape(pack, `body.${k.piece}`, undefined, GLOSSY), shape(pack, `wheel.${k.piece}`, undefined, ROUND), plain(pack, `body.${k.piece}`, 0.06, k.skin)]); me.kinds[i] = { body, wheel, at: info.cars[k.piece], shade: shade(g, 128) }; }),
-    ...WAGONS.map(async (k, i) => { const [s, g] = await Promise.all([shape(kit, k), plain(kit, k, 0.35)]); me.wagons[i] = { shape: s, shade: shade(g, 80) }; }),
+    const suits = new Map<string, Promise<{ body: Shape; wheel: Shape; g: THREE.BufferGeometry }>>();
+    const pair = async (k: typeof kinds[number]) => {
+      const [body, wheel] = await Promise.all([shape(pack, `body.${k.piece}`, undefined, GLOSSY), shape(pack, `wheel.${k.piece}`, undefined, ROUND)]);
+      const g = fixed ? new THREE.BufferGeometry().setAttribute("position", body.geometry.getAttribute("position")).setIndex(body.geometry.index)
+        : await plain(pack, `body.${k.piece}`, 0.06, k.skin);
+      return { body, wheel, g };
+    };
+    await Promise.all([...kinds.map(async (k, i) => {
+      if (!suits.has(k.piece)) suits.set(k.piece, pair(k));
+      const { body, wheel, g } = await suits.get(k.piece)!;
+      me.kinds[i] = { body, wheel, at: info.cars[k.piece], shade: shade(g, 128) };
+    }),
+    ...(fixed ? [] : WAGONS).map(async (k, i) => { const [s, g] = await Promise.all([shape(kit, k), plain(kit, k, 0.35)]); me.wagons[i] = { shape: s, shade: shade(g, 80) }; }),
     ...info.people.map(async (p, i) => {
       const fleet: Dress["fleet"] = {}; await Promise.all(info.sets.map(async s => { const poses: Poses = fleet[s.name] = { near: Infinity, shapes: [], seconds: s.seconds || p.seconds, holds: p.holds[s.name] }; await Promise.all(Array.from({ length: s.count }, async (_, k) => { poses.shapes[k] = await shape(pack, `${p.name}.${s.name}.${k}`, () => poses.near, EXACT); })); }));
       const [stand, ...walks] = await Promise.all([plain(pack, `${p.name}.stand.0`, 0.022, true), ...[0, 6, 12, 18].map(k => plain(pack, `${p.name}.walk.${k}`, 0.022, true))]); me.dresses[i] = { fleet, stands: shade(stand, 64), walks: walks.map(g => shade(g, 48)) };
     })]);
-    [me.umbrella, me.phone, me.lamp] = await Promise.all([shape(pack, "umbrella"), shape(pack, "phone"), shape(pack, "cab.lamp")]); me.roofs = shade(await plain(pack, "umbrella", 0.022), 128);
+    if (fixed && !people) {
+      me.lamp = await shape(pack, "cab.lamp");
+      me.roofs = new Shades(new THREE.BufferGeometry(), traced, 1);
+    } else {
+      [me.umbrella, me.phone, me.lamp] = await Promise.all([shape(pack, "umbrella"), shape(pack, "phone"), shape(pack, "cab.lamp")]); me.roofs = shade(await plain(pack, "umbrella", 0.022), 128);
+    }
     const tyre = new THREE.CylinderGeometry(1, 1, 1, 12).rotateX(Math.PI / 2), n = tyre.getAttribute("position").count; tyre.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.02), 3)); tyre.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * 2), 2)); me.tyres = shade(tyre, 512);
     const room = Math.max(0, ...me.dresses.flatMap(d => Object.values(d.fleet).flatMap(p => p.shapes.map(s => s.clusters)))); for (let i = 0; i < people; i++) { me.bodies.push(new Worn(me.folk, room)); me.goods.push(new Worn(me.metal)); me.tints.push({ of: NaN, rgb: [1, 1, 1], seed: 0, did: "", at: 0 }); }
     const suit = (b: VirtualBatch): Suit => ({ body: new Worn(b), wheels: [0, 1, 2, 3].map(() => new Worn(b)) }); for (let i = 0; i < cars; i++) me.rides.push({ plain: suit(me.metal), skin: suit(me.folk), lamp: new Worn(me.metal), born: -1, tint: [1, 1, 1], nod: 0, lean: 0, v: 0 }); for (const _ of me.trains.wagons) me.coaches.push(new Worn(me.metal));
-    me.metal.warm(me.shapes.filter(s => !/\.(walk|stand|phone|umbrella|shelter)\./.test(s.record.name)).map(s => s.clusters)); me.folk.warm([...(room ? [room] : []), ...me.kinds.filter((_, i) => KINDS[i].skin).flatMap(k => [k.body.clusters, k.wheel.clusters])]); return me;
+    me.metal.warm(me.shapes.filter(s => !/\.(walk|stand|phone|umbrella|shelter)\./.test(s.record.name)).map(s => s.clusters)); me.folk.warm([...(room ? [room] : []), ...me.kinds.filter((_, i) => kinds[i].skin).flatMap(k => [k.body.clusters, k.wheel.clusters])]); return me;
   }
 
   /** Where the camera looks, and the cosine of the angle from there to the corners of the picture and a little further. */
@@ -93,22 +111,31 @@ export class Movers {
   /** Whether something may be in the picture. What is not is put in its place in every fourth frame, but to rays always. */
   private seen(x: number, y: number, z: number, D: number) { const a = this.ahead; return D < 12 || x * a.x + y * a.y + z * a.z > D * this.edge; }
   /** Moves everything on by `dt` seconds round the camera. Before `store.update`. `rain`: 0 none, 1 a shower. `about`: people walk round there. */
-  update(camera: THREE.PerspectiveCamera, dt: number, city?: CityStream, rain = 0, about = camera.position) {
+  update(camera: THREE.PerspectiveCamera, dt: number, city?: StreetObjects, rain = 0, about = camera.position) {
     const eye = camera.position, lens = camera.projectionMatrix.elements; camera.getWorldDirection(this.ahead); this.edge = Math.cos(Math.min(3.1, Math.atan(hypot(1 / lens[0], 1 / lens[5])) + 0.12)); this.turn++;
     if (city && city.loaded !== this.loaded) this.find(city); this.signals();
     const { net, traffic, crowd } = this, d = Math.min(0.1, dt); crowd.rain = rain; crowd.eye[0] = eye.x; crowd.eye[1] = eye.z; crowd.eye[2] = eye.y; world.blink.value = net.time * 1.45 % 1 < 0.52 ? 1 : 0;
     { const h = hypot(this.ahead.x, this.ahead.z) || 1; traffic.view.x = this.ahead.x / h; traffic.view.z = this.ahead.z / h; }
     traffic.update(eye.x, eye.z, d, crowd.near, i => [crowd.people[i].x, crowd.people[i].z], eye.y); crowd.update(about.x, about.z, d, traffic); net.time += d; this.trains.update(d, eye.x, eye.z);
     for (const s of this.shapes) s.near = Infinity; for (const k of this.kinds) k.shade.begin(); for (const w of this.wagons) w.shade.begin(); for (const e of this.dresses) { e.stands.begin(); for (const w of e.walks) w.begin(); for (const p of Object.values(e.fleet)) p.near = Infinity; } this.roofs.begin(); this.tyres.begin();
-    this.drive(eye, d); this.roll(eye); this.stroll(eye);
+    this.drive(eye, d); if (this.wagons.length) this.roll(eye); this.stroll(eye);
     for (const k of this.kinds) k.shade.end(); for (const w of this.wagons) w.shade.end(); for (const e of this.dresses) { e.stands.end(); for (const w of e.walks) w.end(); } this.roofs.end(); this.tyres.end(); this.metal.update(); this.folk.update();
+  }
+  /** The simulation can continue beyond a bounded street without drawing cars on the survey. */
+  onRoad?: (x: number, z: number) => boolean;
+  visibleCars = 0;
+  /** Foreground bodies and wheels must have reached their current target before entry. */
+  carsReady(store: VirtualStore, metres: number) {
+    return this.kinds.every(k => [k.body, k.wheel].every(s => s.near > metres || store.atTarget(s.geometry)));
   }
   private drive(eye: THREE.Vector3, dt: number) {
     const { net, m, w } = this;
     const under: [number, number[]][] = [];
+    this.visibleCars = 0;
     this.traffic.cars.forEach((c, i) => {
-      const r = this.rides[i]; if (!c.live) { if (r.born >= 0) { r.born = -1; strip(r.plain); strip(r.skin); r.lamp.hide(); } return; }
-      const kind = KINDS[c.kind], k = this.kinds[c.kind], fresh = r.born !== c.born, on = kind.skin ? r.skin : r.plain; if (fresh) { strip(kind.skin ? r.plain : r.skin); r.lamp.hide(); r.born = c.born; r.tint = linear(c.tint); r.nod = r.lean = 0; r.v = c.v; }
+      const r = this.rides[i]; if (!c.live || this.onRoad && !this.onRoad((c.fx + c.bx) * 0.5, (c.fz + c.bz) * 0.5)) { if (r.born >= 0) { r.born = -1; strip(r.plain); strip(r.skin); r.lamp.hide(); } return; }
+      this.visibleCars++;
+      const kind = this.traffic.kinds[c.kind], k = this.kinds[c.kind], fresh = r.born !== c.born, on = kind.skin ? r.skin : r.plain; if (fresh) { strip(kind.skin ? r.plain : r.skin); r.lamp.hide(); r.born = c.born; r.tint = linear(c.tint); r.nod = r.lean = 0; r.v = c.v; }
       const yf = Number.isNaN(c.fy) ? net.height(c.fx, c.fz) : c.fy, yb = Number.isNaN(c.by) ? net.height(c.bx, c.bz) : c.by, x = (c.fx + c.bx) / 2, y = (yf + yb) / 2, z = (c.fz + c.bz) / 2, D = hypot(x - eye.x, y - eye.y, z - eye.z);
       // On its springs: the nose goes down when it brakes, the body out of the bend.
       const pull = dt > 0 ? Math.max(-6, Math.min(4, (c.v - r.v) / dt)) : 0, soft = Math.min(1, dt * 5), tall = kind.length > 6 ? 1.6 : 1; r.v = c.v; r.nod += (pull * 0.0052 * tall - r.nod) * soft; r.lean += (Math.max(-1, Math.min(1, c.v * c.v * c.bend / 5)) * 0.042 * tall - r.lean) * soft;

@@ -9,6 +9,10 @@ const CYCLE = 52;
 const SCRAMBLES = [[-3, 3338], [5745, 1960], [5924, 1948], [6905, -2590], [905, -4390], [6620, -905]];
 
 export class Net {
+  /** The same simulation with a bounded survey already in memory. */
+  static from(raw: Raw, terrain: ArrayBuffer, walk: ArrayBuffer, tops: ArrayBuffer) {
+    return new Net(raw, terrain, walk, tops);
+  }
   readonly lanes: Lane[] = []; readonly junctions: Junction[] = [];
   readonly walk: Uint8Array; private readonly ground: Uint16Array | Float32Array; private readonly raw: Raw;
   /** Railway lines: x, y, z of points along each. */ get rails() { return this.raw.rails ?? []; }

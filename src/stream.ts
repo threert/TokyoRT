@@ -42,6 +42,7 @@ type Cell = {
   far?: VirtualPart; leaves?: VirtualPart; near?: VirtualPart; rays?: Shade[]; /** Rays meet these, and not the coarser `shade`. */ fine: boolean; side?: Side; asked: boolean; shade?: Shade; called: boolean;
   /** For each part, where it stands. */ slots?: Int32Array; /** For each part of the kit: metres to the nearest one here. */ nearest?: Float32Array; shown: "none" | "far" | "near"; /** Frames for which there was no room for its parts. */ tries?: number;
 };
+export type StreetObjects = Pick<CityStream, "each" | "loaded">;
 export type CityOptions = {
   /** Metres inside which a cell is drawn from its parts, if less than the city has room for. */ near?: number;
   /** Metres inside which rays meet a cell as it is drawn from its parts. */ rays?: number;
@@ -81,7 +82,7 @@ function boxOf(r: MeshRecord, origin: THREE.Vector3) { const s = new THREE.Vecto
 type Kind = { place(matrix: Float32Array, first: number): number; value(i: number, name: "piece", tint: Float32Array, first: number): void; withdraw(i: number): void; readonly left: number; round: readonly [wide: number, low: number, high: number]; /** The number of its pool: those of one draw share their places. */ pool: number };
 
 /** The window panes: ordinary see-through quads, so that what is behind them is there. A place is free where the matrix is zero. */
-class Panes implements Kind {
+export class Panes implements Kind {
   readonly mesh: THREE.InstancedMesh; readonly round = [1, 0, 1] as const; pool = 0;
   private readonly free: number[] = [];
   private top = 0; private lo = Infinity; private hi = -1;
@@ -459,7 +460,7 @@ export class CityStream {
   }
 }
 /** How a part stands. What lies on a slope is sheared: it lies on the ground, and what is upright on it stays so. */
-function stood(v: DataView, o: number, origin: THREE.Vector3, out = STOOD): THREE.Matrix4 {
+export function stood(v: DataView, o: number, origin: THREE.Vector3, out = STOOD): THREE.Matrix4 {
   const f = (k: number) => v.getFloat32(o + k * 4, true), cos = Math.cos(f(3)), sin = Math.sin(f(3)), sx = f(4), sy = f(5), sz = f(6), gx = v.getInt16(o + 36, true) / 32767, gz = v.getInt16(o + 38, true) / 32767;
   return out.fromArray([cos * sx, (gx * cos - gz * sin) * sx, -sin * sx, 0, 0, sy, 0, 0, sin * sz, (gx * sin + gz * cos) * sz, cos * sz, 0, f(0) + origin.x, f(1), f(2) + origin.z, 1]);
 }
@@ -475,4 +476,4 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 /** The light of a shell's lamps. The last one is a window with somebody at home, see `tracedMaterial`. */
 const GLOW = Float32Array.from({ length: 256 }, (_, k) => k === 255 ? -0.6 : (k / 127) ** 2);
 /** What three.js sees of a mesh that rays never meet. */
-const STUB = { position: new Float32Array(9), normal: new Float32Array(9), uv: new Float32Array(6), surf: new Uint8Array(12), paint: new Uint8Array(12), index: Uint32Array.from([0, 1, 2]) };
+export const STUB = { position: new Float32Array(9), normal: new Float32Array(9), uv: new Float32Array(6), surf: new Uint8Array(12), paint: new Uint8Array(12), index: Uint32Array.from([0, 1, 2]) };

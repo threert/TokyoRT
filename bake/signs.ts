@@ -1,10 +1,11 @@
 // node bake/signs.ts <out>: the pictures of the city, drawn here: posters and billboards, packages, book spines, magazine
 // covers, menus, notices. Names and products are made up. One layer of 1024 pixels each; layers.ts says which is which.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { Dice } from "./city/data.ts";
 import { pathOf } from "./city/text.ts";
+import { writeSheet } from "./web-atlas.ts";
 import { bc7 } from "./bc7.ts";
 import { CALM, POSTERS, SHEETS } from "./layers.ts";
 import { PHOTOS, SHOWS } from "./photos.ts";
@@ -147,8 +148,14 @@ await Promise.all(list.map(async ({ svg, photo }, i) => {
 }));
 // New files: the old ones may be linked from other directories.
 for (const f of ["signs.bin", "signs.bc7", "signs.json", "signs.jpg"]) rmSync(join(out, f), { force: true });
-writeFileSync(join(out, "signs.bc7"), (await bc7(bin, S, list.length)).bin); writeFileSync(join(out, "signs.json"), JSON.stringify({ size: S, layers: list.length, mean, packed: true }));
-const n = 8, t = 200, thumbs = await Promise.all(list.map((_, i) => sharp(bin.subarray(i * S * S * 4, (i + 1) * S * S * 4), { raw: { width: S, height: S, channels: 4 } }).flip().resize(t, t).png().toBuffer()));
-await sharp({ create: { width: n * t, height: Math.ceil(list.length / n) * t, channels: 3, background: "#000" } }).composite(thumbs.map((input, i) => ({ input, left: i % n * t, top: Math.floor(i / n) * t }))).jpeg({ quality: 90 }).toFile(join(out, "signs.jpg"));
+const preview = existsSync(join(out, "preview-only.json"));
+const encoded = (await bc7(bin, S, list.length)).bin;
+if (preview) await writeSheet(out, "signs", S, list.length, encoded);
+else writeFileSync(join(out, "signs.bc7"), encoded);
+writeFileSync(join(out, "signs.json"), JSON.stringify({ size: S, layers: list.length, mean, packed: true }));
+if (!preview) {
+  const n = 8, t = 200, thumbs = await Promise.all(list.map((_, i) => sharp(bin.subarray(i * S * S * 4, (i + 1) * S * S * 4), { raw: { width: S, height: S, channels: 4 } }).flip().resize(t, t).png().toBuffer()));
+  await sharp({ create: { width: n * t, height: Math.ceil(list.length / n) * t, channels: 3, background: "#000" } }).composite(thumbs.map((input, i) => ({ input, left: i % n * t, top: Math.floor(i / n) * t }))).jpeg({ quality: 90 }).toFile(join(out, "signs.jpg"));
+}
 if (process.env.SHOW) await sharp(bin.subarray(+process.env.SHOW * S * S * 4, (+process.env.SHOW + 1) * S * S * 4), { raw: { width: S, height: S, channels: 4 } }).flip().removeAlpha().jpeg({ quality: 90 }).toFile(join(out, "show.jpg"));
 console.log(`${list.length} pictures`);

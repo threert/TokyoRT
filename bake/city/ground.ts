@@ -33,8 +33,11 @@ export const GROUND = {
 /** The stones of the pavements in a quarter. */
 export const walkway = (x: number, z: number): Look => GROUND.walks[Math.floor(fraction(Math.sin(Math.floor(x / 256) * 7.1 + Math.floor(z / 256) * 3.3) * 917.3) * GROUND.walks.length)];
 
-export function ground(b: Builder, city: City) {
-  const x0 = b.ox, z0 = b.oz, x1 = x0 + CELL, z1 = z0 + CELL, box: Pt[][] = [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]];
+/** A backdrop cell shares the survey and paint geometry but omits kerb
+ * profiles, wear and furnishing. The builder can be anchored in another cell. */
+export function ground(b: Builder, city: City, backdrop?: [number, number]) {
+  const [x0, z0] = backdrop ?? [b.ox, b.oz];
+  const x1 = x0 + CELL, z1 = z0 + CELL, box: Pt[][] = [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]];
   // A little beyond the cell, so that kerbs meet across its border.
   const m = 1.2, wide: Pt[][] = [[[x0 - m, z0 - m], [x1 + m, z0 - m], [x1 + m, z1 + m], [x0 - m, z1 + m]]];
   const take: Record<string, Multi> = {}, add = (k: string, p: Pt[][]) => (take[k] ??= []).push(p);
@@ -49,6 +52,30 @@ export function ground(b: Builder, city: City) {
   }
   for (const q of lanes(city, x0, z0, x1, z1)) if (q.some(([x, z]) => x > x0 - m && x < x1 + m && z > z0 - m && z < z1 + m)) add("white", [q.map(([x, z]): Pt => [snap(x), snap(z)])]);
   const get = (k: string, area = wide) => within(union(take[k] ?? []), area);
+  if (backdrop) {
+    for (const t of city.around(x0, z0, x1, z1, 4)) for (const p of t.props) {
+      if (p.kind !== 5 || p.x <= x0 - 4 || p.x >= x1 + 4 || p.z <= z0 - 4 || p.z >= z1 + 4) continue;
+      const marks = painted(p);
+      for (const k of ["white", "yellow"] as const) for (const q of marks[k]) {
+        add(k, q.map(r => r.map(([x, z]): Pt => [snap(x), snap(z)])));
+      }
+    }
+    const t = city.manifest.terrain, grid: Grid = [t.step, t.x0, t.z0];
+    const patch = (area: Multi, material: Look, offset: number) => {
+      if (area.length) drape(b, area, (x, z) => city.ground(x, z) + offset, material, grid);
+    };
+    // Use mutually exclusive faces, including on sloped terrain. No z-fighting.
+    const walk = within(union([...get("walk"), ...get("island"), ...get("plaza")]), box);
+    const road = minus(get("road", box), walk);
+    const white = both(get("white", box), road);
+    const yellow = minus(both(get("yellow", box), road), white);
+    patch(white, GROUND.white, 0);
+    patch(yellow, GROUND.yellow, 0);
+    patch(minus(road, white, yellow), GROUND.road, 0);
+    patch(walk, walkway(x0, z0), KERB);
+    patch(minus([box], walk, road), GROUND.lot, LOT_Y);
+    return;
+  }
   const island0 = minus(get("island"), get("walk")), first = union([...get("walk"), ...island0]), way = get("road"), cracks = slits(first, (x, z) => !inside(x, z, first) && !inside(x, z, way));
   const walk = cracks.length ? minus(union([...get("walk"), ...cracks]), island0) : get("walk"), island = island0, raised = union([...walk, ...island]), road = closed(minus(way, raised), raised);
   // Along the edge of what is raised, where a road is on the other side.

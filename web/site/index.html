@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TokyoRT · All of Tokyo</title>
-  <meta name="description" content="Walk and fly through 251 km² of Tokyo: 720,000 buildings from survey data, streamed as virtual geometry and drawn by three.js. Play in your browser.">
+  <meta name="description" content="Preview a Tokyo street in your browser. Explore 251 km² of Tokyo in the ThreeRT app with continuous virtual geometry streaming.">
   <link rel="canonical" href="https://tokyo.threert.app/">
   <meta name="theme-color" content="#0d1014">
   <meta property="og:site_name" content="TokyoRT">
   <meta property="og:type" content="website">
   <meta property="og:title" content="TokyoRT · All of Tokyo">
-  <meta property="og:description" content="From the crossing at Shibuya to 251 km² of city in one move, without a loading screen. Survey data, streamed as virtual geometry and drawn by three.js.">
+  <meta property="og:description" content="Try a street walk in the browser. Fly across Tokyo with continuous geometry streaming in the ThreeRT app.">
   <meta property="og:url" content="https://tokyo.threert.app/">
   <meta property="og:image" content="https://tokyo.threert.app/card.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -42,27 +42,28 @@
         <div class="opening">
           <p class="overline" data-zh="251 平方公里 · 72 万栋建筑">251 km² &nbsp; / &nbsp; 720,000 buildings</p>
           <h1 id="title"><span data-zh="整座">All of</span> <em data-zh="东京">Tokyo</em></h1>
-          <p class="lead" data-zh="从涩谷路口出发，走进街巷，或一路升空，直到整座城市尽收眼底。途中没有加载画面。">Start at the crossing in Shibuya. Walk the streets, or rise until the whole city is in sight. There is no loading screen on the way.</p>
+          <p class="lead" data-zh="先在浏览器里走一段涩谷街头，再用 ThreeRT 客户端穿过街巷，升空俯瞰东京。">Walk a street in Shibuya in your browser. Open ThreeRT to travel across Tokyo and fly above the skyline.</p>
           <div class="launch">
-            <a href="/play/" class="solid" data-zh="网页漫游">Play in browser</a>
+            <a href="/play/" class="solid" data-zh="网页试玩">Preview in browser</a>
             <a href="threert://github.com/threert/TokyoRT" class="open" data-zh="在 ThreeRT 中打开 ↗">Open in ThreeRT ↗</a>
             <button type="button" id="watch" aria-haspopup="dialog" data-zh="观看短片 1:52">Watch the film 1:52</button>
           </div>
-          <p class="note app"><span data-zh="免费的 ThreeRT 应用对同一座城市做光线追踪。">The free ThreeRT app ray traces the same city.</span> <a href="https://threert.dev/download/" data-zh="下载 ThreeRT">Get ThreeRT</a></p>
+          <p class="note app"><span data-zh="ThreeRT 客户端支持连续漫游，在兼容设备上可开启光线追踪。">Explore continuously in ThreeRT, with ray tracing on supported hardware.</span> <a href="https://threert.dev/download/" data-zh="下载客户端">Get ThreeRT</a></p>
           <p class="warn miss"><span data-zh="没有打开？">Didn’t open?</span> <a href="https://threert.dev/download/" data-zh="安装 ThreeRT 后重试">Install ThreeRT and try again.</a></p>
-          <p class="note" data-zh="网页需 WebGPU。开始前约下载 130 MB，之后边走边加载。">In the browser: WebGPU, about 130 MB before it starts, then more as you go.</p>
-          <p class="note touch" data-zh="建议在电脑上体验，手机内存可能不够。">Best on a computer: a phone may run out of memory.</p>
-          <p class="warn no-gpu" data-zh="此浏览器没有启用 WebGPU。请换用新版 Chrome、Edge 或 Safari，或在 ThreeRT 中打开。">WebGPU is unavailable here. Use a current Chrome, Edge or Safari, or open the city in ThreeRT.</p>
+          <p class="note" data-zh="实时步行需要 WebGPU。起始街区约 {{firstMB}} MB，一次只加载一个街区，远景以线稿显示。">Live walks need WebGPU. The first walk is about {{firstMB}} MB. Load one street at a time, with outlines in the distance.</p>
+          <p class="note"><a href="/play/?pano=1" data-zh="先看静态全景 · 不足 1 MB">View a still panorama · under 1 MB</a></p>
+          <p class="note touch" data-zh="用左手移动，右手转向。可在街区菜单查看各处下载量。">Use your left thumb to walk and right to look. Check each download in Streets.</p>
+          <p class="warn no-gpu" data-zh="当前浏览器将打开静态全景。可拖动环顾街道，或在 ThreeRT 中自由探索。">This browser will open a 360° panorama. Drag to look around or explore in ThreeRT.</p>
         </div>
       </div>
     </section>
     <section class="wrap" id="stream">
       <div class="intro">
         <div>
-          <p class="overline" data-zh="虚拟几何 · 流式加载">Virtual geometry, streamed</p>
+          <p class="overline" data-zh="ThreeRT 客户端 · 虚拟几何">Inside ThreeRT · Virtual geometry</p>
           <h2 data-zh="只读取看得见的">Only what you can see</h2>
         </div>
-        <p data-zh="城市共 72 GB，网页版压缩到 28 GB，分块读取。每个网格按它在屏幕上的误差选择精度，细节到几毫米，远处一栋楼只剩几个三角形。">The city is 72 GB, packed to 28 for the browser, and read in parts. Each mesh is drawn with the detail its size on the screen calls for: millimetres at your feet, a few triangles for a house on the horizon.</p>
+        <p data-zh="客户端随视线和距离调整加载精度。网页试玩从同一份测绘数据选出街区，在你进入前一次备好路面、店铺和车辆模型。">ThreeRT streams geometry as you move, choosing detail by distance and screen size. The browser loads a fixed set of streets, shops and vehicles before each walk.</p>
       </div>
       <ol class="scales">
         <li><b>64 m</b><span data-zh="近处的单元：墙、地面、房间，以及窗、管线、路牌等零件。目前覆盖涩谷到原宿的 1.6 平方公里">Cells close by: walls, ground, rooms, and parts such as windows, pipes and road signs. So far for 1.6 km², from Shibuya to Harajuku</span></li>
@@ -86,7 +87,7 @@ renderer.setAnimationLoop(() =&gt; {
           <p class="overline" data-zh="同一机位">The same place</p>
           <h2 data-zh="网页与原生">Browser and native</h2>
         </div>
-        <p data-zh="网页用光栅渲染和阴影贴图。原生 ThreeRT 在支持的显卡上追踪光线：间接光、阴影和反射。three.js 是同一份，未作修改。">The browser rasterizes, with shadow maps. ThreeRT traces rays on supported GPUs, for indirect light, shadows and reflections. Both run the same unmodified three.js.</p>
+        <p data-zh="网页使用光栅和阴影贴图，远处建筑显示为线稿。原生 ThreeRT 可以连续穿过各街区，在兼容设备上实时追踪间接光、阴影和反射。">The Web preview uses rasterization and shadow maps, with outlines in the distance. ThreeRT streams between districts and traces indirect light, shadows and reflections on supported GPUs.</p>
       </div>
       <figure>
         <div class="compare">
@@ -121,9 +122,9 @@ renderer.setAnimationLoop(() =&gt; {
     <section class="wrap guide" id="controls">
       <div>
         <p class="overline" data-zh="操作指南">Controls</p>
-        <h2 data-zh="随处可去">Go anywhere</h2>
-        <p data-zh="按 G 从街头一路升到整座城市之上，按 V 环城飞行。随时按 F 接管，自由飞行。">Press G to rise from the street until all of the city is in sight, or V for a flight round it. Press F to take over and fly by yourself.</p>
-        <p data-zh="画面会按设备的速度自动调整分辨率和细节。">Resolution and detail follow what your device can keep up with.</p>
+        <h2 data-zh="在客户端探索全城">Explore in ThreeRT</h2>
+        <p data-zh="在客户端按 G 从街头升至高空，按 V 环城飞行，或按 F 自由飞行。下方为客户端的完整操作。">In the app, press G to rise above the city, V to tour it or F to fly freely. These are the full ThreeRT controls.</p>
+        <p data-zh="网页试玩用 WASD 或左手移动，拖动环顾。用「街区」切换地点，N 和 R 调整时间和天气。">On the Web, use WASD or your left thumb to walk. Drag to look, choose Streets to change location, and use N and R for time and weather.</p>
       </div>
       <div>
         <dl>

@@ -16,14 +16,6 @@ a { color: inherit }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 [hidden] { display: none !important }
-#home { position: fixed; left: max(22px, env(safe-area-inset-left)); top: 18px; display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 640; letter-spacing: -.03em; text-decoration: none; text-shadow: 0 1px 8px #000a }
-#app { position: fixed; right: max(20px, env(safe-area-inset-right)); top: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--accent); color: #17130c; box-shadow: 0 4px 18px #0007 }
-#app img { filter: brightness(0) } #app b { font-weight: 640 } #app small { font-size: 12px; font-weight: 550; opacity: .72 }
-#app:hover, #app[aria-expanded=true] { filter: brightness(1.08) }
-#native { background: #0d1117f2; right: max(20px, env(safe-area-inset-right)); top: 62px; z-index: 4; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; padding: 0 0 18px; touch-action: pan-y }
-#native > :not(figure) { margin-inline: 18px } #native h2 { font-size: 17px; font-weight: 640; margin-top: 14px } #native p { opacity: .84; margin-top: 6px }
-#native figure { position: relative } #native figure img { display: block; width: 100%; height: auto } #native figcaption { position: absolute; left: 12px; bottom: 10px; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 10px; background: #0c1016c4 }
-.ways { margin-top: 14px } .ways .dk { --dk-accent: var(--accent); font-size: 13px } .ways .dk-btn { min-height: 38px; padding: 6px 15px; border-radius: 20px } .ways .dk-note { opacity: .7 }
 #place { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: 42px; pointer-events: none; text-shadow: 0 1px 10px #000c }
 #place b { display: block; font-size: 22px; font-weight: 600; line-height: 1.25 }
 #place span { opacity: .85; font-variant-numeric: tabular-nums }
@@ -50,13 +42,8 @@ dd { opacity: .8 }
 #bar-of { display: block; width: min(320px, 60vw); height: 3px; margin: 18px 0 10px; border-radius: 2px; background: #ffffff26; overflow: hidden }
 #bar-of i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s }
 #got { opacity: .6; font-variant-numeric: tabular-nums; min-height: 1.5em }
-.aside { pointer-events: auto; margin-top: 38px; padding-top: 22px; border-top: 1px solid #ffffff24; width: min(420px, 86vw) } .aside p { opacity: .85 } .aside .dk-cta { justify-content: center } .aside .dk-steps { text-align: left }
-#sorry { inset: 0; margin: auto; width: min(440px, calc(100vw - 40px)); height: fit-content; padding: 26px 28px }
-#sorry b { font-size: 20px; display: block; margin-bottom: 8px }
-#sorry p { opacity: .85; margin-top: 8px }
-@media (max-height: 480px) { #native figure { display: none } #native h2 { margin-top: 18px } }
 @media (max-width: 860px), (max-height: 480px) {
-  #app small { display: none } #native { top: 60px; max-height: calc(100vh - 68px) } #place { bottom: auto; top: 56px } #place b { font-size: 17px } #stats { top: 104px; font-size: 10px }
+  #place { bottom: auto; top: 56px } #place b { font-size: 17px } #stats { top: 104px; font-size: 10px }
   #bar { bottom: 30px; right: 12px; max-width: calc(100vw - 24px) } #bar button { padding: 9px 11px; font-size: 12px } #help { bottom: 84px; right: 12px; max-height: calc(100vh - 110px) }
 }
 </style>
@@ -89,7 +76,7 @@ dd { opacity: .8 }
       <dt>Gamepad</dt><dd>sticks to walk and look, triggers to go down and up</dd>
     </dl>
   </section>
-  <div id="wait"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small></div>
+  <div id="wait" role="status"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small></div>
   <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://tokyo.threert.app/#credits">all credits</a></div>
 </body>
 </html>

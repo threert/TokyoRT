@@ -75,7 +75,13 @@ Start with `npm run play`. Try `G` for the climb, then `F` to explore and `R` to
 | Change the light and weather | `T` to run the clock · `N` for the next preset · `[` and `]` to adjust the hour · `R` for weather |
 | Show statistics or help | `H` or `K` |
 
-Gamepads also work. The [WebGPU browser client](docs/DEVELOPMENT.md#browser-build) uses the same city data with a different lighting and streaming budget.
+Gamepads also work.
+
+### Browser preview
+
+The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. The streets continue past the walking boundary and distant districts become outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
+
+After setup and data preparation, run `npm run preview:bake`, `npm run preview:build` and `npm run preview`. The [browser guide](docs/DEVELOPMENT.md#browser-build) covers the four street links, small exports, camera captures and local checks.
 
 ## Sources and license
 

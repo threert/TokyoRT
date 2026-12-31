@@ -83,17 +83,70 @@ See the [generation rules](RULES.md) and [December 2026 development notes](STATU
 
 ## Browser build
 
-The WebGPU client uses [range requests](../src/packed.ts) and workers to fetch and unpack geometry. It uses smaller wall textures, fewer moving actors, [cascaded shadow maps](../src/shade.ts) and [adaptive resolution](../src/pace.ts). The desktop client uses native file reads and supports ray-traced shadows, indirect light and reflections.
+The browser offers short walks from the same survey and street generator as the native city. It downloads the selected district once. Choose another street for a separate load, or open the project in ThreeRT to keep moving across districts. A share link names a starting street. It never contains a camera teleport outside that street.
 
-To prepare assets and build the web client from a local bake, run the following commands.
+### Build a local preview
+
+Run `npm run setup` and `npm run data` first, as for the native build. Use Node 24 or newer. The following commands write local files and bind the test server to loopback.
 
 ```sh
-node tools/web-pack.ts city web-city
-node tools/web-deflate.ts city web-city near far side afar whole index kit movers
-node tools/web.ts build
+npm run preview:bake
+npm run preview:audit
+npm run preview:build
+npm run preview
 ```
 
-For the optional startup bundle, [web-start.ts](../tools/web-start.ts) requires an initial read trace. After recording it, run `node tools/web-start.ts city web-city reads.json`. [web.ts](../tools/web.ts) documents packaging, deployment and checks for a configured Cloudflare bucket and worker.
+Open [the first walk](http://127.0.0.1:4180/play/) or the [local landing page](http://127.0.0.1:4180/). The separate film and native city live in the release bucket. The local static server hides the film button. Opening the ThreeRT link launches the installed client with the public project ID, so use the native workflow below to test an unpublished player.
+
+The default selection uses 15 distinct 64 m cells. These numbers come from one local Shibuya export. The two spans measure the connected walking area from the start, sampled at 25 cm with collision checks. Buildings interrupt the paths. Transfer sizes are decimal MB of scene files, with the shared 5.0 MB included in each row.
+
+| Local street | Detailed cells | Walkable span X × Z | Scene | Geometry pool |
+| --- | ---: | ---: | ---: | ---: |
+| [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.8 MB | 86 MiB |
+| [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.4 MB | 108 MiB |
+| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 283 × 46 m | 27.6 MB | 160 MiB |
+| [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 21.0 MB | 107 MiB |
+
+The four walks share the same vehicle and texture files. This sample contains 70.7 MB of distinct scene data. Changing from the crossing to the bridge adds 15.4 MB with a warm HTTP cache. The publisher working directory contained 420.7 MB for all four walks, or 129.5 MB for the crossing alone. Source maps, models, the reusable parts cache, photos and build tools are separate. Only the files referenced by the published routes reach the browser.
+
+The executable, poster, render targets, staging buffers and browser overhead are additional. The GPU budget covers virtual geometry pools and material arrays. The browser still needs room for other work.
+
+- `npm run preview:bake -- --only=crossing,bridge` bakes just those destinations in `out/bake-preview` and exports a new catalogue in `out/preview`. Use `--city=...` and `--out=...` to isolate experiments. The publisher keeps a numbered index into `cache/kit` and skips flight geometry, ray shells, the city index and unused traffic. If the build cache was cleared, rerun the bake. Keep its working directory separate from a native bake.
+- With an existing native city, run `npm run preview:pack -- city out/preview` to export every complete selected street available in it. Add `--only=bridge` to require a particular street. A missing required cell fails the export. For a full set from a local Shibuya city, the optional `npm run bake -- shibuya preview` builds the surrounding detailed cells too.
+- The build reads `out/preview/catalogue.json` or the folder in `PREVIEW_DIR`. It validates resource sizes, checksums, budgets and six panorama faces. It copies only the referenced assets. It stages the new site before replacing `web/dist` and keeps an independently built native package.
+- `npm run preview:photos` renders each cover and six panorama faces locally from the export. Refresh these files after changing cameras, art or geometry, then rebuild. `npm run preview:check -- --shots=out/qa` runs the built site on a temporary server. Both commands require WebGPU and a Chromium browser. Set `BROWSER_PATH` to the executable if Playwright has no installed browser.
+- `npm run preview:audit` verifies file digests, decodes the mesh slices, checks the body and wheel targets and reports connected spans. Browser checks cover a cold load, cached switching, keyboard and touch input, changes of light and weather, the bridge boundary when included, cancellation, damaged resources, retry, static fallback and links to the client.
+- `npm run preview:frames -- --shots=out/frames` checks the first visible compositor image of every entry in landscape and portrait. Add `--webkit` to run the same checks with Playwright WebKit. Both runs need a working WebGPU adapter. The checks sample the original entry views. Revisit the foreground thresholds after changing camera composition.
+
+### What a visitor sees
+
+Each route contains the title, poster, controls, download estimate and social card in static HTML. The graphics worker checks the device, fetches the district in bounded parallel batches and verifies SHA-256. It assembles all selected meshes, including all four vehicle types and their wheels. The worker compiles materials offscreen, checks one 128 × 72 image of the foreground with the skyline disabled, then draws five complete frames with the skyline back on. The cover stays up until the GPU finishes. A failed or interrupted visit offers retry, a street picker and the app.
+
+The [catalogue settings](../src/preview/data.ts) cap each visit at 40 MB transferred, 240 MB decoded and 320 MiB of estimated GPU assets. [The exporter](../tools/web-preview.ts) chooses a complete set of geometry clusters for each mesh offline. It keeps detailed fronts, road markings, signs and trees around the walking boundary. A survey drawing continues the skyline. The renderer can adjust shading resolution while the geometry stays resident. Cars can drive beyond the visitor's limit. The preview uses raster lighting, moving traffic and no animated pedestrian pack.
+
+Use WASD, drag to look, Shift to run, N for lighting, R for weather, Home to reset, K for help and H for counters. On a touch screen, move on the left and turn on the right. Choose **Streets** or a number key for another district. A warning precedes the walking limit. At the boundary, turn back or choose the app.
+
+Use `?lang=zh` or `?lang=en` for a language, `?pano=1` for a draggable still, and `?live=1` to request the interactive walk on a data-saving connection. Browsers reporting Save-Data, 2G or 3G default to the still. If the poster transfer provides enough timing information and projects over 35 seconds of scene downloads, the page also offers the still first. This is an estimate. A cached image, a tiny sample or a delay before the first response byte cannot trigger it. The user can always request the live walk on a capable device. An unavailable WebGPU adapter selects a panorama without fetching the rendering module or geometry. Serve the live build over HTTPS or localhost.
+
+### Native archive and player
+
+The native client uses the complete [streamer](../src/stream.ts) and can read a local bake directly. To prepare a separate **local** archive for the network player, use a full native bake with appropriate distribution rights. The `--without` option removes named vehicle models from the moving fleet. Check [asset credits](#data-and-asset-credits) and which models were used in the scenery before publication.
+
+```sh
+npm run native:pack -- city out/native/city/4 --without tesla,crown
+node tools/web-deflate.ts city out/native/city/4 near far side afar whole index kit movers
+node tools/web.ts package
+npm run native:audit -- city out/native/city/4
+```
+
+The offline audit compares the standalone archive with its bake. It verifies the program hashes, both texture formats, the range tables, and every compressed piece. It reads the entire archive, so allow time for a full pass before shipping.
+
+The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This branch targets `/city/4`. Keep previous versions intact for existing clients. Verify that the matching archive is available before releasing a new client package. Building a static preview does not upload either artifact.
+
+The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement. An optional [startup archive](../tools/web-start.ts) requires a read trace from the same bake. Measure the result before enabling it.
+
+The loading HUD shows measured work within weighted phases. Native hosts that support `ThreeRT.loading` can show this progress before the first frame. The desktop player waits for the initial street and nearby vehicle targets, then resumes adaptive streaming. Network travel depends on the connection and local cache.
+
 
 ## Data and asset credits
 

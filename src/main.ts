@@ -1,4 +1,6 @@
 // Tokyo, to walk, ride and fly through.  VIEW (optional) = { hour, wet, place, mode: "walk" | "fly" | "ride" | "tour" | "rise", hybrid, ... }
+import { preparePipelines } from "@threert/three/preview";
+import { startJob } from "./entry.ts";
 import { made, profile, trace, tree } from "./profile.ts";
 import * as THREE from "three/webgpu";
 import { WEATHER, type Weather } from "./clock.ts";
@@ -15,7 +17,7 @@ import { Walls } from "./walls.ts";
 type Mode = "walk" | "fly" | "ride" | "tour" | "rise";
 /** A browser traces no rays and has less room: a coarser city, no larger than its picture needs, at the pace that the device can keep. */
 const web = !(globalThis as any).ThreeRT, coarse = web && matchMedia("(pointer: coarse)").matches, BROWSER = web ? { memoryMiB: coarse ? 384 : /* The browser says 8 for all that have 8 GB and more. */ ((navigator as any).deviceMemory ?? 4) >= 8 ? 1216 : 704, sharp: !coarse, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* At first the whole of the picture, then the fine things in it. */ early: 8, dots: 2.6e6, near: 50, open: [180, 480, 1800], coarse: 0.5, move: { cars: 140, people: 420, reach: 90 } } : {};
-const base: string = (globalThis as any).VIEW?.base ?? await where(), /** The city comes over a line. */ line = web || /^https?:/.test(base), /** A client that reads it from the site: the picture is there soon, and gets finer from then on. */ LINE = line && !web ? { flightMiB: 24, pixels: 1.6, early: 3, memoryMiB: 2048 } : {};
+const base: string = (globalThis as any).VIEW?.base ?? await where(), /** The city comes over a line. */ line = web || /^https?:/.test(base), /** A remote source limits speculative reads. Detail follows the same target as local play. */ LINE = line && !web ? { flightMiB: 24 } : {};
 const V = { start: line && !(globalThis as any).VIEW?.place && !(globalThis as any).VIEW?.spot, hour: 15.2, sweep: true, wet: 0, place: 0, mode: "walk" as Mode, move: {} as object | undefined, pixels: 1.3, memoryMiB: 2560, log: 0, /** Where a profile begins. */ from: undefined as number | undefined, early: 0, ...BROWSER, ...LINE, ...(globalThis as any).VIEW, base };
 // How much of the screen's width is drawn, in one of the three ways in which DLSS enlarges by 1.7, 2 or 3: at 1280 by 720 what
 // a laptop's RTX 5070 draws in a sixtieth of a second wherever the flight goes, with time to spare.
@@ -31,7 +33,9 @@ const acts: Act[] = V.clip?.show ?? []; showing.on = acts.some(a => a.mode);
 const waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
 if (V.profile) { const g = (globalThis as any).__native?.gpu; if (g) g.profileHybrid = (p: any) => { (globalThis as any).PASS = p; }; }
 if (V.clip) for (const e of [$("#keys"), !V.hud && $("#place")]) if (e) e.style.display = "none"; if (V.hud && stats && !acts.length) Object.assign(stats.style, { display: "block", fontSize: "16px" }); if (acts.length) document.body.classList.add("film");
-const town = await Town.load(V, what => text(note, `Loading ${what}`)), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go, FETCHED: fetched });
+const entry = startJob({ stage: note, bar: $("#bar-of i"), detail: $("#got") }, line);
+const town = await Town.load(V, entry.phase).finally(entry.stop), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go, FETCHED: fetched });
+
 
 /** What a browser gives up, from the first to the last. */
 const pace = web ? new Pace(V.steps ?? [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: V.pixels * p })), V.step0 ?? 2, s => { town.quality = s; }) : undefined; if (V.early) town.store.pixelError *= V.early;
@@ -169,6 +173,16 @@ let gone = 0, flown = 0, kept: ReturnType<typeof trace> | undefined; const was =
 const clockText = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.floor(h % 1 * 60)).padStart(2, "0")}`;
 /** The time that the frame before was for. */
 let meant = NaN;
+await entry.phase("compile");
+if (!web && !V.step) {
+  move(0);
+  for (let i = 0; i < 6; i++) {
+    town.frame(0, 12, false);
+    await entry.turn();
+  }
+  await preparePipelines(town.renderer.backend, () => town.frame(0, 12), entry.pipelines);
+}
+await entry.phase("view");
 town.renderer.setAnimationLoop((time: number) => {
   // What moves goes by the time the frame is for, which keeps the display's step; how long a frame took is another matter.
   const now = performance.now(), took = now - last, dt = Math.min(0.1, V.step ?? Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000); meant = time; last = now; f++;
@@ -176,7 +190,15 @@ town.renderer.setAnimationLoop((time: number) => {
   if (V.trace && ready && !flown && !kept) kept = trace(town); kept?.begin();
   if (down.has("BracketLeft")) clock.hour = Math.max(5, clock.hour - dt * 0.6); if (down.has("BracketRight")) clock.hour = Math.min(23, clock.hour + dt * 0.6);
   if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
-  if (!ready && f > 8 && ((line ? town.there : town.settled) || now - since > (line ? 90000 : 25000))) { ready = true; opened = now; if (V.early) town.store.pixelError /= V.early; town.complete(); if (waiting) waiting.style.display = "none"; console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0; }
+  if (!ready) {
+    if (town.there) town.complete();
+    if (entry.check(town, f, now)) {
+      ready = true; opened = now;
+      if (V.early) town.store.pixelError /= V.early;
+      if (waiting) waiting.style.display = "none";
+      console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0;
+    }
+  }
   if (V.clip && ready && lead <= 0 && risen < until) flown++; else if (V.clip && risen === until && flown > 0) { console.log(`clip over: ${spread(times.slice(-flown))}`); flown = -1; kept?.write(); kept = undefined; if (limbs) console.log(`tree\n${limbs.text()}`); if (V.memory) console.log(census()); console.log("clip closed"); }
   // What the page did when it was called; what the frame took from the last call to this one is `took`, of the frame before.
   if (flown > 0) kept?.end(f, risen * rise.length / 60, took);

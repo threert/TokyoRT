@@ -119,7 +119,7 @@ const BOXES: Record<string, [number, number, number, number]> = { "roof.condense
 const STUFF = new Map<number, number>([[layer.wood, layer.siding], [layer.metal, layer.paint], [layer.sheet, layer.paint], [layer.roofTile, layer.tileBorder]]), CONCRETE = look(0xb4b0a6, layer.concrete, 0.9);
 /** The same building from across a street and further: its volumes, with parapets, balconies and what stands on its roof. The windows
  *  are the shader's, who gets the bays, the storeys and the use of every wall in numbers (wall-code.ts). */
-export function distant(b: Builder, city: City, q: Building) {
+export function distant(b: Builder, city: City, q: Building, reveals = false) {
   const dice = new Dice(q.id, 11), view = outlook(q, city), style = choose(q, city, view, dice, told(city, q), commerce(city, q)), all = q.height < 1.8 ? [] : volumes(q, city, style.shape, new Dice(q.id, 23)), roof = deck(q), tiled = cover(q), own = new Dice(q.id, 301);
   const sheet = (ring: Pt[], holes: Pt[][], y: number, m: Look) => b.sheet([ring, ...holes].map(r => Float32Array.from(r.flatMap(([x, z]) => [x, y, z]))), m);
   if (!all.length || !all[0].facets.length) { for (const p of q.polygons) sheet(simplify(p[0]), p.slice(1).map(simplify), q.base + q.height, roof); return; }
@@ -137,6 +137,26 @@ export function distant(b: Builder, city: City, q: Building) {
       const m: Look = { tint: wall.tint, layer: FACADE, rough: code.paint[0], cavity: code.paint[1], edge: code.paint[2], extra: code.paint[3] }, put = (p: V3) => b.vertex(...p, f.nx, 0, f.nz, m, undefined, undefined, ...code.uv);
       if (f.outline && f.outline.length > 2) { const t = earcut(f.outline.flat()), i = f.outline.map(([u, y]) => put(P(u, y <= f.y0 + 0.1 ? y0 : y))); for (let k = 0; k < t.length; k += 3) { const [a, c, e] = [f.outline[t[k]], f.outline[t[k + 1]], f.outline[t[k + 2]]]; if ((c[0] - a[0]) * (e[1] - a[1]) - (c[1] - a[1]) * (e[0] - a[0]) > 0) b.tri(i[t[k]], i[t[k + 1]], i[t[k + 2]]); else b.tri(i[t[k]], i[t[k + 2]], i[t[k + 1]]); } }
       else { const [i, j, k, l] = [put(P(0, y0)), put(P(f.w, y0)), put(P(f.w, top)), put(P(0, top))]; b.tri(i, j, k); b.tri(i, k, l); }
+      // In a short view across a street, keep the projecting mullions and
+      // floor edges. The spacing follows this wall's own encoded windows.
+      if (reveals && !f.outline && !walked && windows !== "none" && f.w > 3 && top - y0 > 6) {
+        const sill = Math.max(y0, L[1] ?? y0), o = P(0, 0);
+        const metal = sheer ? COPING : s.trim, edge = sheer ? 0.064 : 0.12;
+        const bays = Math.max(1, Math.round(f.w / bay));
+        if (top > sill && (sheer || s.order === "grid")) {
+          const count = bay > 2.5 && sheer ? bays * 2 : bays;
+          for (let k = 0; k < count; k++) {
+            const at = f.w * k / count;
+            b.slab(o, f.tx, f.tz, at, at + edge, sill, top, 0, k % 4 === 0 ? 0.22 : 0.11, metal, { bevel: 0 });
+          }
+        }
+        for (let i = 1; i < L.length; i++) {
+          const y = L[i];
+          if (y < sill || y + 0.18 > top || i > 1 && !sheer && s.order === "wall") continue;
+          const lip = i === 1 || s.plant.includes(i);
+          b.slab(o, f.tx, f.tz, 0, f.w, y - (lip ? 0.33 : 0.09), y + 0.045, 0, lip ? 0.39 : 0.13, lip ? s.trim : metal, { bevel: 0 });
+        }
+      }
       // The parapet has a back and a top.
       if (v.ring && !(house && v.role === "body") && !f.outline && top - f.y1 > 0.15) { const c0 = thick * Math.tan(Math.max(-1.2, Math.min(1.2, f.a0))), c1 = f.w - thick * Math.tan(Math.max(-1.2, Math.min(1.2, f.a1))); if (c1 > c0 + 0.1) { b.quad(P(0, top), P(f.w, top), P(c1, top, -thick), P(c0, top, -thick), COPING); b.quad(P(c1, f.y1 - 0.05, -thick), P(c0, f.y1 - 0.05, -thick), P(c0, top, -thick), P(c1, top, -thick), wall); } }
       if (walked) {

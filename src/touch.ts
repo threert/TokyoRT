@@ -11,5 +11,6 @@ export class Thumbs {
     if (e.pointerId === this.look) { this.dx += e.clientX - this.last[0]; this.dy += e.clientY - this.last[1]; this.last[0] = e.clientX; this.last[1] = e.clientY; }
   }
   up(e: PointerEvent) { if (e.pointerId === this.stick) { this.stick = -1; this.x = this.y = 0; this.show(false); } if (e.pointerId === this.look) this.look = -1; }
+  reset() { this.stick = this.look = -1; this.x = this.y = this.dx = this.dy = 0; this.show(false); }
   private show(on: boolean) { const m = this.mark; if (!m) return; m.style.display = on ? "block" : "none"; m.style.transform = `translate(${this.from[0]}px, ${this.from[1]}px)`; (m.firstElementChild as HTMLElement | null)?.style.setProperty("transform", `translate(${this.x * 40}px, ${-this.y * 40}px)`); }
 }

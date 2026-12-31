@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { confine } from "@threert/three/preview";
+import { atlasBytes, atlasPart, readAtlas } from "../src/atlas.ts";
+import { PREVIEW_LIMIT, STREETS, type Catalogue } from "../src/preview/data.ts";
+import { streetVisible } from "../src/preview/quality.ts";
+import { validateCatalogue } from "../tools/web-pages.ts";
+import { separation, wallDistance } from "../tools/web-surround.ts";
+
+test("the first frame needs street detail below the skyline, even for a night arrival", () => {
+  const width = 128, height = 72, pixels = new Uint8Array(width * height * 4);
+  const view = { pixels, width, height };
+  assert.equal(streetVisible(view), false);
+  // Detailed skyline and a smooth ground gradient are insufficient.
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    pixels[(y * width + x) * 4 + 1] = y < 32 ? x % 2 * 255 : x;
+  }
+  assert.equal(streetVisible(view), false);
+  pixels.fill(2);
+  for (let y = 32; y < 72; y++) for (let x = 16; x < 128; x += 32) {
+    pixels[(y * width + x) * 4 + 1] = 26;
+  }
+  assert.equal(streetVisible(view), true);
+  assert.equal(streetVisible({ ...view, pixels: pixels.subarray(10) }), false);
+});
+
+function example(): Catalogue {
+  const resources = Array.from({ length: 5 }, (_, i) => {
+    const digest = String(i).repeat(64);
+    return { digest, file: "part-" + digest.slice(0, 20) + ".vgb", bytes: 7, raw: 11, codec: "zstd" as const };
+  });
+  return {
+    version: 1,
+    maps: Array.from({ length: 3 }, () => ({ size: 256, layers: 2, columns: 2, alpha: false })),
+    scenes: STREETS.slice(0, 2).map(s => ({
+      ...s, view: [...s.view], resources: structuredClone(resources),
+      budget: { transfer: 35, unpacked: 55, gpu: 2 ** 22 },
+      triangles: 2, vertices: 4, clusters: 1, bufferMiB: 1
+    }))
+  };
+}
+
+test("stop bounds enclose the spawn, collision margin and only the advertised detailed cells", () => {
+  const keys = new Set<string>();
+  for (const s of STREETS) {
+    assert.ok(!keys.has(s.key));
+    keys.add(s.key);
+    const [x, z, u, v] = s.cells;
+    const [west, north, east, south] = s.walk;
+    assert.ok(west > x * 64 && north > z * 64 && east < (u + 1) * 64 && south < (v + 1) * 64);
+    assert.equal(confine(s.walk, s.view[0], s.view[1], 6).state, "inside");
+    assert.equal(confine(s.walk, west + 1, s.view[1], 6).state, "near");
+    assert.equal(confine(s.walk, east + 10, s.view[1], 6).x, east);
+  }
+});
+
+test("a long wall can be right across the street even if both corners are far away", () => {
+  const b = [0, 0, 10, 10] as const;
+  assert.equal(separation(b, -3, -4), 5);
+  assert.equal(wallDistance(b, [-100, 13, 90, 13, 90, 33]), 3);
+  assert.equal(wallDistance(b, [4, -80, 4, 92, 20, 90]), 0);
+  assert.equal(wallDistance(b, [-50, 5, 40, 5, 55, 45]), 0);
+  assert.ok(Math.abs(wallDistance(b, [8, 16, 16, 8, 18, 18]) - Math.sqrt(8)) < 1e-6);
+});
+
+test("no broken, oversized, or ambiguous catalogue is publishable", () => {
+  validateCatalogue(example());
+  const broken: ((c: Catalogue) => void)[] = [
+    c => c.scenes[0].budget.transfer++,
+    c => c.scenes[0].budget.gpu = PREVIEW_LIMIT.gpu + 1,
+    c => c.scenes[0].resources[2].raw = 99,
+    c => c.scenes[0].view[1] = 123456,
+    c => c.scenes[0].resources[0].file = "../hidden.vgb",
+    c => c.scenes[0].resources[1].digest = "c".repeat(64),
+    c => c.scenes[0].resources[0].continuation = true,
+    c => c.scenes[0].resources[1].codec = "missing" as "raw",
+    c => c.scenes[0].resources[0] = c.scenes[0].resources[1],
+    c => c.scenes[1].resources[3].codec = "gzip",
+    c => c.scenes[1].key = c.scenes[0].key,
+    c => c.scenes[1].key = "../other",
+    c => c.scenes[0].triangles = 0,
+    c => c.scenes[0].clusters = NaN,
+    c => c.maps[0].columns = 0
+  ];
+  for (const change of broken) {
+    const c = example();
+    change(c);
+    assert.throws(() => validateCatalogue(c), String(change));
+  }
+});
+
+test("native atlas parts reassemble at the baked resolution, including all BC7 mips", async () => {
+  assert.equal(atlasBytes(8, 2, true), (64 + 16) * 2);
+  assert.equal(atlasBytes(8, 2, false), 64 * 2 * 4);
+  assert.equal(atlasPart("/city/4/layers-a.bc7", 30), "/city/4/layers-a-30.bc7");
+  const layout = { span: 3, sizes: { "signs.bc7": 8 } }, base = "/city/4/signs.bc7";
+  const read: typeof fetch = async f => {
+    const i = Number(String(f).match(/signs-(\d+)\.bc7$/)![1]);
+    if (i === 0) await new Promise(r => setTimeout(r, 5));
+    return new Response(Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7].slice(i * 3, i * 3 + 3)));
+  };
+  assert.deepEqual(await readAtlas(base, layout, 8, read), new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]));
+  await assert.rejects(readAtlas(base, layout, 9, read), /layout/);
+  await assert.rejects(readAtlas(base, layout, 8, async () => new Response("x")), /Incomplete/);
+  await assert.rejects(readAtlas(base, layout, 8, async () => new Response("", { status: 404 })), /404/);
+});

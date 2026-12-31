@@ -2,64 +2,101 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>TokyoRT · Play</title>
-  <!--browser-->
-  <meta name="description" content="Walk and fly through 251 km² of Tokyo in the browser, streamed as virtual geometry and drawn by three.js.">
-  <meta name="theme-color" content="#0b0e12">
-  <link rel="canonical" href="https://tokyo.threert.app/play/">
-  <meta property="og:title" content="TokyoRT · Play">
-  <meta property="og:image" content="https://tokyo.threert.app/card.jpg">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101316">
+  <title>{{title}} · TokyoRT Web Preview</title>
+  <meta name="description" content="Walk through {{title}} in a live WebGPU preview. Change the time and weather, or open the full, streaming city in ThreeRT.">
+  <meta property="og:title" content="{{title}} · TokyoRT">
+  <link rel="canonical" href="https://tokyo.threert.app/play/{{key}}/">
+  <meta property="og:url" content="https://tokyo.threert.app/play/{{key}}/">
+  <meta property="og:description" content="Try a short street walk in {{title}}. {{size}} MB of scene data. A 360° panorama is also available.">
+  <meta property="og:site_name" content="TokyoRT">
+  <meta property="og:image" content="https://tokyo.threert.app{{card}}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The TokyoRT Web preview at {{title}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://tokyo.threert.app{{card}}">
+  <meta property="og:type" content="website">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <!--/browser-->
-  <link rel="stylesheet" href="play.css">
+  <link rel="preload" href="{{poster}}" as="image" fetchpriority="high">
+  <style>/* inline-play */</style>
 </head>
-<body>
-  <canvas id="scene"></canvas>
-  <!--browser-->
-  <a id="home" href="/" aria-label="TokyoRT home"><img src="/favicon.svg" alt="" width="22" height="22">TokyoRT</a>
-  <button type="button" id="app" aria-expanded="false" aria-controls="native"><img src="/favicon.svg" alt="" width="18" height="18"><b>Open in ThreeRT</b><small>ray traced</small></button>
-  <section id="native" class="panel" hidden>
-    <figure><img src="/media/native-800.webp" width="800" height="450" loading="lazy" alt="The same street in ThreeRT, ray traced"><figcaption>ThreeRT, ray traced</figcaption></figure>
-    <h2>This page rasterizes the city</h2>
-    <p>The free ThreeRT app traces the light: soft shadows, wet streets that reflect the signs, light that bounces between walls. It opens this same city and streams it as you go.</p>
-    <div class="ways"></div>
-  </section>
-  <!--/browser-->
-  <div id="stats" style="display: none"></div>
-  <div id="place"><b></b><span></span></div>
-  <div id="stick" aria-hidden="true"><i></i></div>
-  <nav id="bar" aria-label="Controls">
-    <button type="button" data-key="KeyG" title="Rise from the street until all of Tokyo is in sight (G)">Rise</button>
-    <button type="button" data-key="KeyV" title="A flight round the city (V)">Tour</button>
-    <button type="button" data-key="KeyF" title="Fly or walk (F)">Fly</button>
-    <button type="button" data-key="KeyN" title="The next time of day (N)">Time</button>
-    <button type="button" data-key="KeyR" title="The next weather (R)">Weather</button>
-    <button type="button" id="more" aria-expanded="false" aria-controls="help" title="Places and keys (K)">Places &amp; keys</button>
-  </nav>
-  <section id="help" class="panel" hidden>
-    <div id="places"></div>
-    <dl>
-      <dt>Click</dt><dd>look round with the mouse, Esc lets it go</dd>
-      <dt>WASD · Shift</dt><dd>walk · run</dd>
-      <dt>F · Q E · wheel</dt><dd>fly · down and up · speed</dd>
-      <dt>G · V</dt><dd>rise over the city · tour</dd>
-      <dt>C</dt><dd>follow the nearest car</dd>
-      <dt>1 – 9, 0</dt><dd>go to a place</dd>
-      <dt>N · T · [ ]</dt><dd>next time of day · let time run · set it</dd>
-      <dt>R · H</dt><dd>weather · numbers</dd>
-      <dt>Touch</dt><dd>left thumb walks, right thumb looks</dd>
-      <dt>Gamepad</dt><dd>sticks to walk and look, triggers to go down and up</dd>
-    </dl>
-  </section>
-  <div id="wait"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small><!--browser--><div class="aside"><p>Or see it ray traced, in the free app</p><div class="ways"></div></div><!--/browser--></div>
-  <!--browser-->
-  <div id="sorry" class="panel" hidden><b></b><p></p><p>The free ThreeRT app opens the same city, ray traced:</p><div class="ways"></div><p><a href="/">Back to TokyoRT</a> · <a href="/#film">Watch the film</a></p></div>
-  <!--/browser-->
-  <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://tokyo.threert.app/#credits">all credits</a></div>
-  <!--browser-->
-  <script type="module" src="app.js"></script>
-  <script type="module" src="start.js"></script>
-  <!--/browser-->
+<body data-mode="loading" data-place="{{key}}">
+  <canvas id="scene" tabindex="0" aria-label="TokyoRT street view"></canvas>
+  <div id="sphere" tabindex="0" role="img" aria-label="360 degree street panorama" hidden></div>
+  <div id="cover">
+    <img id="poster" fetchpriority="high" src="{{poster}}" width="1280" height="720" alt="">
+    <main>
+      <p class="tag"><i></i> <span data-zh="东京街区漫步">Tokyo street walk</span> <span class="slash">/</span> <span lang="ja">{{japanese}}</span></p>
+      <h1>{{title}}</h1>
+      <p id="limit" data-zh="浏览器试玩仅开放选定街区。远景以线稿呈现，完整城市和光追请在 ThreeRT 客户端体验。">Explore one district at a time. Distant buildings are outlines. Open ThreeRT for the full city and ray tracing.</p>
+      <div id="loading">
+        <div class="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+        <div id="status"><span id="label" role="status" data-zh="准备街区">Preparing the walk</span><span id="measure">{{size}} MB</span><b id="percent">0%</b></div>
+      </div>
+      <div id="error" role="alert" hidden><h2></h2><p></p></div>
+      <div class="actions">
+        <button id="again" class="primary" hidden data-zh="重试">Retry</button>
+        <button id="still" hidden></button>
+        <button class="places" data-zh="切换街区">Switch streets</button>
+        <button id="cancel" data-zh="取消加载">Cancel</button>
+      </div>
+      <noscript>Enable JavaScript to load this WebGPU walk, or <a href="https://threert.dev/download/">get ThreeRT</a>.</noscript>
+      <p id="bootFailure" role="alert">The preview could not load. <a href="">Retry / 重新加载</a> · <a href="https://threert.dev/download/">Download ThreeRT</a></p>
+    </main>
+  </div>
+  <header>
+    <a href="/" id="home"><img src="/favicon.svg" width="25" height="25" alt="">TokyoRT</a>
+    <button id="badge" class="places" aria-haspopup="dialog"><span data-zh="网页试玩">Web preview</span><b>{{title}}</b><svg viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg></button>
+    <button id="app" class="primary native" aria-haspopup="dialog"><span data-zh="打开 ThreeRT">Open in ThreeRT</span><svg viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></button>
+  </header>
+  <div id="photoHud" hidden>
+    <div id="photoNote" role="status"><b data-zh="360° 静态全景">360° panorama</b><span></span></div>
+    <nav aria-label="Panorama controls">
+      <button class="places" data-zh="切换街区">Switch streets</button>
+      <button id="live" data-zh="实时步行">Walk live</button>
+      <button class="native" data-zh="完整东京 ↗">Full city ↗</button>
+    </nav>
+  </div>
+  <div id="hud" hidden>
+    <div id="stick"><i></i></div>
+    <div id="edge" role="status" hidden><div><b></b><p></p></div><button class="primary native" data-zh="打开客户端">Open ThreeRT</button></div>
+    <div id="hint" role="status"></div>
+    <nav aria-label="Street controls">
+      <button id="time" title="Time · N"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>15:12</span></button>
+      <button id="weather" title="Weather · R"><svg viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.8-10 6.5 6.5 0 0 1 12.2 2 4 4 0 0 1-.4 8Z"/></svg><span data-zh="晴">Clear</span></button>
+      <button id="help" data-zh="操作" aria-haspopup="dialog">Controls</button>
+      <button class="places" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><span data-zh="街区">Streets</span></button>
+    </nav>
+    <output id="stats" hidden></output>
+  </div>
+  <footer>MLIT PLATEAU · GSI · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="/#credits" data-zh="数据与署名">Credits</a></footer>
+  <dialog id="sheet" aria-labelledby="sheet-name">
+    <div class="sheetHead"><h2 id="sheet-name"></h2><form method="dialog"><button aria-label="Close"><svg viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></svg></button></form></div>
+    <section id="list">
+      <p data-zh="选择后单独加载街区，画面准备好后再进入。标注的下载量按首次访问估算。">Each walk loads separately. Sizes show the first download before caching.</p>
+      <div id="stops"></div>
+      <div class="actions"><button class="native" data-zh="在客户端连续探索全城 ↗">Explore the full city in ThreeRT ↗</button></div>
+    </section>
+    <section id="keys">
+      <p data-zh="这里是步行试玩区。浏览器版精简了街区范围、交通和光照，远处建筑以线稿呈现。全城飞行需使用客户端。">This walk has a boundary. The browser limits traffic, lighting and distant detail. Citywide flight is available in ThreeRT.</p>
+      <dl>
+        <dt>WASD · Shift</dt><dd data-zh="步行 · 跑步">Walk · Run</dd>
+        <dt data-zh="拖动">Drag</dt><dd data-zh="环顾四周">Look around</dd>
+        <dt>N · R</dt><dd data-zh="时间 · 天气">Time · Weather</dd>
+        <dt id="shortcuts">H</dt><dd id="shortcutText" data-zh="切换街区 · 性能数据">Streets · Stats</dd>
+        <dt data-zh="触屏或手柄">Touch or gamepad</dt><dd data-zh="左侧移动，右侧转向">Left to walk, right to look</dd>
+      </dl>
+      <div class="actions"><button id="reset" data-zh="回到起点">Reset view</button><button id="copy" data-zh="复制街区链接">Copy link</button></div>
+    </section>
+    <section id="native">
+      <p data-zh="在 ThreeRT 客户端跨街区自由步行和飞行，开启完整串流。在兼容设备上还可体验实时光线追踪。">Walk or fly beyond this block with continuous city streaming. Turn on real-time ray tracing on supported hardware.</p>
+      <div id="ways"></div>
+      <p><a href="https://threert.dev/download/" target="_blank" rel="noopener" data-zh="查看各平台下载">All ThreeRT downloads</a></p>
+    </section>
+  </dialog>
+  <script type="application/json" id="manifest">{{manifest}}</script>
+  <script type="module" src="{{start}}" data-worker="{{worker}}" onerror="document.body.dataset.start='failed'"></script>
 </body>
 </html>
