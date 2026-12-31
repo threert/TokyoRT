@@ -46,17 +46,32 @@ function walk(s: Scene) {
   for (const m of meta.kit) unpackSlice({ record: m.record, data: get(m.key) });
   const net = Net.from(meta.net, get("terrain").slice().buffer, get("walk").slice().buffer, get("tops").slice().buffer);
   const walls = new Walls((x, z) => net.height(x, z));
-  for (const { x, z, surface } of meta.cells) {
+  for (const { x, z, surface, placements } of meta.cells) {
+    const list = get(placements), placed = new DataView(list.buffer, list.byteOffset, list.byteLength);
     unpackSlice({ record: surface.record, data: get(surface.key) }, (p, i) => {
       const g = new BufferGeometry();
       g.setAttribute("position", new BufferAttribute(p, 3));
       g.setIndex(new BufferAttribute(i, 1));
-      walls.add(surface.key, [g], x, z);
+      walls.add(surface.key, [g], x, z, { placed, pieces: meta.pieces });
       g.dispose();
     });
   }
   const [left, top, right, bottom] = s.walk, [x, z] = s.view;
   if (confine(s.walk, x, z, 6).state !== "inside") throw new Error(s.key + " starts on a boundary");
+  // A new visitor pressing forward should see a street, without having
+  // to steer around an immediate obstruction or leave the district.
+  const angle = (s.view[2] - 90) * Math.PI / 180, c = Math.cos(angle), d = Math.sin(angle);
+  const point = { x, z };
+  walls.push(point, 0.34);
+  if (Math.hypot(point.x - x, point.z - z) > 1e-4) throw new Error(s.key + " camera touches an obstacle");
+  let straight = 0;
+  for (let k = 1; k * step <= Math.hypot(right - left, bottom - top); k++) {
+    walls.move(point, c * step, d * step);
+    if (point.x < left || point.z < top || point.x > right || point.z > bottom) break;
+    if (Math.hypot(point.x - x - c * step * k, point.z - z - d * step * k) > 0.05) break;
+    straight = k * step;
+  }
+  if (straight < 30) throw new Error(s.key + " has only " + straight + " m clear ahead of the camera");
   const width = Math.round((right - left) / step) + 1, height = Math.round((bottom - top) / step) + 1;
   const seen = new Uint8Array(width * height);
   const queue = new Int32Array(width * height);
@@ -83,7 +98,7 @@ function walk(s: Scene) {
   if (n < 2) throw new Error(s.key + " spawn is blocked");
   console.log(JSON.stringify({
     street: s.key, cells: meta.cells.filter(c => c.surface.key.startsWith("near/")).length, bytes: s.budget.transfer,
-    triangles: s.triangles, cars,
+    triangles: s.triangles, cars, straight,
     connected: { x0, x1, z0, z1, width: x1 - x0, depth: z1 - z0, gridSamples: n, step }
   }));
 }

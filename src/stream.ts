@@ -5,6 +5,7 @@
 // known of a quarter is read when the eye comes near it, so a frame's work depends on what is around, not on how large the
 // city is. Rays meet shells of the same things, by the same rule at distances of their own.
 import { hypot } from "./hypot.ts";
+import { PLACED_BYTES as PLACED } from "./placement.ts";
 import { showing } from "./material.ts";
 import type { Shelf } from "./packed.ts";
 import { RAYS, Shells } from "./shade.ts";
@@ -51,7 +52,6 @@ export type CityOptions = {
   /** No rays: what they would meet is for the sun's shadow alone, which needs less of it. */ raster?: boolean;
 };
 export type CityMaterials = { tile: THREE.Material; piece: THREE.Material; leaf: THREE.Material; canopy: THREE.Material; glass: THREE.Material; /** As `tile` and `canopy`, for a share of the pixels. */ passing: THREE.Material; wilting: THREE.Material; /** What rays meet. */ traced: THREE.Material };
-const PLACED = 40;
 /** Seconds in which the coarser of two goes, or comes, over what stands in its place. */
 const PASSING = 0.8;
 /** So much nearer the eye than it is, in shares of its distance, the coarser one is drawn then: seen from there it is the same, and it is not caught
@@ -185,7 +185,7 @@ export class CityStream {
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   /** Shells of the cells within `reach` metres, as rays meet them. */
-  *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z }; }
+  *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z, placed: c.side.placed, pieces: this.world.pieces }; }
   /** Is there nothing at all at some place? What stands for it from afar will do. */
   get bare(): boolean { const none = (s: Square): boolean => s.open ? s.children.some(none) || s.cells.some(c => c.shown === "none") : !this.whole(s); return this.districts.some(none); }
   /** Can one stand here, or is there only what is seen from afar? */

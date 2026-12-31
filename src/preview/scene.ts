@@ -134,12 +134,8 @@ export async function visit(
       move.dx = move.dy = 0;
       const c = Math.cos(heading), s = Math.sin(heading);
       const speed = (move.run ? 5.2 : 2.1) * dt / Math.max(1, Math.hypot(move.forward, move.right));
-      const steps = Math.max(1, Math.ceil(speed / 0.15));
-      if (move.forward || move.right) for (let i = 0; i < steps; i++) {
-        at.x += (c * move.forward - s * move.right) * speed / steps;
-        at.z += (s * move.forward + c * move.right) * speed / steps;
-        walls.push(at);
-      }
+      if (move.forward || move.right) walls.move(at,
+        (c * move.forward - s * move.right) * speed, (s * move.forward + c * move.right) * speed);
       const reach = confine(stop.walk, at.x, at.z, 6);
       at.x = reach.x;
       at.z = reach.z;

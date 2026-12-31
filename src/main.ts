@@ -128,7 +128,7 @@ function buttons(pad?: Gamepad | null) {
 let step = 0;
 /** Walks: along the ground, round what stands in the way, over kerbs and steps. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
-  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + 1.64, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at);
+  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + 1.64, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; walls.move(at, vel.x * dt, vel.z * dt);
   if (jump && stands) vel.y = 3.2; vel.y -= 9.8 * dt; at.y += vel.y * dt; const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
   const pace = Math.hypot(vel.x, vel.z); step += pace * dt * 2.1; return stands ? Math.min(1, pace / 1.7) * 0.016 : 0;
 }
@@ -145,7 +145,19 @@ function move(dt: number) {
   camera.position.copy(at); camera.position.y += Math.sin(step * Math.PI) * bob; const e = Math.cos(tilt); camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e); camera.updateMatrixWorld(); if (pins.length) point();
 }
 /** Walls of the cells that one could reach. */
-function around() { if (mode === "rise") return; for (const c of city.shells(at, 48)) if (!walls.has(c.key)) { walls.add(c.key, c.rays, c.x, c.z); return; } }
+const nearWalls = new Set<string>();
+function around() {
+  if (mode === "rise") return;
+  nearWalls.clear();
+  let added = false;
+  for (const cell of city.shells(at, 48)) {
+    nearWalls.add(cell.key);
+    if (added || walls.has(cell.key)) continue;
+    walls.add(cell.key, cell.rays, cell.x, cell.z, cell);
+    added = true;
+  }
+  walls.retain(nearWalls);
+}
 
 let parts: (() => string) | undefined, news: (() => string) | undefined, from = 0; const stretch: Record<string, { total: number; from: number; most: number }> = {};
 let last = performance.now(), f = 0, slow = 0, busy = 0, since = last, sum = 0, worst = 0, count = 0, ready = false, opened = 0; const times: number[] = [];

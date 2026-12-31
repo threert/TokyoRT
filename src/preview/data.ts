@@ -19,7 +19,7 @@ export const FLEET = ["nv", "march", "swift", "eclass"] as const;
 export const STREETS: Place[] = [
   { key: "crossing", title: "Shibuya Crossing", japanese: "渋谷スクランブル交差点", zh: "涩谷十字路口", cells: [-1, 51, 0, 52], walk: [-45, 3285, 44, 3370], view: [10, 3340, 308, 4, 15.2] },
   { key: "bridge", title: "Railway Bridge", japanese: "渋谷駅ガード下", zh: "涩谷站铁路桥", cells: [0, 51, 2, 52], walk: [4, 3290, 165, 3370], view: [13, 3341, 92, 4, 15.2] },
-  { key: "center-gai", title: "Center-gai", japanese: "渋谷センター街", zh: "涩谷中心街", cells: [-4, 51, 0, 51], walk: [-237, 3273, 46, 3319], view: [-146, 3297, 105, 3, 16] },
+  { key: "center-gai", title: "Center-gai", japanese: "渋谷センター街", zh: "涩谷中心街", cells: [-4, 51, 0, 51], walk: [-237, 3273, 46, 3319], view: [-131, 3304.5, 292, 3, 16] },
   { key: "harajuku", title: "Harajuku", japanese: "原宿", zh: "原宿", cells: [7, 35, 8, 36], walk: [464, 2256, 559, 2348], view: [490, 2290, 20, 3, 10] },
 ];
 

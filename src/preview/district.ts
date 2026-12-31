@@ -9,6 +9,7 @@ import { Net } from "../net.ts";
 import { screenGroup } from "../screens.ts";
 import { Shells, RAYS } from "../shade.ts";
 import { Panes, stood, type StreetObjects, STUB } from "../stream.ts";
+import { PLACED_BYTES } from "../placement.ts";
 import { Walls } from "../walls.ts";
 import type { Block, Scene, Surface } from "./data.ts";
 import { skyline } from "./skyline.ts";
@@ -93,15 +94,15 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
   const m = new Float32Array(16), tint = new Float32Array(4);
   for (const { x, z, surface, placements } of meta.cells) {
     const origin = new THREE.Vector3(x, 0, z), matrix = new THREE.Matrix4().setPosition(origin);
+    const list = get(placements), v = new DataView(list.buffer, list.byteOffset, list.byteLength);
     const geometry = mesh(surface, g => {
       shadows.place(g, matrix).met = true;
-      walls.add(surface.key, [g], x, z);
+      walls.add(surface.key, [g], x, z, { placed: v, pieces: meta.pieces });
     });
     const part = tiles.place(geometry, matrix);
     part.visible = true;
     store.add(part);
-    const list = get(placements), v = new DataView(list.buffer, list.byteOffset, list.byteLength);
-    for (let o = 0; o < v.byteLength; o += 40) {
+    for (let o = 0; o < v.byteLength; o += PLACED_BYTES) {
       const i = v.getUint16(o + 32, true), name = meta.pieces[i], c = v.getUint32(o + 28, true);
       const transform = stood(v, o, origin);
       m.set(transform.elements);

@@ -104,8 +104,10 @@ The default selection uses 15 distinct 64 m cells. These numbers come from one l
 | --- | ---: | ---: | ---: | ---: |
 | [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.8 MB | 86 MiB |
 | [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.4 MB | 108 MiB |
-| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 283 × 46 m | 27.6 MB | 160 MiB |
+| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 275.5 × 46 m | 27.6 MB | 160 MiB |
 | [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 21.0 MB | 107 MiB |
+
+The preview audit checks collisions against building shells and placed ground-floor glass, doors, tree trunks, poles and large street furniture. Each starting view has at least 30 m of clear travel along the initial heading. The measured distances were 69.75 m, 149 m, 84 m and 36 m in the order above. These distances end at the first obstruction or preview boundary. Turns can lead to more of each street.
 
 The four walks share the same vehicle and texture files. This sample contains 70.7 MB of distinct scene data. Changing from the crossing to the bridge adds 15.4 MB with a warm HTTP cache. The publisher working directory contained 420.7 MB for all four walks, or 129.5 MB for the crossing alone. Source maps, models, the reusable parts cache, photos and build tools are separate. Only the files referenced by the published routes reach the browser.
 

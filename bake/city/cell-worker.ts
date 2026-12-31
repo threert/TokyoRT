@@ -1,6 +1,7 @@
 // One cell of the city: its own near mesh and the parts of the kit in it, the merged mesh seen from further off,
 // and the shell that rays meet.
 import { cachedPiece, LOCAL_KIT } from "../kit-source.ts";
+import { PLACED_BYTES } from "../../src/placement.ts";
 import { STREET_ERROR } from "../../src/preview/data.ts";
 import { slicePrefix } from "@threert/three/virtual/slice-build";
 import { createHash } from "node:crypto";
@@ -27,13 +28,12 @@ import { soil } from "./soil.ts";
 import { signs } from "./signs.ts";
 import { street } from "./street.ts";
 
+export { PLACED_BYTES };
 export type CellJob = { x: number; z: number; /** The hash of what is there already. */ was?: string };
 export type CellResult = { /** Of all that it is made from. */ hash?: string; /** It came out as it was, and was not worked on. */ same?: boolean; near?: Built; far?: Built; /** The leaves of the far mesh: a crowd, simplified in its own way. */ leaves?: Built; /** What rays meet, in four quarters. */ rays?: Shell[]; /** What rays meet of it from further off. */ shade?: Shell; placed: Uint8Array; parts: number; counts: Uint16Array; triangles: { near: number; far: number; rays: number; shade: number }; ms: number[] };
 export type CellData = { tiles: string; out: string; shared: Shared; pieces: string[]; parts: Parts; preview?: boolean; draft?: boolean };
 /** The kit with few triangles, in memory that the threads share. */
 export type Parts = { far: Map<string, MeshData>; ray: Map<string, MeshData>; /** A hash of each. */ hash: Map<string, string> };
-/** Bytes of a placed part: position and turn (4 floats), scale (3 floats), tint, piece and seed (16 bits each), the slope of the ground under it along x and z (16 bits each, signed, of 1). */
-export const PLACED_BYTES = 40;
 /** What stands or lies on the ground as it is. The rest is upright and level. */
 const GROUNDED = /^(road\.(dots|bars|grate|manhole|valve)|car\.|open\.(stop|flap)|leaf\.weed\.|foot\.(gravel|bin|bottles|mat)|prop\.(bicycle|scooter|rack|crates|bags|cartons|cone|aboard|standsign|pot|planter|bench))/;
 
