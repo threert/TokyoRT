@@ -136,6 +136,10 @@ The [catalogue settings](../src/preview/data.ts) cap each visit at 40 MB transfe
 
 The [foliage material](../src/material.ts) projects a small, repeating leaf pattern in world space. It breaks up large triangles in both shared street trees and distant crowns. As leaves become smaller than a few pixels the gaps close to reduce flicker. The Web raster shadow pass samples a subset of whole leaf triangles. The colour pass still uses the complete exported canopy.
 
+The preview simulates up to 46 cars within 120 m. The native city keeps its own fleet size and 320 m radius. Both reserve each new vehicle's actual axle position before placing the next one, check the oriented body before advancing through a turn, and retain queues waiting in front of the viewer.
+
+Run `npm run preview:audit -- out/preview --traffic` to replay three minutes per entry at 10, 15, 24, 30, 45 and 60 updates per second. The check uses the exported road graph and a stationary viewer. It counts overlapping inner footprints of moving traffic, including vehicles outside the camera view. It omits parked cars, mirrors and shallow contacts. It measures simulation correctness, not GPU frame rate or exact mesh intersection.
+
 Use WASD, drag to look, Shift to run, N for lighting, R for weather, Home to reset, K for help and H for counters. On a touch screen, move on the left and turn on the right. Choose **Streets** or a number key for another district. A warning precedes the walking limit. At the boundary, turn back or choose the app.
 
 Use `?lang=zh` or `?lang=en` for a language, `?pano=1` for a draggable still, and `?live=1` to request the interactive walk on a data-saving connection. Browsers reporting Save-Data, 2G or 3G default to the still. If the poster transfer provides enough timing information and projects over 35 seconds of scene downloads, the page also offers the still first. This is an estimate. A cached image, a tiny sample or a delay before the first response byte cannot trigger it. The user can always request the live walk on a capable device. An unavailable WebGPU adapter selects a panorama without fetching the rendering module or geometry. Serve the live build over HTTPS or localhost.
@@ -165,7 +169,23 @@ The publisher bakes the 13 compiled regions together, with `centre` first. Pass 
 
 The network player downloads terrain, roof masks and pavement in parts of at most 8 MiB decoded. Four pavement samples fit into one byte. This preserves all four walking states and lets the client query a metre directly without unpacking a second copy of the map.
 
-The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement. An optional [startup archive](../tools/web-start.ts) requires a read trace from the same bake. Measure the result before enabling it.
+The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement.
+
+### Group the first native requests
+
+All four entries use the same street fixtures and traffic models. For a network launch, the optional [startup archive](../tools/web-start.ts) combines these small reads. The streamed city still supplies the surrounding buildings, textures and refinements.
+
+Capture the reads through traffic preparation from **the same bake**. Set `globalThis.READS = []` before starting a test with `VIEW.start = false` against the packed source. Save the triples of file name, byte offset and length as `out/reads.json`. Use a separate output directory to verify the new files before upload.
+
+```sh
+mkdir -p out/opening
+node tools/web-start.ts "file://$PWD/out/native/city/5/" out/opening out/reads.json --shared
+npm run native:audit -- city out/native/city/5 --opening=out/opening --release
+```
+
+`--shared` keeps individual kit and vehicle mesh steps. It drops location-specific ranges and large multi-step reads for ray-traced shadows. The audit checks every cut against the corresponding source bytes. For the city 5 trace this combined 455 distinct reads into five independently decodable requests totalling 11.1 MB. Textures, metadata and later requests are extra.
+
+For a new city revision publish `start.z` as a binary object first, verify the ranges, then publish `start.json` with Brotli content encoding. Keep published files immutable. If the index is absent or unusable, the client uses the original range reader. A failed cut falls back independently.
 
 The loading HUD shows measured work within weighted phases. Native hosts that support `ThreeRT.loading` can show this progress before the first frame. The desktop player waits for the initial street and nearby vehicle targets, then resumes adaptive streaming. Network travel depends on the connection and local cache.
 

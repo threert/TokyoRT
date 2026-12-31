@@ -8,7 +8,9 @@ const runtime = globalThis as typeof globalThis & { ThreeRT?: { entry?: string }
 const selected = STREETS.find(s => "threert/tokyo/" + s.key === runtime.ThreeRT?.entry);
 if (selected && !runtime.VIEW) {
   const [x,z,turn,tilt,hour] = selected.view;
-  runtime.VIEW = { landing: { name: selected.title, x,z,turn,tilt,up:1.64 }, hour, start: selected.key === "bridge" };
+  // The optional opening archive contains the same street kit and traffic
+  // for every starting location. No city blocks depend on this choice.
+  runtime.VIEW = { landing: { name: selected.title, x,z,turn,tilt,up:1.64 }, hour, start: true };
 }
 
 $("#bar").hidden = navigator.maxTouchPoints === 0 && !matchMedia("(pointer: coarse)").matches && !!navigator.getGamepads?.().find(p => p);

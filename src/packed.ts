@@ -10,6 +10,27 @@ export type File = { /** The folder it is in, seen from that of packed.json, whe
 export const fetched = { bytes: 0, start: 0, intro: 0 };
 type Start = { /** Bytes to fetch. */ stored: number; parts: [name: string, offset: number, bytes: number][]; /** Pieces that can be read by themselves: how many parts, and how many packed bytes, there are up to the end of each, and its CRC-32. */ cuts?: [parts: number, bytes: number, crc: number][] };
 type Early = { offset: number; end: number; /** Bytes that nobody has asked for yet. */ left: number; data: Promise<ArrayBuffer | undefined> };
+
+/** A missing or malformed optimisation must not prevent a regular launch. */
+export function validOpening(index: Start, files: Record<string, Pick<File, "bytes">>) {
+  if (!Number.isSafeInteger(index.stored) || index.stored <= 0 || !Array.isArray(index.parts) || !index.parts.length) return false;
+  for (const row of index.parts) {
+    if (!Array.isArray(row) || row.length !== 3) return false;
+    const [name, at, size] = row;
+    if (typeof name !== "string" || !Object.hasOwn(files, name) || !Number.isSafeInteger(at) || at < 0 ||
+        !Number.isSafeInteger(size) || size <= 0 || size > files[name].bytes - at) return false;
+  }
+  if (index.cuts === undefined) return true;
+  if (!Array.isArray(index.cuts)) return false;
+  let last = 0, offset = 0;
+  for (const row of index.cuts) {
+    if (!Array.isArray(row) || row.length !== 3 || !row.every(Number.isSafeInteger)) return false;
+    const [end, to, crc] = row;
+    if (end <= last || end > index.parts.length || to <= offset || to > index.stored || crc < 0 || crc > 0xffffffff) return false;
+    last = end; offset = to;
+  }
+  return true;
+}
 /** Runs in a worker: a byte range of a file, unpacked. Without `plain` as it is. With `sizes`: a whole file, given in parts of these sizes as they come. */
 function work() {
   // Ends a stream that was cut out of a longer one.
@@ -20,7 +41,7 @@ function work() {
     if (sizes) {
       let k = 0;
       try {
-        const r = await fetch(url, { signal: leave.signal }); if (!r.ok || !r.body) throw new Error(`${url}: ${r.status}`); const count = new TransformStream<Uint8Array, Uint8Array>({ transform(c, to) { me.postMessage({ got: c.length }); to.enqueue(c); } }), all = r.body.pipeThrough(count).pipeThrough(new DecompressionStream("deflate-raw") as ReadableWritablePair<Uint8Array, Uint8Array>).getReader(); let part = new Uint8Array(sizes[0]), at = 0;
+        const r = await fetch(url, { signal: leave.signal }); if (!r.ok || !r.body) throw new Error(`${url}: ${r.status}`); const count = new TransformStream<Uint8Array, Uint8Array>({ transform(c, to) { me.postMessage({ got: c.length, intro: true }); to.enqueue(c); } }), all = r.body.pipeThrough(count).pipeThrough(new DecompressionStream("deflate-raw") as ReadableWritablePair<Uint8Array, Uint8Array>).getReader(); let part = new Uint8Array(sizes[0]), at = 0;
         for (let c; !(c = await all.read()).done;) for (let i = 0; i < c.value.length;) { const n = Math.min(c.value.length - i, part.length - at); part.set(c.value.subarray(i, i + n), at); i += n; at += n; if (at === part.length) { me.postMessage({ part: k, b: part.buffer }, [part.buffer]); part = new Uint8Array(sizes[++k] ?? 0); at = 0; if (k === sizes.length) break; } }
       } catch (e) { if (!leave.signal.aborted) console.warn(e); }
       for (; k < sizes.length; k++) me.postMessage({ part: k }); return;
@@ -46,8 +67,10 @@ export async function shelf(base: string, packed: boolean, start = false): Promi
 /** Readers of the packed files under `base`, by name. Undefined where there are none. */
 async function openPacked(base: string, start: boolean, workers = 3): Promise<{ open(name: string): ReadRange; leave(): void } | undefined> {
   const r = await fetch(`${base}/packed.json`).catch(() => undefined); if (!r?.ok) return undefined;
-  const { files } = await r.json() as { files: Record<string, File> }; const list = start ? await fetch(`${base}/start.json`).then(r => r.ok ? r.json() as Promise<Start> : undefined).catch(() => undefined) : undefined;
-  // What everybody needs who begins at the usual place comes in one stream, in the order in which it is asked for: hundreds of small reads would wait for each other.
+  const { files } = await r.json() as { files: Record<string, File> };
+  const index = start ? await fetch(`${base}/start.json`).then(r => r.ok ? r.json() as Promise<Start> : undefined).catch(() => undefined) : undefined;
+  const list = index && validOpening(index, files) ? index : undefined;
+  // Kit and vehicle data shared by the starting streets can arrive together.
   const came: ((b?: ArrayBuffer) => void)[] = [], first = new Map<string, Early[]>();
   if (list) { fetched.start = list.stored; fetched.intro = 0; for (const [name, offset, bytes] of list.parts) { let l = first.get(name); if (!l) first.set(name, l = []); l.push({ offset, end: offset + bytes, left: bytes, data: new Promise(d => { came.push(d); }) }); } }
   const open = (get: Get) => (name: string): ReadRange => {
@@ -59,16 +82,66 @@ async function openPacked(base: string, start: boolean, workers = 3): Promise<{ 
     };
   };
   if ((globalThis as any).ThreeRT) {
-    let left = false; const url = new URL(`${base}/start.z`, location.href).href, cuts = list?.cuts ?? [];
-    if (list) void cuts.reduce((from, [end, to, crc], k) => { const at = k ? cuts[k - 1][0] : 0, parts = list.parts.slice(at, end); void (left ? Promise.reject() : unpacked(url, from, to, { bytes: parts.reduce((a, p) => a + p[2], 0), crc: () => crc })).then(b => { fetched.intro += to - from; let x = 0; for (const [i, p] of parts.entries()) { came[at + i](b.slice(x, x + p[2])); x += p[2]; } }).catch(() => { for (let i = at; i < end; i++) came[i](); }); return to; }, 0); for (let i = cuts.at(-1)?.[0] ?? 0; i < came.length; i++) came[i]();
+    let left = false;
+    if (list) void opening(list, new URL(`${base}/start.z`, location.href).href, unpacked, came, () => left, fetched);
     return { open: open(unpacked), leave() { left = true; } };
   }
   const source = URL.createObjectURL(new Blob([`(${work})()`], { type: "text/javascript" })), wants = new Map<number, { done(b: ArrayBuffer): void; fail(e: Error): void }>(); let ids = 0;
-  const pool = Array.from({ length: workers }, () => { const w = new Worker(source); w.onmessage = ({ data: { id, b, error, part, got } }) => { if (got) { fetched.bytes += got; return; } if (part !== undefined) { came[part](b); return; } const x = wants.get(id)!; wants.delete(id); if (b) x.done(b); else x.fail(new Error(error)); }; return w; });
+  const pool = Array.from({ length: workers }, () => {
+    const w = new Worker(source);
+    w.onmessage = ({ data: { id, b, error, part, got, intro } }) => {
+      if (got) { fetched.bytes += got; if (intro) fetched.intro += got; return; }
+      if (part !== undefined) {
+        came[part](b);
+        if (part + 1 === came.length) fetched.start = 0;
+        return;
+      }
+      const x = wants.get(id)!;
+      wants.delete(id);
+      if (b) x.done(b); else x.fail(new Error(error));
+    };
+    return w;
+  });
   if (list) pool[0].postMessage({ url: new URL(`${base}/start.z`, location.href).href, sizes: list.parts.map(p => p[2]) });
   const get: Get = (url, from, to, packed) => new Promise((done, fail) => { const id = ids++; wants.set(id, { done, fail }); pool[id % workers].postMessage({ id, url, from, to, plain: packed?.bytes ?? 0 }); });
   return { leave: () => { if (list) pool[0].postMessage({ left: true }); }, open: open(get) };
 }
+/** Read independently compressed cuts. A native client never reads the final
+ * DEFLATE terminator used by a full stream, so count only requested bytes.
+ * A failed or skipped cut releases its readers to the ordinary range path. */
+export async function opening(list: Start, url: string, read: Get, came: ((b?: ArrayBuffer) => void)[],
+  left: () => boolean, progress: { start: number; intro: number }) {
+  const cuts = list.cuts ?? [];
+  progress.start = cuts.at(-1)?.[1] ?? 0;
+  progress.intro = 0;
+  let next = 0;
+  async function lane() {
+    while (next < cuts.length && !left()) {
+      const k = next++, [end, to, crc] = cuts[k];
+      const [at, from] = cuts[k - 1] ?? [0, 0];
+      const parts = list.parts.slice(at, end);
+      const bytes = parts.reduce((a, p) => a + p[2], 0);
+      try {
+        const b = await read(url, from, to, { bytes, crc: () => crc });
+        if (b.byteLength !== bytes) throw new Error("Incomplete opening archive cut");
+        progress.intro += to - from;
+        let offset = 0;
+        for (const [i, p] of parts.entries()) {
+          came[at + i](b.slice(offset, offset + p[2]));
+          offset += p[2];
+        }
+      } catch {
+        for (let i = at; i < end; i++) came[i]();
+      }
+    }
+  }
+  await Promise.all([lane(), lane(), lane()]);
+  for (let i = cuts[next - 1]?.[0] ?? 0; i < came.length; i++) came[i]();
+  // If a cut failed, the counter cannot reach the original total. The
+  // individual reads now contribute to the regular byte count instead.
+  progress.start = 0;
+}
+
 /** Reads bytes `from` to `to` of a file. Where `packed` is given they are unpacked: what comes out has so many bytes, and this sum. */
 export type Get = (url: string, from: number, to: number, packed?: { bytes: number; crc(): number }) => Promise<ArrayBuffer>;
 /** A reader of one of the packed files. */

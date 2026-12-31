@@ -66,7 +66,7 @@ export class Movers {
     if (any) { this.lenses.instanceMatrix.needsUpdate = true; this.lenses.instanceColor!.needsUpdate = true; }
   }
 
-  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120, poolMiB = Infinity } = {}): Promise<Movers> {
+  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120, carReach = 320, poolMiB = Infinity } = {}): Promise<Movers> {
     const fixed = store.delivery === "resident";
     const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = fixed && !people ? new THREE.MeshBasicMaterial() : await folkMaterial(base, info.size, info.people, info.paint);
     // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.
@@ -76,7 +76,7 @@ export class Movers {
     const kinds = fixed ? available : streetFleet(available, poolMiB);
     if (!kinds.length && cars) throw new Error("A moving fleet needs at least one vehicle");
     // The pictures of some show each garment by itself: those come in many colours, and so they are most of the crowd.
-    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach, kinds, fixed ? 108 : undefined), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
+    const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach, kinds, carReach), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
     // One of each stands by, out of the rays' way: what they need of it is ready before the first one comes round the corner.
     spare.layers.set(RAYS); me.group.add(spare);
     const suits = new Map<string, Promise<{ body: Shape; wheel: Shape; g: THREE.BufferGeometry }>>();
