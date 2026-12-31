@@ -12,6 +12,7 @@ import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
 import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
 import { atlasBytes, readAtlas, type AtlasParts } from "./atlas.ts";
+import type { BlockCache } from "@threert/three/content";
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
 
@@ -24,13 +25,13 @@ export const can = { compactVaryings: false, /** Read BC7. Phones do not. */ bc7
 const larger: (() => Promise<void>)[] = [];
 export async function sharpen(calm: () => Promise<void>) { for (const f of larger.splice(0)) { await calm(); await f().catch(e => console.warn(e)); } }
 /** Pictures of one size as an array: BC7 with its mips if they are packed so (bc7.ts), or plain, a byte to a channel; `plain`: their size there. */
-async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size, parts?: AtlasParts): Promise<THREE.DataArrayTexture> {
+async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size, parts?: AtlasParts, cache?: BlockCache): Promise<THREE.DataArrayTexture> {
   if (packed && !can.bc7) { packed = false; size = plain; }
   const read = async (r: Response) => new Uint8Array(await r.arrayBuffer()), smaller = (bytes: Uint8Array, from: number) => { const mips: { data: Uint8Array; width: number; height: number }[] = []; for (let s = from, at = 0; s >= 4; at += s * s * layers, s /= 2) mips.push({ data: bytes.subarray(at, at + s * s * layers), width: s, height: s }); return mips; };
   const small = !parts && packed && can.small ? await fetch(`${url}-small.bc7`).then(r => r.ok ? read(r) : undefined) : undefined, full = size, whole = async (priority: "auto" | "low" = "auto") => {
     const path = url + (packed ? ".bc7" : ".bin");
     const expected = atlasBytes(full, layers, packed);
-    if (parts) return readAtlas(path, parts, expected);
+    if (parts) return readAtlas(path, parts, expected, fetch, cache);
     const r = await fetch(path, { priority });
     if (!r.ok) throw new Error("Cannot load texture " + path);
     return read(r);
@@ -45,9 +46,9 @@ async function pictures(url: string, size: number, layers: number, packed: boole
   return t;
 }
 /** The pictures of signs.ts as one array texture. */
-export async function loadSigns(base: string): Promise<THREE.DataArrayTexture> {
+export async function loadSigns(base: string, cache?: BlockCache): Promise<THREE.DataArrayTexture> {
   const { size, layers, packed, plain, parts } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number; parts?: AtlasParts };
-  return pictures(`${base}/signs`, size, layers, !!packed, plain, parts);
+  return pictures(`${base}/signs`, size, layers, !!packed, plain, parts, cache);
 }
 /** What a ray sees of the city: its colour, and the light of its lamps, which is in the first of its texture coordinates: those cost a
  *  quarter of what an attribute of its own does. */
@@ -76,9 +77,9 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
-export async function loadLayers(base: string): Promise<Layers> {
+export async function loadLayers(base: string, cache?: BlockCache): Promise<Layers> {
   const { size, layers, packed = [], plain, parts } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[]; plain?: number; parts?: AtlasParts };
-  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain, parts); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
+  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain, parts, cache); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
   return { a, b };
 }
 

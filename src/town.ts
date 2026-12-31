@@ -20,6 +20,7 @@ import { Picture, type PictureOptions } from "./picture.ts";
 import { rain } from "./rain.ts";
 import { screens } from "./screens.ts";
 import { HOME } from "./site.ts";
+import { startCache, type BlockCache } from "./start-cache.ts";
 import { streetWindow } from "./street-budget.ts";
 import { Cascades, RAYS, type Shells } from "./shade.ts";
 import { CityStream, RAY_TRIANGLES } from "./stream.ts";
@@ -34,6 +35,7 @@ const ratio = (o: TownOptions) => Math.min(devicePixelRatio, o.dots ? Math.sqrt(
 /** The folder that the city was baked into, by one of its usual names, or where the site has it. */
 export async function where(): Promise<string> { for (const b of ["/city", "/core", "/dev"]) if ((await fetch(`${b}/layers.json`).catch(() => undefined))?.ok) return b; return HOME; }
 export class Town {
+  cache?: BlockCache;
   readonly renderer: HybridRenderer; readonly store: VirtualStore; readonly scene = new THREE.Scene(); readonly camera: THREE.PerspectiveCamera;
   readonly clock: Clock; readonly lamps = new Lamps(20, 6); city!: CityStream; net!: Net; movers?: Movers; flow?: Flow; private drops!: THREE.Mesh; picture!: Picture; private readonly o: TownOptions; exposure: number; /** Pixels drawn for one on the screen, along an edge: detail is for those. */ private scale: number;
   /** The sun's shadow, where no rays are traced. */ readonly cascades?: Cascades; /** Materials that a browser is still compiling. */ private readonly compiling?: { pending: number };
@@ -52,16 +54,18 @@ export class Town {
     this.clock.sun.shadow.camera.layers.enable(RAYS); this.scene.add(this.clock.sun, this.lamps.group);
   }
   /** The city comes over a line, not from a drive. */ private readonly line: boolean;
-  static async load(o: TownOptions = {}, progress?: (what: string) => Promise<void>): Promise<Town> {
+  static async load(o: TownOptions = {}, progress?: (what: string, cache?: BlockCache) => Promise<void>): Promise<Town> {
     await progress?.("renderer");
     const renderer = new HybridRenderer({ antialias: false, powerPreference: "high-performance", requiredLimits: await limits(), canvas: document.querySelector("canvas") ?? undefined, hybrid: { proxyTolerance: 0.08, reserveTriangles: RAY_TRIANGLES * 1.35, /* and what stands in the scene by itself. Tables that grow stand beside the old ones for a moment, which this city leaves no room for on a card of 8 GB. */ globalIllumination: true, reflections: true, /* Lacquer and glass show the street in every pixel. */ reflectionRayScale: 1, /* The probes are far apart: what lies close together shades itself by short rays. */ ambientOcclusion: true, aoSamples: 4, aoRadius: 1.2, ...o.hybrid } } as any);
     if (!renderer.domElement.parentNode) document.body.appendChild(renderer.domElement); renderer.setPixelRatio(ratio(o)); renderer.setSize(innerWidth, innerHeight); renderer.toneMapping = THREE.NoToneMapping; await renderer.init();
     // A driver may fail, and all that was on the device is gone. The page is told, and decides what to do.
     if (!(globalThis as any).ThreeRT) void (renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => { if (i.reason !== "destroyed") dispatchEvent(new CustomEvent("devicelost", { detail: i.message })); });
     await progress?.("index");
-    const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base)), files = await shelf(base, t.line, o.start);
-    await progress?.("materials");
-    const [layers, signs, net] = await Promise.all([loadLayers(base), loadSigns(base), Net.load(base), loadGround(base)]), piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net;
+    const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base));
+    t.cache = await startCache(base);
+    const files = await shelf(base, t.line, o.start, t.cache);
+    await progress?.("materials", t.cache);
+    const [layers, signs, net] = await Promise.all([loadLayers(base, t.cache), loadSigns(base, t.cache), Net.load(base, fetch, t.cache), loadGround(base)]), piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net;
     await progress?.("city");
     // Nothing that things are grouped in ever moves. A parent that asks for its matrix each frame has those of all below it made anew.
     const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, { ...o.move, poolMiB: t.poolMiB }); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };

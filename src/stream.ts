@@ -192,6 +192,18 @@ export class CityStream {
   /** Where only shadows are made of the shells, the picture is there before them: nothing is read for them until this is called. */
   shade() { const grow = this.unshaded.splice(0); if (this.shading) return; void Promise.all(grow.map(f => f().catch(e => console.warn(e)))).then(() => { this.stand_by(); this.shading = true; }); }
   private shading = false; private readonly unshaded: (() => Promise<void>)[] = [];
+  /** A quiet upload queue can also mean the shells have not arrived yet.
+   * Check that the renderer is using the nearby street's own casters through
+   * the entire hierarchy, including the shared crowns. Distant districts can wait. */
+  get shadowsReady() {
+    if (!this.raster) return true;
+    if (!this.shading || !this.casts) return false;
+    for (const c of this.order) {
+      if (c.shown !== "near" || c.distance >= Math.min(this.near, this.raysTo)) continue;
+      if (!c.fine || !c.rays || c.rays.some(m => m.shape && m.lit !== this.casts)) return false;
+    }
+    return true;
+  }
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   private boxes: Placements["boxes"];

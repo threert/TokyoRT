@@ -1,6 +1,7 @@
 // Tokyo, to walk, ride and fly through.  VIEW (optional) = { hour, wet, place, mode: "walk" | "fly" | "ride" | "tour" | "rise", hybrid, ... }
 import { preparePipelines } from "@threert/three/preview";
 import { startJob } from "./entry.ts";
+import { finishCache } from "./start-cache.ts";
 import { made, profile, trace, tree } from "./profile.ts";
 import * as THREE from "three/webgpu";
 import { WEATHER, type Weather } from "./clock.ts";
@@ -207,6 +208,7 @@ town.renderer.setAnimationLoop((time: number) => {
     if (town.there) town.complete();
     if (entry.check(town, f, now)) {
       ready = true; opened = now;
+      if (town.cache) void finishCache(town.cache, !!V.log);
       if (V.early) town.store.pixelError /= V.early;
       if (waiting) waiting.style.display = "none";
       console.log(`ready after ${((now - since) / 1000).toFixed(1)} s`); since = now; sum = worst = count = 0;

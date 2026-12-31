@@ -1,5 +1,6 @@
 // Where things move: roads as directed lanes, signals, the ground's height, and a map of where people walk.
 import { readParts, type FileParts } from "./atlas.ts";
+import type { BlockCache } from "@threert/three/content";
 import { Grades, terrainAt, terrainSamples, type Terrain } from "./survey.ts";
 import { hypot } from "./hypot.ts";
 export type Lane = { edge: number; /** Height of the road at each point, where it does not lie on the ground. */ up?: Float32Array; /** 1 along the points, -1 against them. */ dir: 1 | -1; from: number; to: number; length: number; lanes: number; one: boolean; wide: boolean; speed: number; /** x, z and metres from the start, three to a point. */ line: Float32Array; next: number[]; /** The junction whose lights it ends at, or -1. */ light: number };
@@ -82,7 +83,7 @@ export class Net {
       }
     }
   }
-  static async load(base: string, get = fetch) {
+  static async load(base: string, get = fetch, cache?: BlockCache) {
     const read = async (name: string) => {
       const response = await get(base + "/" + name);
       if (!response.ok) throw new Error("Cannot read " + name + " (" + response.status + ")");
@@ -90,7 +91,7 @@ export class Net {
     };
     const raw = await (await read("net.json")).json() as Raw;
     const data = async (name: string, bytes: number) => raw.parts
-      ? (await readParts(base + "/" + name, raw.parts, bytes, get)).buffer
+      ? (await readParts(base + "/" + name, raw.parts, bytes, get, cache)).buffer
       : (await read(name)).arrayBuffer();
     const metres = raw.walk.w * raw.walk.h;
     const [terrain, walk, tops, grades] = await Promise.all([

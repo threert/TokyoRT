@@ -21,6 +21,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 #places { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-bottom: 12px }
 #places button { text-align: left; padding: 7px 8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #places button:hover { background: #ffffff1f }
+#launch-cache { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; margin-bottom: 12px; border-block: 1px solid var(--rule); font-size: 13px }
+#cache-size { font-variant-numeric: tabular-nums }
+#cache-action { color: var(--accent); padding: 9px 4px; font-weight: 600 }
+#cache-action:disabled { opacity: .6 }
 #places small { opacity: .55; margin-right: 8px; font-variant-numeric: tabular-nums }
 dl { display: grid; grid-template-columns: auto 1fr; font-size: 13px }
 dt, dd { padding: 5px 0; border-top: 1px solid #ffffff17 }
