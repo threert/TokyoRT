@@ -190,6 +190,16 @@ For a new city revision publish `start.z` as a binary object first, verify the r
 The loading HUD shows measured work within weighted phases. Native hosts that support `ThreeRT.loading` can show this progress before the first frame. The desktop player waits for the initial street and nearby vehicle targets, then resumes adaptive streaming. Network travel depends on the connection and local cache.
 
 
+In the raster player, the first frame also checks the shadows of nearby detailed cells. A queue can be empty while an enclosing district is still preparing its casters. Wait until those cells participate in the shadow pass and the view stays ready for three frames. If an optional shadow file stalls for 20 seconds after the street itself is ready, the player can continue. Geometry and nearby vehicles still have to meet their targets.
+
+### Reopen a street
+
+The published city has an immutable generation in [site.ts](../src/site.ts). On a host offering a private `ThreeRT.content` store, [start-cache.ts](../src/start-cache.ts) uses the SDK's `openBlockCache` with that generation. It captures the texture parts and survey grids used at entry, the range tables and the compressed geometry cuts. A cut has to decode with the expected size and CRC before admission. The host verifies its SHA-256 on disk reads. Local builds and custom sources bypass this cache.
+
+The capture window closes at the first playable view. Subsequent flight never expands the startup cache. The cap is 1.5 GiB or the host quota, whichever is smaller. A full cache lets new requests pass through. Metadata, later travel and changes in which ranges get grouped can still require the network. An unsupported host, an occupied store or a failed cache uses the ordinary reader. A different city generation discards the old cache. **Places & keys** can clear it and turn off future captures. This leaves saves and independent Places installations alone.
+
+Compare two launches from the same link after terminating the player between visits. Measure from entry to the playable scene, including the time spent loading surfaces. The `ready after` log covers only the later rendering phase. Compare the first playable frame with the same view several seconds later. Check the body and wheels of the nearest car, gaps and shadows under the trees, and the view above the bridge. Verify that the store stops growing during flight. After clearing it, reopen and verify the ordinary network path.
+
 ## Data and asset credits
 
 - Buildings and terrain are derived from [Project PLATEAU](https://www.mlit.go.jp/plateau/) by MLIT and the [Geospatial Information Authority of Japan](https://maps.gsi.go.jp/).

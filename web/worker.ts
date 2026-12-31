@@ -3,6 +3,8 @@
 // what they have read of it. The program reads the large files in byte ranges, some hundred kilobytes at a time; those that it
 // reads whole are stored as Brotli and sent as they are, the large ones are packed in pieces (tools/web-deflate.ts). The film is there too, under /film/: a static file cannot be that large.
 
+import { BEFORE, after } from "../src/gzip.ts";
+
 interface Stored { size: number; httpEtag: string; httpMetadata?: { contentType?: string; contentEncoding?: string } }
 interface Body extends Stored { body: ReadableStream<Uint8Array> }
 /** The part of an R2 bucket that is used here. */
@@ -53,8 +55,6 @@ async function city(q: Request, env: Env, key: string, later: (p: Promise<unknow
   return new Response(body, { status: range ? 206 : 200, headers, encodeBody: "manual" } as ResponseInit);
 }
 
-/** What stands before and after a stream of DEFLATE in a file of gzip. The stream was cut out of a longer one: the first two bytes of the end close it. */
-const BEFORE = Uint8Array.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]), after = (crc: number, bytes: number) => { const b = new Uint8Array(10), v = new DataView(b.buffer); b[0] = 3; v.setUint32(2, crc, true); v.setUint32(6, bytes % 2 ** 32, true); return b; };
 /** For a client whose `fetch` knows no headers and which has nothing to unpack with, but unpacks what comes encoded (src/packed.ts):
  *  ?part=<from>-<to> gives these bytes of a file, ?gzip=<from>-<to>-<crc>-<bytes> gives a part of a packed one as gzip. What the part
  *  unpacks to has that sum and so many bytes: the client knows them, here nobody has to look. */

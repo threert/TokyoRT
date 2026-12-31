@@ -4,6 +4,8 @@
 import { openFile, type ReadRange } from "@threert/three/streaming";
 import { loadPack } from "@threert/three/virtual";
 import { joined } from "./crc.ts";
+import { BEFORE, after } from "./gzip.ts";
+import type { BlockCache } from "@threert/three/content";
 
 export type File = { /** The folder it is in, seen from that of packed.json, where it is another: what a new bake left as it was stays where it is. */ in?: string; bytes: number; pieces: number; /** In <name>-table.bin there are three numbers for each piece: its length, plain and packed, and its CRC-32. They are read by so many. */ page: number; /** Where every `page`th piece begins. */ starts: [plain: number, packed: number][] };
 /** Bytes that workers have fetched so far, and how many there are to come before the first picture, as far as that is known. */
@@ -57,15 +59,15 @@ const last = (n: number, at: (i: number) => number, x: number) => { let a = 0, b
 
 /** The files of a city: by name to read parts of, and the packs of meshes. */
 export type Shelf = { base: string; open(name: string): ReadRange; pack(name: string): ReturnType<typeof loadPack>; /** The viewer goes elsewhere: what was on its way to where they began does not hold up the rest. */ leave(): void };
-export async function shelf(base: string, packed: boolean, start = false): Promise<Shelf> {
-  const at = packed ? await openPacked(base, start) : undefined, own = at?.open, open = own ?? (name => openFile(`${base}/${name}.bin`)), packs = new Map<string, ReturnType<typeof loadPack>>();
+export async function shelf(base: string, packed: boolean, start = false, cache?: BlockCache): Promise<Shelf> {
+  const at = packed ? await openPacked(base, start, cache) : undefined, own = at?.open, open = own ?? (name => openFile(`${base}/${name}.bin`)), packs = new Map<string, ReturnType<typeof loadPack>>();
   // The first step of a mesh is read by whoever measures it and then by the store: it comes once.
   const once = (read: ReadRange, firsts: Set<string>): ReadRange => { const had = new Map<string, ReturnType<ReadRange>>(); return (offset, bytes) => { const k = `${offset} ${bytes}`, h = had.get(k); if (h) { had.delete(k); return h; } const r = read(offset, bytes); if (firsts.delete(k)) had.set(k, r); return r; }; };
   const pack = async (name: string) => { const p = await loadPack(`${base}/${name}.json`); return own ? { ...p, read: once(own(name), new Set(p.index.meshes.map(m => `${m.offset} ${m.steps[0].bytes}`))) } : p; };
   return { base, open, pack: name => { let p = packs.get(name); if (!p) packs.set(name, p = pack(name)); return p; }, leave: () => at?.leave() };
 }
 /** Readers of the packed files under `base`, by name. Undefined where there are none. */
-async function openPacked(base: string, start: boolean, workers = 3): Promise<{ open(name: string): ReadRange; leave(): void } | undefined> {
+async function openPacked(base: string, start: boolean, cache?: BlockCache, workers = 3): Promise<{ open(name: string): ReadRange; leave(): void } | undefined> {
   const r = await fetch(`${base}/packed.json`).catch(() => undefined); if (!r?.ok) return undefined;
   const { files } = await r.json() as { files: Record<string, File> };
   const index = start ? await fetch(`${base}/start.json`).then(r => r.ok ? r.json() as Promise<Start> : undefined).catch(() => undefined) : undefined;
@@ -83,8 +85,9 @@ async function openPacked(base: string, start: boolean, workers = 3): Promise<{ 
   };
   if ((globalThis as any).ThreeRT) {
     let left = false;
-    if (list) void opening(list, new URL(`${base}/start.z`, location.href).href, unpacked, came, () => left, fetched);
-    return { open: open(unpacked), leave() { left = true; } };
+    const get = cache ? capture(base, cache, unpacked) : unpacked;
+    if (list) void opening(list, new URL(`${base}/start.z`, location.href).href, get, came, () => left, fetched);
+    return { open: open(get), leave() { left = true; } };
   }
   const source = URL.createObjectURL(new Blob([`(${work})()`], { type: "text/javascript" })), wants = new Map<number, { done(b: ArrayBuffer): void; fail(e: Error): void }>(); let ids = 0;
   const pool = Array.from({ length: workers }, () => {
@@ -144,6 +147,40 @@ export async function opening(list: Start, url: string, read: Get, came: ((b?: A
 
 /** Reads bytes `from` to `to` of a file. Where `packed` is given they are unpacked: what comes out has so many bytes, and this sum. */
 export type Get = (url: string, from: number, to: number, packed?: { bytes: number; crc(): number }) => Promise<ArrayBuffer>;
+
+/** Only the public, immutable archive under this generation. Save its
+ * compressed ranges. Tables are small and already plain. A changed cut,
+ * decoded size or checksum must never hit an older cut. */
+export function capture(base: string, cache: BlockCache, read: Get): Get {
+  return async (url, from, to, packed) => {
+    if (cache.closed || !url.startsWith(base + "/")) return read(url, from, to, packed);
+    const name = url.slice(base.length + 1), key = `${name}:${from}-${to}`;
+    if (!packed) return cache.load(key, to - from, () => read(url, from, to));
+    if (typeof DecompressionStream === "undefined") return read(url, from, to, packed);
+    const crc = packed.crc();
+    const expand = async (b: ArrayBuffer) => {
+      const gzip = new Blob([BEFORE, b, after(crc, packed.bytes)]);
+      const result = await new Response(gzip.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+      if (result.byteLength !== packed.bytes) throw Error("Incomplete archive block");
+      return result;
+    };
+    // Validate the compressed block before admitting it. The original
+    // reader is also available on a host without a working local codec.
+    let checked: ArrayBuffer | undefined, failedRead = false;
+    try {
+      const data = await cache.load(`${key}:${crc}:${packed.bytes}`, to - from, async () => {
+        // A transport error already went through the reader's retries.
+        const bytes = await read(url, from, to).catch(error => { failedRead = true; throw error; });
+        checked = await expand(bytes);
+        return bytes;
+      });
+      return checked ?? await expand(data);
+    } catch (error) {
+      if (failedRead) throw error;
+      return read(url, from, to, packed);
+    }
+  };
+}
 /** A reader of one of the packed files. */
 export function ranges(files: Record<string, File>, base: string, name: string, get: Get): ReadRange {
   const f = files[name]; if (!f) throw new Error(`${name} is not in packed.json`); const here = new URL(`${base}/`, globalThis.location?.href), url = new URL(`${f.in ?? "."}/${name}.z`, here).href, table = new URL(`${name}-table.bin`, here).href;

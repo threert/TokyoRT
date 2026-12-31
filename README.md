@@ -83,6 +83,8 @@ Gamepads also work.
 
 [Open the Shibuya walk](https://tokyo.threert.app/play/). Choose a street, then wait for the walk to finish loading. Limited connections can start with a panorama. For citywide flight, choose **Open in ThreeRT** or add `https://github.com/threert/TokyoRT` to the [native client](https://threert.dev/download/). Use ThreeRT 0.6.12 or later to open a specific street. The first load can take a few minutes. The client streams the rest as you travel. The detailed walking area covers 1.6 km² between Shibuya and Harajuku. Flight covers 251 km² of central Tokyo.
 
+On supported clients, TokyoRT keeps up to 1.5 GiB of startup data for your next visit. **Places & keys** shows how much it kept. Choose **Clear & turn off** to free that space. The city still needs a connection.
+
 For a smaller offline district, [open Shibuya in Places](https://places.threert.app/p/threert/tokyo/crossing/) and choose **Open district in Places**. After the first download and local preparation, that district stays on the device.
 
 The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. The streets continue past the walking boundary and distant districts become outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
