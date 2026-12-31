@@ -14,7 +14,13 @@ const { chromium, webkit } = createRequire(resolve("engine/package.json"))("play
 const shots = process.argv.find(a => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const apple = process.argv.includes("--webkit");
-const server = createServer(servePreview);
+// Hold the geometry on the server so the optional panorama is definitely
+// visible. Taking a screenshot early can itself refresh the transferred canvas.
+let held: (() => void)[] | undefined;
+const server = createServer((req, res) => {
+  if (held && req.url?.endsWith(".vgb")) held.push(() => servePreview(req, res));
+  else servePreview(req, res);
+});
 let browser: Browser | undefined;
 
 async function checkFrame(bytes: Buffer, name: string) {
@@ -43,15 +49,27 @@ try {
     (JSON.parse(el.textContent!).scenes as { key: string }[]).map(s => s.key));
   await page.close();
   assert.ok(keys.length);
-  for (const mobile of [false, true]) {
+  for (const modeName of ["look", "desktop", "touch"]) {
+    const look = modeName === "look", mobile = modeName !== "desktop";
     const viewport = mobile ? { width: 393, height: 852 } : { width: 1088, height: 626 };
-    const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile });
+    const context = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: look ? 3 : 1 });
     for (const key of keys) {
       const walk = await context.newPage();
       const errors: string[] = [];
       walk.on("pageerror", e => errors.push(e.message));
-      const name = [apple ? "webkit" : "chrome", key, viewport.width].join("-");
-      await walk.goto(url + key + "/?live=1&stats", { waitUntil: "domcontentloaded" });
+      const name = [apple ? "webkit" : "chrome", key, viewport.width].join("-") + (look ? "-panorama" : "");
+      if (look) held = [];
+      try {
+        await walk.goto(url + key + "/?live=1&stats", { waitUntil: "domcontentloaded" });
+        if (look) {
+          await walk.waitForFunction(() => document.body.dataset.looking === "true", undefined, { timeout: 12000 });
+          await walk.locator("#sphere canvas").waitFor({ state: "visible", timeout: 3000 });
+        }
+      } finally {
+        const pending = held;
+        held = undefined;
+        pending?.forEach(serve => serve());
+      }
       await walk.waitForFunction(() => document.body.dataset.mode !== "loading", undefined, { timeout: 90000 });
       const mode = await walk.getAttribute("body", "data-mode");
       if (mode !== "ready") throw new Error(name + " needs a live WebGPU walk, got " + mode + " " + await walk.locator("#error").innerText());
