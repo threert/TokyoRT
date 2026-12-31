@@ -198,12 +198,18 @@ function leafTile() {
   return cutout;
 }
 
-/** Project the cutout along a face's dominant axis. Its position stays fixed
- * in the world as the camera moves. Preserve coverage at a distance. */
+/** Stagger the projection by depth so overlapping branches do not have
+ * identical holes. Anchor it in the world and fade to full coverage as
+ * the projected leaves get too small to resolve. */
 const sprays = (): N => Fn(() => {
-  const p: N = positionWorld, x: N = dFdx(p).toVar(), y: N = dFdy(p).toVar(), n: N = abs(cross(x, y)).toVar(), at: N = select(n.y.greaterThan(max(n.x, n.z)), p.xz, select(n.x.greaterThan(n.z), p.zy, p.xy)).toVar(), px: N = min(length(x), length(y));
+  const p: N = positionWorld, x: N = dFdx(p).toVar(), y: N = dFdy(p).toVar();
+  const n: N = abs(cross(x, y)).toVar(), px: N = min(length(x), length(y));
+  const at: N = select(n.y.greaterThan(max(n.x, n.z)),
+    p.xz.add(p.y.mul(vec2(0.52, -0.21))),
+    select(n.x.greaterThan(n.z), p.zy.add(p.x.mul(vec2(0.12, 0.53))), p.xy.add(p.z.mul(vec2(-0.42, 0.37))))
+  ).toVar();
   const sample: N = texture(leafTile(), at.div(LEAF_METRES));
-  return sample.r.greaterThanEqual(smoothstep(0.024, 0.075, px).oneMinus().mul(0.52));
+  return sample.r.greaterThanEqual(smoothstep(0.015, 0.055, px).oneMinus().mul(0.52));
 })();
 
 /** `instanced`: a part of the kit, textured in its own space and coloured by its instance. Else a tile of the city. */
