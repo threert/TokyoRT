@@ -7,13 +7,14 @@ import { createDecoded, decodeStep, cutMesh } from "@threert/three/virtual";
 import { sliceMesh, slicePrefix } from "@threert/three/virtual/slice-build";
 import { unpackSlice } from "@threert/three/virtual/slice";
 import { PLACED_BYTES } from "../src/placement.ts";
+import { KINDS, Traffic } from "../src/traffic.ts";
 import { Net } from "../src/net.ts";
 import { unpack } from "../bake/bc7.ts";
 import { EMISSIVE, GLASS, MARKING, SHOPGLASS, SIGN } from "../bake/layers.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const use = name => import(pathToFileURL(resolve(process.argv[2] ?? "../Places", "kit", name + ".ts")).href);
-const { producer, unity } = await use("author"), { atlasLayer } = await use("images");
+const { producer, unity, vertices } = await use("author"), { atlasLayer } = await use("images");
 const out = producer(root, join(root, "out/place"));
 const city = resolve(root, "city");
 const read = name => readFileSync(join(city, name)), json = name => JSON.parse(read(name + ".json"));
@@ -39,9 +40,9 @@ function texture(key) {
   if (!textures.has(key)) textures.set(key, textures.size);
   return textures.get(key) + 1;
 }
-function convert(file, m, error, copies, views, allowance) {
+function convert(file, m, error, copies, views, track, roll) {
   const input = part(file, m.offset, slicePrefix(m, error).bytes);
-  const slice = sliceMesh(m, input, { error, allowance });
+  const slice = sliceMesh(m, input, { error });
   const decoded = createDecoded(slice.record, 1);
   decodeStep(slice.record, 0, unpackSlice(slice), decoded);
   const { position, normal, uv, surf, paint, index } = cutMesh(decoded, 0);
@@ -49,13 +50,20 @@ function convert(file, m, error, copies, views, allowance) {
   const material = new Uint8Array(paint.length);
   for (let i = 0; i < surf.length/4; i++) {
     const k = i*4, n = i*3, layer = surf[k+3] & 127;
-    const glass = layer === GLASS || layer === SHOPGLASS;
+    const glass = layer === GLASS || layer === SHOPGLASS || layer === 47;
+    const tinted = (surf[k+3] & 128)!==0;
+    if (glass) surf.set([38,60,73],k);
+    if (layer === 24 && !tinted) {
+      surf[k] = Math.max(surf[k],72);
+      surf[k+1] = Math.max(surf[k+1],92);
+      surf[k+2] = Math.max(surf[k+2],39);
+    }
     const atlas = layer < layers.layers.length && layer !== 0 && layer !== 24;
     const sign = layer === SIGN;
     const sheet = paint[k+1];
     surf[k+3] = sign && sheet < signs.layers ? texture("s"+sheet) : atlas ? texture("m"+layer) : 0;
     material[k] = glass ? 25 : layer === MARKING ? 200 : Math.min(245,Math.max(56, paint[k]));
-    material[k+1] = glass ? 106 : layer === 23 ? 94 : 0;
+    material[k+1] = (tinted ? 128 : 0) + (glass ? 82 : layer === 23 ? 48 : 0);
     material[k+2] = sign ? Math.max(36,paint[k+3]) : layer === EMISSIVE ? 222 : glass ? 19 : 0;
     material[k+3] = sign ? 255 : atlas ? 179 : 0;
     if (!sign) {
@@ -68,7 +76,7 @@ function convert(file, m, error, copies, views, allowance) {
       uv[i*2+1] = Math.max(-4, Math.min(4, v/scale/32));
     }
   }
-  out.mesh({ position, normal, uv, color: surf, material, index, copies }, views);
+  out.mesh({ position, normal, uv, color: surf, material, index, copies, track, roll }, views);
 }
 const byKit = new Map(), [west,north,east,south] = out.place.native.bounds;
 let count = 0;
@@ -104,6 +112,73 @@ for (const [id, group] of byKit) {
   const leaves = m.name.startsWith("leaf.");
   convert("kit.bin", m, Math.max(leaves ? 0.12 : 0.016, group.distance*0.003), new Float32Array(group.positions), [...group.views]);
 }
+// Author the large signs as geometry. Each panorama and flight starts at
+// the same point in the loop, independent of frame rate or device.
+const boards = json("screens").filter(([x,,z])=>x>west && x<east && z-z0>north && z-z0<south);
+if (boards.length) {
+  const mesh = vertices(8*boards.length,4*boards.length);
+  let k = 0;
+  for (const [x,y,z,nx,nz,w,h,kind,seed] of boards) {
+    const gap = (kind === 2 ? 0 : 0.12) + (kind === 0 ? 0.55 : 0.32);
+    const sheet = 24+Math.floor(Math.abs(seed*543.219)%1*12);
+    for (const face of [false,true]) {
+      const offset = k*4, d = gap+(face?0.023:0), W=w/2+(face?0:0.17), H=h/2+(face?0:0.17);
+      for (const [i,[u,v]] of [[-1,-1],[1,-1],[1,1],[-1,1]].entries()) {
+        const at=offset+i;
+        mesh.position.set([x+nz*W*u+nx*d,y+v*H,z-z0-nx*W*u+nz*d],at*3);
+        mesh.normal.set([nx,0,nz],at*3);
+        mesh.uv.set([0.5+0.498*u,0.5+0.498*v],at*2);
+        mesh.color.set(face?[255,255,255,texture("s"+sheet)]:[44,46,48,0],at*4);
+        mesh.material.set(face?[142,0,kind===0?118:65,255]:[188,30,0,0],at*4);
+      }
+      mesh.index.set([0,1,2,0,2,3].map(i=>i+offset),k++*6);
+    }
+  }
+  out.mesh(mesh);
+}
+
+// A finite recording of the local traffic simulation becomes ordinary rigid
+// animation data. Destinations never supply scripts to the shared player.
+const pack = json("movers");
+const kinds = KINDS.filter(k=>["eclass","march","swift"].includes(k.piece));
+const traffic = new Traffic(net,34,91,kinds);
+const step = 1/30, interval=1/6, samples=720;
+for (let i=0;i<57;i++) { traffic.update(10,z0,step,undefined,undefined,16.78); net.time+=step; }
+const tracks = new Map();
+for (const [i,c] of traffic.cars.entries()) {
+  const kind = kinds[c.kind] ?? kinds[i%kinds.length];
+  if (!tracks.has(kind.piece)) tracks.set(kind.piece,{indices:[],tints:[],poses:[]});
+  const t=tracks.get(kind.piece);
+  t.indices.push(i);
+  const paint = c.tint || kind.tints[i%kind.tints.length];
+  t.tints.push([16,8,0].map(k=>((paint>>>k&255)/255)**2.2));
+}
+for (let sample=0;sample<samples;sample++) {
+  for (const {indices,poses} of tracks.values()) for (const i of indices) {
+    const c=traffic.cars[i], x=(c.fx+c.bx)/2, z=(c.fz+c.bz)/2;
+    if (!c.live || x<west || x>east || z-z0<north || z-z0>south) {
+      poses.push(0,0,0,0,-1);
+      continue;
+    }
+    const yf=Number.isFinite(c.fy)?c.fy:net.height(c.fx,c.fz), yb=Number.isFinite(c.by)?c.by:net.height(c.bx,c.bz);
+    poses.push(x,(yf+yb)/2+0.018,z-z0,Math.atan2(c.bz-c.fz,c.fx-c.bx),Math.max(0,c.gone));
+  }
+  for (let j=0;j<5;j++) { traffic.update(10,z0,step,undefined,undefined,16.78); net.time+=step; }
+}
+let actor=0;
+for (const [name,{indices,tints,poses}] of tracks) {
+  const id=++actor, count=indices.length;
+  const axle=pack.user.cars[name];
+  out.add({kind:"track",track:{id,count,interval,samples,poses:new Float32Array(poses)}});
+  const item = (piece,error,mount,roll=0) => {
+    const copies=new Float32Array(tints.flatMap(tint=>[...mount,1,1,1,...tint]));
+    const source=pack.meshes.find(m=>m.name===piece+"."+name);
+    convert("movers.bin",source,error,copies,out.all,id,roll);
+  };
+  item("body",0.007,[0,0,0,0]);
+  for (const x of axle.x) for (const side of [-1,1]) item("wheel",0.003,[x,axle.r,axle.z*side,side<0?Math.PI:0],-axle.r*side);
+}
+
 for (const [key, first] of textures) {
   const index = Number(key.slice(1)), sign = key[0] === "s", side = sign ? signs.size : layers.size;
   const scale = side * side;

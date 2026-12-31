@@ -1,5 +1,5 @@
 {
-  "format": "places/1", "id": "threert/tokyo", "version": 1,
+  "format": "places/1", "id": "threert/tokyo", "version": 2,
   "title": "Tokyo", "region": "Japan",
   "origin": { "latitude": 35.6595, "longitude": 139.7005, "elevation": 0, "bearing": 0 },
   "credits": [
@@ -7,6 +7,10 @@
     { "by": "Project PLATEAU, MLIT", "terms": "Building surveys", "url": "https://www.mlit.go.jp/plateau/" },
     { "by": "GSI Japan", "terms": "Terrain", "url": "https://maps.gsi.go.jp/" },
     { "by": "© OpenStreetMap contributors", "terms": "ODbL", "url": "https://www.openstreetmap.org/copyright" },
+    { "by": "Peter_D · Mercedes E Class W212", "terms": "CC BY 4.0, adapted geometry and materials", "url": "https://sketchfab.com/3d-models/119c5e10733142b197aa53b86f6aeb04" },
+    { "by": "Casacade Models · Suzuki Swift", "terms": "CC BY 4.0, adapted geometry and materials", "url": "https://sketchfab.com/3d-models/218c3c0c6afd4d0eb343bd50d8868fd0" },
+    { "by": "Nissan France · Nissan Micra", "terms": "CC BY 4.0, adapted geometry and materials", "url": "https://sketchfab.com/3d-models/66aa00a8fd2c44498d1541c399df3673" },
+    { "by": "Creative Commons", "terms": "Attribution 4.0 International", "url": "https://creativecommons.org/licenses/by/4.0/" },
     { "by": "Poly Haven and TokyoRT contributors", "terms": "Material scans, illustration sources and individual credits", "url": "https://github.com/threert/TokyoRT/blob/main/docs/DEVELOPMENT.md#data-and-asset-credits" }
   ],
   "source": "surface/1",
