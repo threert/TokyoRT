@@ -41,7 +41,7 @@ const script = await build({
           await new Promise(r => requestAnimationFrame(r));
           shot.draw(0);
         }
-        return canvas.toDataURL("image/" + format, panorama ? .82 : .77);
+        return canvas.toDataURL("image/" + format, panorama ? .79 : .77);
       };
     };`
   },
