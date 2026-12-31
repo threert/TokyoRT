@@ -5,7 +5,7 @@ import { atlasBytes, atlasPart, readAtlas } from "../src/atlas.ts";
 import { PREVIEW_LIMIT, STREETS, type Catalogue } from "../src/preview/data.ts";
 import { streetVisible } from "../src/preview/quality.ts";
 import { validateCatalogue } from "../tools/web-pages.ts";
-import { separation, wallDistance } from "../tools/web-surround.ts";
+import { separation, wallDistance } from "../tools/web-distance.ts";
 
 test("the first frame needs street detail below the skyline, even for a night arrival", () => {
   const width = 128, height = 72, pixels = new Uint8Array(width * height * 4);
