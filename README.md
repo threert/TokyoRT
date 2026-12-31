@@ -89,7 +89,7 @@ On supported clients, TokyoRT keeps up to 1.5 GiB of startup data for your next 
 
 For a smaller offline district, [open Shibuya in Places](https://places.threert.app/p/threert/tokyo/crossing/) and choose **Open district in Places**. After the first download and local preparation, that district stays on the device.
 
-The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. The streets continue past the walking boundary and distant districts become outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
+The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. Beyond the walking boundary, buildings visible down long streets keep their facades and lit windows. The rest of the skyline uses outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
 
 After setup and data preparation, run `npm run preview:bake`, `npm run preview:build` and `npm run preview`. The [browser guide](docs/DEVELOPMENT.md#browser-build) covers the four street links, small exports, camera captures and local checks.
 

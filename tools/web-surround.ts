@@ -7,6 +7,7 @@ import { CELL, type City } from "../bake/city/data.ts";
 import { ground } from "../bake/city/ground.ts";
 import { prop } from "../bake/city/street.ts";
 import { signs } from "../bake/city/signs.ts";
+import { SKYLINE_RADIUS, visibleFacades } from "./web-sightlines.ts";
 import { separation, wallDistance } from "./web-distance.ts";
 import type { Place } from "../src/preview/data.ts";
 
@@ -16,16 +17,20 @@ export async function surroundings(city: City, p: Place) {
   const [x0, z0, x1, z1] = p.cells, [x, z] = p.view, outlines: number[] = [];
   const inside = (u: number, v: number) => u >= x0 * CELL && u < (x1 + 1) * CELL && v >= z0 * CELL && v < (z1 + 1) * CELL;
   const near = new Builder(x, z), next = new Builder(x, z);
-  for (const tile of city.around(x, z, x, z, 780)) for (const b of tile.buildings) {
-    if (inside(b.x, b.z) || b.height < 2 || Math.hypot(b.x - x, b.z - z) > Math.min(760, 250 + b.height * 7)) continue;
+  const visible = visibleFacades(city, p);
+  for (const tile of city.around(x, z, x, z, SKYLINE_RADIUS + 20)) for (const b of tile.buildings) {
+    const ahead = visible.has(b.id);
+    const radius = ahead ? SKYLINE_RADIUS : Math.min(SKYLINE_RADIUS, 250 + b.height * 7);
+    if (inside(b.x, b.z) || b.height < 2 || Math.hypot(b.x - x, b.z - z) > radius) continue;
     let gap = separation(p.walk, b.x, b.z);
     for (const [r] of b.polygons) gap = Math.min(gap, wallDistance(p.walk, r));
+    const nearby = gap < 150 || (gap < 280 && b.height > 0.30 * gap);
     if (gap < 5) {
       building(near, city, b);
-    } else if (gap < 150 || (gap < 280 && b.height > 0.30 * gap)) {
-      // The same storeys, parapets, materials and night windows as the full
-      // city, with real projecting frames on the most visible elevations.
-      distant(next, city, b, gap < 45 || b.height > 54);
+    } else if (nearby || ahead) {
+      // Keep storeys, materials and night windows along clear sightlines.
+      // Reserve projecting frames for large buildings in the original ring.
+      distant(next, city, b, gap < 45 || (nearby && b.height > 54));
     } else {
       for (const [r] of b.polygons) {
         const points: number[] = [];

@@ -106,10 +106,10 @@ The default selection uses 15 distinct 64 m cells. This export uses the same 400
 
 | Local street | Detailed cells | Walkable span X × Z | Scene | Geometry pool |
 | --- | ---: | ---: | ---: | ---: |
-| [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.6 MB | 89 MiB |
-| [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.1 MB | 110 MiB |
-| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 272 × 46 m | 26.9 MB | 162 MiB |
-| [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 20.7 MB | 110 MiB |
+| [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.8 MB | 91 MiB |
+| [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.4 MB | 112 MiB |
+| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 272 × 46 m | 27.0 MB | 163 MiB |
+| [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 20.8 MB | 112 MiB |
 
 The preview audit checks collisions against building shells and placed ground-floor glass, doors, tree trunks, poles, parked vehicles, display cases and large street furniture. Each starting view has at least 30 m of clear travel along the initial heading. The measured distances were 69.75 m, 140.25 m, 91.25 m and 36 m in the order above. These distances end at the first obstruction or preview boundary. Turns can lead to more of each street.
 
@@ -132,7 +132,9 @@ Each route contains the title, poster, controls, download estimate and social ca
 
 The [catalogue settings](../src/preview/data.ts) cap each visit at 40 MB transferred, 240 MB decoded and 320 MiB of estimated GPU assets. [The exporter](../tools/web-preview.ts) chooses a complete set of geometry clusters for each mesh offline. It keeps detailed fronts, road markings, signs and trees around the walking boundary. Solid façades extend 150 m past the walk and up to 280 m for tall buildings. A line drawing continues the skyline beyond them. The renderer can adjust shading resolution while the geometry stays resident. Cars can drive beyond the visitor's limit. The preview uses raster lighting, moving traffic and no animated pedestrian pack.
 
-[Surroundings](../tools/web-surround.ts) measures the distance from the entire walk to the nearest building wall. Within the survey cut, it draws solid facades out to 150 m and extends them to 280 m for buildings taller than 30% of their distance. Buildings beyond that retain the survey style. Check the skyline facing south-east at Railway Bridge after changing the export. Use the same time and camera for both captures.
+[Surroundings](../tools/web-surround.ts) measures the distance from the entire walk to the nearest building wall. Within the survey cut, it draws solid facades out to 150 m and extends them to 280 m for buildings taller than 30% of their distance. A distant building can still fill the gap at the end of a street. During export, [the visibility pass](../tools/web-sightlines.ts) samples eye-level views at the entrance and on a grid across the walk, including its edges. Each ray follows the highest visible roof angle. A building that exposes at least two square degrees of wall above nearer roofs in any one view gets a solid facade with windows out to the 760 m survey limit. Other distant buildings keep their outlines.
+
+The estimate uses surveyed roofs. It ignores trees, bridge decks and transient traffic. This leaves some extra walls in the download, and a narrow gap between samples can still show an outline. The browser performs no visibility scan and makes no extra requests while walking. Compare the view east from the end of Railway Bridge and the initial Harajuku view by day and at night. Use the same pose and time for both versions.
 
 The [foliage material](../src/material.ts) projects a small, repeating leaf pattern in world space. It breaks up large triangles in both shared street trees and distant crowns. As leaves become smaller than a few pixels the gaps close to reduce flicker. The Web raster shadow pass samples a subset of whole leaf triangles. The colour pass still uses the complete exported canopy.
 
