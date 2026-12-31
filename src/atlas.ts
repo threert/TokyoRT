@@ -13,18 +13,34 @@ export async function readAtlas(url: string, layout: AtlasParts, expected: numbe
   }
   atlasProgress.total += expected;
   const data = new Uint8Array(expected);
-  let next = 0;
+  let next = 0, stopped = false;
   async function lane() {
-    while (next < expected) {
+    while (!stopped && next < expected) {
       const at = next;
       next += span;
-      const path = atlasPart(url, at / span);
-      const r = await get(path);
-      if (!r.ok) throw new Error("Cannot read " + path + " (" + r.status + ")");
-      const b = new Uint8Array(await r.arrayBuffer());
-      if (b.byteLength !== Math.min(span, expected - at)) throw new Error("Incomplete texture " + path);
-      data.set(b, at);
-      atlasProgress.completed += b.byteLength;
+      const path = atlasPart(url, at / span), size = Math.min(span, expected - at);
+      // Keep the other parts in place across a timeout or truncated response. A missing
+      // file or a larger texture belongs to a different publication and cannot heal here.
+      for (let attempt = 0; !stopped; attempt++) {
+        let retry = true;
+        try {
+          const r = await get(path);
+          if (!r.ok) {
+            retry = r.status === 408 || r.status === 429 || r.status >= 500;
+            throw new Error("Cannot read " + path + " (" + r.status + ")");
+          }
+          const b = new Uint8Array(await r.arrayBuffer());
+          if (stopped) return;
+          retry = b.byteLength < size;
+          if (b.byteLength !== size) throw new Error("Incomplete texture " + path);
+          data.set(b, at);
+          atlasProgress.completed += size;
+          break;
+        } catch (e) {
+          if (!retry || attempt >= 2) { stopped = true; throw e; }
+          await new Promise(resolve => setTimeout(resolve, 400 * 3 ** attempt));
+        }
+      }
     }
   }
   await Promise.all([lane(), lane()]);

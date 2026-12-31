@@ -1,7 +1,7 @@
 // One material for the whole city. A vertex says what it is made of (`surf`: tint and layer; `paint`: roughness,
 // cavity, edge, and a spare value); the layers give it relief at true scale; dirt, wear and wet come on top.
 import * as THREE from "three/webgpu";
-import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
+import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, normalViewGeometry, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
 import { asphalt } from "./asphalt.ts";
@@ -18,7 +18,7 @@ type N = any;
 export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture };
 
 /** What the device can do. */
-export const can = { /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
+export const can = { compactVaryings: false, /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
 /** What makes those that began so as fine as they are. */
 const larger: (() => Promise<void>)[] = [];
 export async function sharpen(calm: () => Promise<void>) { for (const f of larger.splice(0)) { await calm(); await f().catch(e => console.warn(e)); } }
@@ -207,7 +207,10 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
 
   const shade = Fn(() => {
     const raw: N = int(flat.add(0.5)), tinted: N = raw.greaterThanEqual(128), id: N = raw.sub(select(tinted, 128, 0)).toVar(), facing: N = walls ? id.equal(int(FACADE)).toVar() : bool(false), paint: N = walls ? select(facing, vec4(0.9, 0, 0, 0), carried).toVar() : carried;
-    const nw: N = normalize(normalWorldGeometry), view: N = normalize(cameraPosition.sub(positionWorld)), own: N | undefined = instanced && !leaves ? ownFrame()(normalize(positionView)).toVar() : undefined;
+    // The vehicle shader can need 16 varyings. Reconstruct the world normal from the
+    // interpolated view normal when the device cannot pass both across the stages.
+    const worldNormal = can.compactVaryings ? normalViewGeometry.transformNormalByInverseViewMatrix(cameraViewMatrix) : normalWorldGeometry;
+    const nw: N = normalize(worldNormal), view: N = normalize(cameraPosition.sub(positionWorld)), own: N | undefined = instanced && !leaves ? ownFrame()(normalize(positionView)).toVar() : undefined;
     // The face's frame: along the wall and up, or the ground's plane.
     const p: N = instanced ? positionGeometry : positionWorld, n: N = instanced ? normalize(normalGeometry) : nw;
     const flatY: N = abs(n.y).greaterThan(0.8);
