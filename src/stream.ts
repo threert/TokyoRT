@@ -5,7 +5,7 @@
 // known of a quarter is read when the eye comes near it, so a frame's work depends on what is around, not on how large the
 // city is. Rays meet shells of the same things, by the same rule at distances of their own.
 import { hypot } from "./hypot.ts";
-import { reservations, type ParkingIndex } from "./parking.ts";
+import { parkingFilter, reservations, type ParkingIndex } from "./parking.ts";
 import { PLACED_BYTES as PLACED, parkedContact, streetBoxes, type Contact, type Placements } from "./placement.ts";
 import { showing } from "./material.ts";
 import { canopyDistance, districtReady, streetPieces, vehicleMinimum } from "./street-budget.ts";
@@ -210,7 +210,11 @@ export class CityStream {
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   private boxes: Placements["boxes"];
   spaces?: readonly Contact[];
-  reserve(index?: ParkingIndex) { this.spaces = reservations(index, this.world, this.boxes); }
+  private filterParking?: ReturnType<typeof parkingFilter>;
+  reserve(index?: ParkingIndex) {
+    this.spaces = reservations(index, this.world, this.boxes);
+    this.filterParking = this.spaces ? parkingFilter(index, this.world.pieces) : undefined;
+  }
   parked(visit: (contact: Contact) => void, includePreparing = false) {
     for (const c of this.around) if ((includePreparing || c.shown === "near") && c.side) c.side.laid.parked.forEach(visit);
   }
@@ -519,6 +523,7 @@ export class CityStream {
   }
   /** Works out where the parts of a cell stand, before they are needed. */
   private lay(v: DataView, origin: THREE.Vector3): Pick<Side, "placed" | "laid"> {
+    if (this.filterParking) v = this.filterParking(v, origin.x, origin.z);
     const parked: Contact[] = [];
     const count = v.byteLength / PLACED, piece = new Uint16Array(count), matrix = new Float32Array(count * 16), tint = new Float32Array(count * 4), reach = new Float32Array(count * 5), needs = new Uint32Array(this.pools.length);
     for (let i = 0, o = 0; i < count; i++, o += PLACED) {

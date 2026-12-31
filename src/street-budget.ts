@@ -84,9 +84,9 @@ export function streetFleet<T extends { piece: string }>(available: T[], poolMiB
  * original transforms, paint and spacing. A custom kit can omit any model. */
 export function streetPieces(pieces: readonly string[], poolMiB: number) {
   return pieces.map((piece, i) => {
-    if (poolMiB >= 480 || !piece.startsWith("car.") || piece === "car.lamp") return i;
+    if (poolMiB >= 480 || !piece.startsWith("car.") || piece === "car.lamp" || piece === "car.carry") return i;
     const kind = piece.slice(4);
-    const model = /^(truck|canter|carry)$/.test(kind) ? "truck"
+    const model = /^(truck|canter)$/.test(kind) ? "truck"
       : kind === "bus" ? "bus"
       : /^(van|nv|minivan|suv|cx)$/.test(kind) ? "nv"
       : /^(march|swift|hatch|kei|fit)$/.test(kind) ? "march" : "eclass";

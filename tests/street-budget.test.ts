@@ -97,7 +97,7 @@ test("a compact street reuses car shapes without dropping their placements", () 
   const pieces = ["car.nv", "car.van", "car.march", "car.fit", "car.audi", "car.eclass",
     "car.lamp", "car.bus", "tree.oak", "glass.pane", "car.truck", "car.carry"];
   const ids = streetPieces(pieces, 170);
-  assert.deepEqual(ids, [0, 0, 2, 2, 5, 5, 6, 7, 8, 9, 10, 10]);
+  assert.deepEqual(ids, [0, 0, 2, 2, 5, 5, 6, 7, 8, 9, 10, 11]);
   for (const id of ids) assert.equal(ids[id], id);
   assert.deepEqual(streetPieces(pieces, 682), pieces.map((_, i) => i));
   assert.deepEqual(streetPieces(["car.carry", "car.audi"], 170), [0, 1]);

@@ -1,23 +1,13 @@
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { PLACED_BYTES } from "../src/placement.ts";
+import { parkingForCells } from "../bake/parking.ts";
+import { parkingFilter } from "../src/parking.ts";
 import { CELL } from "../bake/city/data.ts";
 import type { Scene } from "../src/preview/data.ts";
 
-export const species = /^(leaf|tree)\.(ginkgo|zelkova|camphor|oak|mast|cherry)\d?$/;
-export function previewPiece(piece: string) {
-  // Match trunks and crowns. Preserve each tree's surveyed position, scale and rotation.
-  if (species.test(piece)) {
-    const name = piece.replace(/\d$/, "");
-    return name.replace(/zelkova|oak|camphor/, "zelkova").replace(/cherry/, "ginkgo");
-  }
-  if (/^prop\.bicycle/.test(piece)) return "prop.bicycle";
-  if (/^leaf\.(shrub|mound|litter|drift|weed|pots)\d/.test(piece)) return piece.replace(/\d$/, "1").replace("shrub1", "shrub");
-  // A van would overhang the ends of a compact truck's parking space.
-  if (piece === "car.carry") return piece;
-  if (piece.startsWith("car.") && piece !== "car.lamp") return /van|truck|nv|bus/.test(piece) ? "car.nv" : "car.march";
-  return piece;
-}
+import { species, previewPiece } from "../bake/preview-pieces.ts";
+export { species, previewPiece };
 
 type Cell = { x: number; z: number; side: { offset: number; placed: number; parts: number } };
 
@@ -62,6 +52,7 @@ export function checkAgainstCity(root: string) {
     const cell: Cell = JSON.parse(row);
     cells.set(`${cell.x * CELL}_${cell.z * CELL}`, cell);
   }
+  const filter = parkingFilter(parkingForCells(root, CELL, cells.values(), names), names);
   return (s: Scene, x: number, z: number, placements: Uint8Array, pieces: readonly string[]) => {
     const cell = cells.get(`${x}_${z}`);
     if (!cell) throw new Error(`${s.key} missing native cell at ${x}, ${z}`);
@@ -71,7 +62,8 @@ export function checkAgainstCity(root: string) {
       if (readSync(fd, raw, 0, raw.length, offset + placed) !== raw.length) throw new Error("Incomplete native cell");
     } finally { closeSync(fd); }
     const current = streetLayout(placements, pieces, x, z, s.walk);
-    const expected = streetLayout(raw, names, x, z, s.walk, true);
+    const kept = filter(new DataView(raw.buffer, raw.byteOffset, raw.byteLength), x, z);
+    const expected = streetLayout(new Uint8Array(kept.buffer, kept.byteOffset, kept.byteLength), names, x, z, s.walk, true);
     if (expected.length !== current.length || expected.some((v, i) => current[i] !== v)) {
       throw new Error(`${s.key} street layout differs from the native bake at ${x}, ${z}. Re-export the preview from ${root}.`);
     }

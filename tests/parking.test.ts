@@ -46,3 +46,18 @@ test("street preparation can start immediately with a slow, broken or missing in
   assert.equal(failed(), undefined);
   assert.equal(malformed(), undefined);
 });
+
+test("an older city can still reserve its original parking spaces", async () => {
+  const calls: string[] = [];
+  const read = prefetchParking("https://example.invalid/city/4", async url => {
+    calls.push(String(url).split("/").at(-1)!);
+    return calls.length === 1 ? new Response("", { status: 404 }) : Response.json(index);
+  });
+  await setImmediate();
+  assert.deepEqual(calls, [PARKING, "parking-v1.json"]);
+  assert.deepEqual(read(), index);
+});
+
+test("a city with only blocked vehicles can have an empty reservation list", () => {
+  assert.deepEqual(reservations({ cells: 1, spaces: [], omit: [[0, 0, 0, 0, 0, 0, 0, 0]] }, world, boxes), []);
+});
