@@ -17,6 +17,7 @@ export const PREVIEW_LIMIT: SceneBudget = { transfer: 40e6, unpacked: 240e6, gpu
 export const STREET_ERROR = 0.025;
 export const VEHICLE_ERROR = { body: 0.007, wheel: 0.003, lamp: 0.006 };
 export const FLEET = ["nv", "march", "swift", "eclass"] as const;
+export const TRAFFIC = { cars: 46, carReach: 120, people: 0, reach: 70 };
 export const STREETS: Place[] = [
   { key: "crossing", title: "Shibuya Crossing", japanese: "渋谷スクランブル交差点", zh: "涩谷十字路口", cells: [-1, 51, 0, 52], walk: [-45, 3285, 44, 3370], view: [10, 3340, 308, 4, 15.2] },
   { key: "bridge", title: "Railway Bridge", japanese: "渋谷駅ガード下", zh: "涩谷站铁路桥", cells: [0, 51, 2, 52], walk: [4, 3290, 165, 3370], view: [13, 3341, 92, 4, 15.2] },

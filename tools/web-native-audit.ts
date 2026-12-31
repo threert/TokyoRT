@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { brotliDecompressSync, crc32, inflateRawSync } from "node:zlib";
 import { unpack } from "../bake/bc7.ts";
 import { atlasBytes, readAtlas, type AtlasParts } from "../src/atlas.ts";
-import type { File } from "../src/packed.ts";
+import { validOpening, type File } from "../src/packed.ts";
 import { CITY } from "../src/site.ts";
 import { checkTokyoCoverage } from "./web-coverage.ts";
 import { packWalk } from "../src/survey.ts";
 
-const [city = "city", archive = "out/native" + CITY] = process.argv.slice(2).filter(a => a !== "--release");
+const [city = "city", archive = "out/native" + CITY] = process.argv.slice(2).filter(a => !a.startsWith("--"));
 const read = (name: string) => readFileSync(join(archive, name));
 const list: Record<string, { bytes: number; stored: number; br: boolean }> = JSON.parse(read("list.json").toString());
 const decoded = (name: string) => {
@@ -137,4 +137,44 @@ for (const key of ["layers", "signs"]) {
 for (const name of Object.keys(list)) if (!checked.has(name)) decoded(name);
 const { version, files } = JSON.parse(read("packed.json").toString()) as { version: number; files: Record<string, File> };
 assert.equal(version, 1);
-for (const name of ["near", "far", "side", "afar", "whole", "index", "kit", "movers"]) checkStream(name, files[name]);
+const streams = ["near", "far", "side", "afar", "whole", "index", "kit", "movers"];
+const opening = process.argv.find(a => a.startsWith("--opening="))?.slice("--opening=".length);
+const folder = opening ?? archive;
+if (opening !== undefined || existsSync(join(folder, "start.json")) || existsSync(join(folder, "start.z"))) {
+  assert.ok(folder, "Pass an opening archive directory");
+  const list: Parameters<typeof validOpening>[0] = JSON.parse(brotliDecompressSync(readFileSync(join(folder, "start.json"))).toString());
+  assert.ok(validOpening(list, files), "Invalid opening index");
+  const packed = join(folder, "start.z");
+  assert.equal(list.stored, statSync(packed).size);
+  assert.equal(list.cuts?.at(-1)?.[0], list.parts.length, "Missing opening cut");
+  const fd = openSync(packed, "r");
+  let start = 0, from = 0;
+  try {
+    for (const [end, to, crc] of list.cuts!) {
+      const data = portion(fd, to - from, 2);
+      data[data.length - 2] = 3;
+      data[data.length - 1] = 0;
+      const parts = list.parts.slice(start, end);
+      const size = parts.reduce((sum, p) => sum + p[2], 0);
+      const raw = inflateRawSync(data, { maxOutputLength: size });
+      assert.equal(raw.length, size);
+      assert.equal(crc32(raw), crc, "Opening cut checksum at " + from);
+      let offset = 0;
+      for (const [name, at, bytes] of parts) {
+        assert.ok(streams.includes(name), "Unexpected opening source");
+        const src = openSync(join(name === "movers" ? archive : city, name + ".bin"), "r");
+        try {
+          const source = Buffer.alloc(bytes);
+          assert.equal(readSync(src, source, 0, bytes, at), bytes);
+          assert.ok(raw.subarray(offset, offset + bytes).equals(source), name + " opening mismatch at " + at);
+        } finally { closeSync(src); }
+        offset += bytes;
+      }
+      start = end; from = to;
+    }
+    assert.equal(from + 2, list.stored);
+    assert.deepEqual(portion(fd, 2), Buffer.from([3, 0]));
+  } finally { closeSync(fd); }
+  console.log("Opening verified", list.parts.length, "parts in", list.cuts!.length, "cuts");
+}
+for (const name of streams) checkStream(name, files[name]);

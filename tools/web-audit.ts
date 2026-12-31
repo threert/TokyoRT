@@ -13,12 +13,14 @@ import { Walls } from "../src/walls.ts";
 import { streetBoxes } from "../src/placement.ts";
 import { catalogue } from "./web-pages.ts";
 import { checkAgainstCity, checkStreetCells } from "./web-layout.ts";
+import { auditTraffic } from "./web-traffic.ts";
 
-const args = process.argv.slice(2);
+const traffic = process.argv.includes("--traffic");
+const args = process.argv.slice(2).filter(a => a !== "--traffic");
 const folder = args.find(a => !a.startsWith("--")) ?? "out/preview";
 const options = args.filter(a => a.startsWith("--"));
 if (options.length > 1 || args.length - options.length > 1 || options.some(a => !/^--native=\S/.test(a))) {
-  throw new Error("Usage: node tools/web-audit.ts [preview-folder] [--native=city-folder]");
+  throw new Error("Usage: node tools/web-audit.ts [preview-folder] [--native=city-folder] [--traffic]");
 }
 const city = options[0]?.slice("--native=".length);
 const checkLayout = city ? checkAgainstCity(city) : undefined;
@@ -112,6 +114,7 @@ function walk(s: Scene) {
   if (n < 2) throw new Error(s.key + " spawn is blocked");
   console.log(JSON.stringify({
     street: s.key, cells: near.length, bytes: s.budget.transfer,
+    traffic: traffic ? auditTraffic(net, s) : undefined,
     triangles: s.triangles, cars, straight, matchedPlacements: checkLayout ? checked : undefined,
     connected: { x0, x1, z0, z1, width: x1 - x0, depth: z1 - z0, gridSamples: n, step }
   }));

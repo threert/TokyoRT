@@ -4,9 +4,33 @@
 // [name, offset, bytes] of each read, in order. Reads that touch become one. The stream can be read from the start, or in the pieces
 // of some megabytes that `cuts` names, each by itself: [parts, bytes] up to the end
 // of each, and its CRC-32.
-import { closeSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs"; import { join } from "node:path"; import { brotliCompressSync, constants, crc32, createDeflateRaw, inflateRawSync } from "node:zlib"; import { ranges, type Get } from "../src/packed.ts";
-const [city, out, file] = process.argv.slice(2); if (!file) throw new Error("node tools/web-start.ts <city> <out> <reads.json>");
-const reads = JSON.parse(readFileSync(file, "utf8")) as [string, number, number][], by = new Map<string, { at: number; end: number; order: number }[]>();
+import { closeSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, constants, crc32, createDeflateRaw, inflateRawSync } from "node:zlib";
+import { ranges, type Get } from "../src/packed.ts";
+import type { PackIndex } from "@threert/three/virtual";
+
+const [city, out, file, mode] = process.argv.slice(2);
+if (!file || (mode && mode !== "--shared")) throw new Error("node tools/web-start.ts <city> <out> <reads.json> [--shared]");
+type Read = [string, number, number];
+let reads = JSON.parse(readFileSync(file, "utf8")) as Read[];
+if (mode === "--shared") {
+  // The same kit and traffic geometry load at every street. A desktop
+  // trace can also include large multi-step cuts for ray tracing. Omit
+  // these and any location-specific cells on a shared mobile launch.
+  const root = new URL(city.endsWith("/") ? city : city + "/");
+  if (root.protocol !== "file:") throw new Error("Use a local native archive with --shared");
+  const list = JSON.parse(readFileSync(new URL("list.json", root), "utf8"));
+  const steps = new Set<string>();
+  for (const name of ["kit", "movers"]) {
+    const path = name + ".json", data = readFileSync(new URL(path, root));
+    const pack: PackIndex = JSON.parse((list[path].br ? brotliDecompressSync(data) : data).toString());
+    for (const m of pack.meshes) for (const step of m.steps) steps.add(`${name}/${m.offset + step.offset}/${step.bytes}`);
+  }
+  reads = reads.filter(row => steps.delete(row.join("/")));
+  if (!reads.length) throw new Error("No shared parts from this bake in the read trace");
+}
+const by = new Map<string, { at: number; end: number; order: number }[]>();
 reads.forEach(([name, at, n], order) => { let l = by.get(name); if (!l) by.set(name, l = []); l.push({ at, end: at + n, order }); });
 const parts = [...by].flatMap(([name, l]) => { l.sort((a, b) => a.at - b.at); const m: typeof l = []; for (const r of l) { const p = m.at(-1); if (p && r.at <= p.end) { p.end = Math.max(p.end, r.end); p.order = Math.min(p.order, r.order); } else m.push({ ...r }); } return m.map(r => ({ name, ...r })); }).sort((a, b) => a.order - b.order);
 const z = createDeflateRaw({ level: 9 }), chunks: Buffer[] = []; z.on("data", c => chunks.push(c)); const done = new Promise(d => z.on("end", d)); let bytes = 0, since = 0, stored = 0, sum = 0; const cuts: [number, number, number][] = []; z.on("data", c => { stored += c.length; });

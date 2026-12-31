@@ -15,7 +15,7 @@ import { Cascades, RAYS } from "../shade.ts";
 import { district } from "./district.ts";
 import { fleet, texture } from "./assets.ts";
 import { streetVisible } from "./quality.ts";
-import { fieldOfView } from "./data.ts";
+import { fieldOfView, TRAFFIC } from "./data.ts";
 import type { Scene, Command, Size, Movement, Telemetry, MapInfo } from "./data.ts";
 
 export type Visit = {
@@ -100,7 +100,7 @@ export async function visit(
     const { net, objects, walls, shadows, backdrop } = street;
     const vehicles = fleet(files[maps.length]);
     files.length = 0;
-    const movers = await Movers.load(store, vehicles, net, layers, signs, tracedMaterial(), { cars: 46, people: 0, reach: 70 });
+    const movers = await Movers.load(store, vehicles, net, layers, signs, tracedMaterial(), TRAFFIC);
     const [west, north, east, south] = stop.cells;
     // Traffic crosses the walking boundary. It leaves the scene near the
     // outside edge of the adjoining roads, never beside the visitor.
