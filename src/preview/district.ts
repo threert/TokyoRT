@@ -12,6 +12,7 @@ import { Panes, stood, type StreetObjects, STUB } from "../stream.ts";
 import { PLACED_BYTES, parkedContact, streetBoxes, type Contact } from "../placement.ts";
 import { Walls } from "../walls.ts";
 import { canopyShadow } from "../foliage.ts";
+import { sprigAtlas } from "./sprig.ts";
 import type { Block, Scene, Surface } from "./data.ts";
 import { skyline } from "./skyline.ts";
 
@@ -37,7 +38,8 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
   const userData = { threeRTTraced: false }, instanced = { piece: 4 };
   const tiles = new VirtualBatch(cityMaterial(layers, { signs }), { userData, sizes: [1024, 4096, 16384, 65536] });
   const pieces = new VirtualBatch(cityMaterial(layers, { instanced: true, signs }), { userData, instanced, sizes });
-  const leaves = new VirtualBatch(cityMaterial(layers, { instanced: true, leaves: true }), { userData, instanced, sizes });
+  const sprigs = new Set(meta.kit.filter(m => m.sprigs && m.record.name.startsWith("leaf.")).map(m => m.record.name));
+  const leaves = new VirtualBatch(cityMaterial(layers, { instanced: true, leaves: true, sprigs: sprigs.size ? sprigAtlas : undefined }), { userData, instanced, sizes });
   const panes = new Panes(glassMaterial(), meta.counts[meta.pieces.indexOf("glass.pane")] || 1);
   const backdrop = skyline(scene, new Int16Array(buffer("skyline")), net);
   group.add(tiles, pieces, leaves, panes.mesh, shadows, screenGroup(meta.screens, signs), backdrop.group);
@@ -117,7 +119,9 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
       tint[0] = channel[c >> 16 & 255];
       tint[1] = channel[c >> 8 & 255];
       tint[2] = channel[c & 255];
-      tint[3] = v.getUint16(o + 34, true) / 65535.5 + (c >>> 24 & 1);
+      // The leaf shader takes its tint from RGB. A negative fourth component
+      // marks folded sprays, leaving unlabelled meshes on the world projection.
+      tint[3] = sprigs.has(name) ? -1 : v.getUint16(o + 34, true) / 65535.5 + (c >>> 24 & 1);
       kinds[i].value(at, "piece", tint, 0);
       const shadow = casting.get(i);
       if (shadow) shadow.setMatrixAt(shadow.count++, transform);

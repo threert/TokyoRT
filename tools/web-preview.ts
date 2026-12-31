@@ -12,6 +12,7 @@ import { cachedPiece } from "../bake/kit-source.ts";
 import { surveyOf } from "../bake/city/survey.ts";
 import { encodePlacements, PLACED_BYTES } from "../bake/city/cell-worker.ts";
 import { species, previewPiece } from "./web-layout.ts";
+import { sprigUVs } from "./web-foliage.ts";
 import { separation } from "./web-distance.ts";
 import { surroundings } from "./web-surround.ts";
 import { validateCatalogue } from "./web-pages.ts";
@@ -54,11 +55,12 @@ function surface(data: Map<string, Uint8Array>, file: string, mesh: MeshRecord, 
   const need = slicePrefix(mesh, error).bytes;
   const src = cached ? readFileSync(cached).subarray(0, need) : part(file, mesh.offset, need);
   const glossy = file === "movers" || mesh.name.startsWith("car.");
-  const { record, data: bytes } = sliceMesh(mesh, src, { error, allowance, predict: true, normalBits: glossy ? 14 : 10 });
+  const sprigs = mesh.name.startsWith("leaf.") && species.test(mesh.name) ? sprigUVs(mesh, src, error) : undefined;
+  const { record, data: bytes } = sliceMesh(mesh, sprigs ?? src, { error, allowance, predict: true, normalBits: glossy ? 14 : 10 });
   const key = file + "/" + mesh.name;
   if (data.has(key)) throw new Error("Duplicate surface " + key);
   data.set(key, bytes);
-  return { key, record };
+  return sprigs ? { key, record, sprigs: true } : { key, record };
 }
 
 function available(p: Place) {

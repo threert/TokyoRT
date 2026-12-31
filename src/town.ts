@@ -117,7 +117,9 @@ export class Town {
     world.eye.value = Math.max(0.5, camera.position.y - this.net.height(camera.position.x, camera.position.z));
     store.budgetMs = ms > 10 ? ms : 4; store.uploadMiB = ms > 10 ? 256 : 8;
     /* The street lights that are lights stand in the cells. */ { const u = world.unlit, to = city.detailed(camera.position.x, camera.position.z) ? 0 : 1; u.value += (to - (u.value as number)) * Math.min(1, dt * 1.5 + (this.settledOnce ? 0 : 1)); this.settledOnce = true; }
-    lap("lamps"); city.update(camera.position, dt, ms); world.grain.value = (world.grain.value + 1) % 64; lap("stream"); store.update(camera, innerHeight * this.scale, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
+    const height = innerHeight * this.scale;
+    lap("lamps"); city.update(camera.position, dt, ms, camera.projectionMatrix.elements[5] * height / 2);
+    world.grain.value = (world.grain.value + 1) % 64; lap("stream"); store.update(camera, height, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
     const up = (camera.position.y - this.net.height(camera.position.x, camera.position.z)) / 45, street = 1 / (1 + up * up);
     this.cascades?.follow(camera, clock.to, (city.traced as Shells).changes);
     if (submit) this.picture.render(dt, clock.level, this.exposure * (1 - (0.6 - 0.42 * street) * clock.night), clock.night, clock.light); lap("render");

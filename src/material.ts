@@ -218,10 +218,13 @@ const metres = LAYERS.map(l => l[1]);
 const ALIKE = ["concrete", "concreteWorn", "plaster", "lithin", "granite", "wood", "soil", "gravel"] as const;
 /** The share of a mirror's light that a surface as rough as asphalt keeps. */
 const HOLLOW = 0.3;
-let cutout: THREE.DataTexture | undefined;
-function leafTile() {
+let ordinary: THREE.DataTexture | undefined, folded: THREE.DataTexture | undefined;
+function leafTile(sprigs?: () => Uint8Array) {
+  let cutout = sprigs ? folded : ordinary;
   if (!cutout) {
-    cutout = new THREE.DataTexture(leafCutout(), LEAF_TILE, LEAF_TILE, THREE.RedFormat);
+    cutout = new THREE.DataTexture(sprigs ? sprigs() : leafCutout(), LEAF_TILE, LEAF_TILE,
+      sprigs ? THREE.RGBAFormat : THREE.RedFormat);
+    if (sprigs) folded = cutout; else ordinary = cutout;
     cutout.wrapS = cutout.wrapT = THREE.RepeatWrapping;
     cutout.magFilter = THREE.LinearFilter;
     cutout.minFilter = THREE.LinearMipmapLinearFilter;
@@ -234,26 +237,45 @@ function leafTile() {
 /** Stagger the projection by depth so overlapping branches do not have
  * identical holes. Anchor it in the world and fade to full coverage as
  * the projected leaves get too small to resolve. */
-const sprays = (): N => Fn(() => {
+const sprays = (groups: boolean, sprigs?: () => Uint8Array): N => Fn(() => {
   const p: N = positionWorld, x: N = dFdx(p).toVar(), y: N = dFdy(p).toVar();
   const n: N = abs(cross(x, y)).toVar(), px: N = min(length(x), length(y));
   const at: N = select(n.y.greaterThan(max(n.x, n.z)),
     p.xz.add(p.y.mul(vec2(0.52, -0.21))),
     select(n.x.greaterThan(n.z), p.zy.add(p.x.mul(vec2(0.12, 0.53))), p.xy.add(p.z.mul(vec2(-0.42, 0.37))))
   ).toVar();
+  // Across the street the mesh represents clumps, not individual leaves.
+  // A larger projection preserves gaps when the fine texture has averaged out.
+  if (groups) {
+    const spray: N = texture(leafTile(), at.div(LEAF_METRES * 6));
+    return vec2(spray.r.sub(smoothstep(0.16, 0.42, px).oneMinus().mul(0.42)), 1);
+  }
+  if (sprigs) {
+    const leaf: N = (attribute("piece", "vec4") as N).w.lessThan(0);
+    const sample: N = texture(leafTile(sprigs), select(leaf, uv(), at.div(LEAF_METRES))).toVar();
+    const fine = smoothstep(0.015, 0.055, px).oneMinus().mul(0.52);
+    const blend: N = smoothstep(0.014, 0.085, px);
+    const branch = blend.mul(-0.254).add(0.46);
+    const light = mix(sample.b.mul(255 / 128), 1, blend);
+    return select(leaf, vec2(sample.g.sub(branch), light), vec2(sample.r.sub(fine), 1));
+  }
   const sample: N = texture(leafTile(), at.div(LEAF_METRES));
-  return sample.r.greaterThanEqual(smoothstep(0.015, 0.055, px).oneMinus().mul(0.52));
+  return vec2(sample.r.sub(smoothstep(0.015, 0.055, px).oneMinus().mul(0.52)), 1);
 })();
 
 /** `instanced`: a part of the kit, textured in its own space and coloured by its instance. Else a tile of the city. */
-export function cityMaterial(layers: Layers, { instanced = false, leaves = false, signs, lamps = false, passing = false }: { /** What goes, or comes, over what stands in its place: an attribute `share` says of how many of its pixels there is something. */ passing?: boolean; instanced?: boolean; /** Seen from both sides. */ leaves?: boolean; signs?: THREE.DataArrayTexture; /** Cars: an attribute `lamps` says how hard each brakes, to which side it signals (-1 left, 1 right), its kind, less than 0 for none, and half its width. */ lamps?: boolean } = {}): THREE.MeshStandardNodeMaterial {
+export function cityMaterial(layers: Layers, { instanced = false, leaves = false, sprigs, signs, lamps = false, passing = false }: { /** What goes, or comes, over what stands in its place: an attribute `share` says of how many of its pixels there is something. */ passing?: boolean; instanced?: boolean; /** Seen from both sides. */ leaves?: boolean; sprigs?: () => Uint8Array; signs?: THREE.DataArrayTexture; /** Cars: an attribute `lamps` says how hard each brakes, to which side it signals (-1 left, 1 right), its kind, less than 0 for none, and half its width. */ lamps?: boolean } = {}): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshPhysicalNodeMaterial();
   if (leaves) m.side = THREE.DoubleSide;
   // Others in each frame: what puts the picture together over time makes a mixture of them.
   if (passing) { const share: N = varying(attribute("share", "float"), "vShare"); share.setInterpolation?.("flat", "either"); m.maskNode = interleavedGradientNoise((screenCoordinate.xy as N).add(world.grain.mul(5.588238))).lessThan(share); }
-  // Both the shared street trees and the crowns of distant blocks can
-  // represent many leaves with one triangle. Split them up at walking scale.
-  if (leaves && !passing) m.maskNode = sprays();
+  // Use the same gaps in the stable and fading meshes. The second channel
+  // modulates light on each leaflet of a folded spray.
+  const foliage: N = leaves ? sprays(!instanced, sprigs).toVar() : undefined;
+  if (leaves) {
+    const gaps = foliage.x.greaterThanEqual(0);
+    m.maskNode = passing ? gaps.and(m.maskNode) : gaps;
+  }
   const walls = !instanced && !leaves, surf: N = attribute("surf", "vec4"), carried: N = attribute("paint", "vec4"), piece: N = instanced ? attribute("piece", "vec4") : vec4(1, 1, 1, 0) as N;
   // Not interpolated: between two layers there are others.
   const flat: N = varying(surf.a.mul(255).add(0.5).floor(), "vLayer" + (lamps ? "C" : instanced ? "I" : "T")); flat.setInterpolation?.("flat", "either");
@@ -295,6 +317,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const texel: N = (texture(layers.a, st.add(shift)) as N).depth(int(layer.leaf)).grad(gx, gy).toVar();
       const tint: N = surf.rgb.pow(2.2).mul(select(tinted, piece.rgb, vec3(1)));
       const colour: N = tint.mul(texel.rgb.mul(texel.rgb).mul(2.8).add(0.3)).toVar();
+      if (sprigs) colour.mulAssign(foliage.y);
       const base: N = mix(vec3(dot(colour, vec3(0.25, 0.68, 0.07))), colour, 1.1).max(0.002).mul(vec3(1.15, 1.07, 0.94)).toVar();
       const wet: N = world.wet.mul(nw.y.max(0).mul(0.75).add(0.25));
       base.mulAssign(paint.g.mul(-0.4).add(1).mul(wet.mul(-0.38).add(1)));

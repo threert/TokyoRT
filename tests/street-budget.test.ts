@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cityBudget, districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+import { canopyDistance, cityBudget, districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
 
 test("only known low headroom narrows a city, and never expands the requested pool", () => {
   const MiB = 2 ** 20, limits = { maxBufferSize: 4096 * MiB, maxStorageBufferBindingSize: 2048 * MiB };
@@ -53,6 +53,33 @@ test("the geometry pool determines how much of the city opens together", () => {
     const next = [near!, ...open!];
     assert.ok(next.every((v, i) => v >= prev[i] && (i === 0 || next[i-1] < v)));
     prev = next;
+  }
+});
+
+test("a canopy keeps the standard request when it already resolves leaf clusters", () => {
+  for (const kind of ["cell", "block"] as const) {
+    for (const d of [0, 48, 80.5, 164, 180]) assert.equal(canopyDistance(d, 0.0029, kind), d);
+    for (const d of [320, 1000, Infinity]) assert.equal(canopyDistance(d, 0.05, kind), d);
+    for (const t of [0, -1, NaN]) assert.equal(canopyDistance(42, t, kind), 42);
+  }
+});
+
+test("under pressure a combined crown can refine, with a bounded cost and a continuous return to normal", () => {
+  const distance = 80.5, tolerance = 0.043;
+  const request = canopyDistance(distance, tolerance, "cell");
+  assert.ok(Math.abs(request * tolerance - 0.54) < 1e-6);
+  assert.ok(canopyDistance(distance, tolerance, "block") > request);
+  for (const kind of ["cell", "block"] as const) {
+    for (const t of [0.001, 0.01, 0.05, 0.4]) {
+      let prior = 0;
+      for (let d = 1; d <= 350; d++) {
+        const effective = canopyDistance(d, t, kind);
+        assert.ok(prior <= effective && effective <= d);
+        assert.ok(effective >= d / (kind === "cell" ? 7 : 3));
+        prior = effective;
+      }
+      assert.ok(320 - canopyDistance(319.999, t, kind) < 0.015);
+    }
   }
 });
 

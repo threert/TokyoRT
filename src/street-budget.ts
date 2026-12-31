@@ -50,6 +50,19 @@ export function districtReady(width: number, distance: number, error: number, fi
   return distance >= 3 * width || error <= Math.max(width / 56, distance / 32, finest);
 }
 
+/** Range for the combined tree mesh of a cell or a block. The store permits
+ * an error of distance × tolerance metres. Once that exceeds the width of a
+ * spray of leaves, a single triangle can span a branch or even a whole crown.
+ * Prioritise visible trees up to that target, subject to the same pool budget. */
+export function canopyDistance(metres: number, tolerance: number, kind: "cell" | "block") {
+  if (!(tolerance > 0) || !(metres > 0) || metres >= 320) return metres;
+  // Full priority out to 176 m, taper to normal beyond five 64 m cells.
+  const fade = Math.min(1, (320 - metres) / 144);
+  const weight = 1 + (kind === "block" ? 2 : 6) * fade;
+  const target = kind === "block" ? 0.86 : 0.54;
+  return Math.min(metres, Math.max(metres / weight, target / tolerance));
+}
+
 /** A car may arrive close to the camera before its next refinement. Hold the
  * first usable shape for each shared body and wheel, measured in model metres. */
 export function vehicleMinimum(name: string, steps: readonly { error: number }[]) {
