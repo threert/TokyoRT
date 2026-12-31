@@ -15,12 +15,13 @@ import { Cascades, RAYS } from "../shade.ts";
 import { district } from "./district.ts";
 import { fleet, texture } from "./assets.ts";
 import { streetVisible } from "./quality.ts";
+import { fieldOfView } from "./data.ts";
 import type { Scene, Command, Size, Movement, Telemetry, MapInfo } from "./data.ts";
 
 export type Visit = {
   scene: Scene; base: string; maps: MapInfo[]; size: Size; policy: PreviewPolicy;
 };
-export type Input = { type: "resize"; size: Size } | { type: "move"; move: Movement } | { type: "command"; what: Command };
+export type Input = { type: "face"; yaw: number; pitch: number } | { type: "resize"; size: Size } | { type: "move"; move: Movement } | { type: "command"; what: Command };
 export type Feedback = { type: "edge"; reach: Reach } | { type: "stats"; data: Telemetry };
 /** Used by the publisher to photograph a prepared view, with the same scene, renderer and traffic. */
 export type Still = { yaw: number; pitch: number; fov: number; panorama?: boolean };
@@ -53,7 +54,7 @@ export async function visit(
     renderer.setPixelRatio(scale);
     renderer.setSize(width, h, false);
     camera.aspect = width / h;
-    camera.fov = Math.min(82, Math.max(60, 82 - camera.aspect * 21));
+    camera.fov = fieldOfView(camera.aspect);
     camera.updateProjectionMatrix();
     height = h * scale;
   };
@@ -181,6 +182,10 @@ export async function visit(
     };
     let paused = false, since = 0, frames = 0;
     const input = (input: Input) => {
+      if (input.type === "face") {
+        heading = (input.yaw - 90) * rad;
+        tilt = input.pitch * rad;
+      }
       if (input.type === "resize") resize(input.size);
       if (input.type === "move") {
         const m = input.move;

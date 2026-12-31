@@ -12,6 +12,7 @@ export type Place = {
 };
 // A publication target, shared between the static build and runtime admission.
 // GPU bytes cover the resident pools and material arrays, not render targets.
+export const fieldOfView = (aspect: number) => Math.min(82, Math.max(60, 82 - aspect * 21));
 export const PREVIEW_LIMIT: SceneBudget = { transfer: 40e6, unpacked: 240e6, gpu: 320 * 2 ** 20 };
 export const STREET_ERROR = 0.025;
 export const VEHICLE_ERROR = { body: 0.007, wheel: 0.003, lamp: 0.006 };

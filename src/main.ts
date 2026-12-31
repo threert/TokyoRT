@@ -47,7 +47,8 @@ function go(p: Place) {
   const high = p.up < ALOFT && !city.detailed(p.x, p.z), up = high ? ALOFT : p.up, down = high ? -24 : p.tilt ?? 0, back = high ? ALOFT / Math.tan(24 * Math.PI / 180) : 0; place = p; heading = (p.turn - 90) * Math.PI / 180; tilt = down * Math.PI / 180;
   const x = p.x - Math.cos(heading) * back, z = p.z - Math.sin(heading) * back; if (Math.hypot(x - at.x, z - at.z) > 300) { town.leave(); leapt = performance.now(); } at.set(x, floor(p.x, p.z) + up, z); vel.set(0, 0, 0); mode = up > 3 ? "fly" : "walk";
 }
-if (PLACES[V.place]) { at.set(PLACES[V.place].x, 0, PLACES[V.place].z); go(PLACES[V.place]); } if (V.mode) mode = V.mode;
+const landing: Place | undefined = V.landing ?? PLACES[V.place];
+if (landing) { at.set(landing.x, 0, landing.z); go(landing); } if (V.mode) mode = V.mode;
 /** Where the viewer is, and in what weather: with this as `VIEW` it begins there. */
 if (web) (globalThis as any).WHERE = () => ({ spot: [at.x, at.y, at.z, heading, tilt], mode: mode === "walk" ? mode : "fly", hour: clock.hour, sky, cover: clock.cover, rain: clock.rain, mist: clock.mist, wet: clock.wet });
 if (V.spot) { [at.x, at.y, at.z, heading, tilt] = V.spot; place = undefined; }

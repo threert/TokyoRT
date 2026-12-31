@@ -1,7 +1,7 @@
 // The document is already a useful first paint. The renderer belongs to the
 // visit and cannot fetch a world index, switch a LOD or escape the chosen walk.
-import { choosePreview, mountPreview, panorama, type PreviewMessage, type Progress } from "@threert/three/preview";
-import { PREVIEW_LIMIT, type Catalogue, type Command, type Scene, type Telemetry } from "../../src/preview/data.ts";
+import { choosePreview, loadingPanorama, mountPreview, panorama, type PreviewMessage, type Progress } from "@threert/three/preview";
+import { PREVIEW_LIMIT, fieldOfView, type Catalogue, type Command, type Scene, type Telemetry } from "../../src/preview/data.ts";
 import type { Feedback, Input, Visit } from "../../src/preview/scene.ts";
 import { ways } from "./app.ts";
 import { controls } from "./controls.ts";
@@ -65,7 +65,7 @@ const hint = $("#hint"), edge = $("#edge"), stats = $("#stats");
 function dialog(key: Sheet) {
   $("#sheet-name").textContent = names[key];
   for (const id of Object.keys(names)) $("#" + id).hidden = id !== key;
-  if (key === "native" && !$("#ways").childElementCount) $("#ways").append(ways(zh));
+  if (key === "native" && !$("#ways").childElementCount) $("#ways").append(ways(zh, stop.key));
   if (key === "list" && !$("#stops").childElementCount) for (const [i, s] of scenes.entries()) {
     const a = document.createElement("a"), image = new Image(70, 44);
     a.href = link(s);
@@ -141,10 +141,20 @@ addEventListener("resize", () => session?.input({ type: "resize", size: size() }
 addEventListener("pagehide", () => { entry.abort(); session?.stop(); enable(false); });
 addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 
+let finishLoading: (() => void) | undefined;
+const originalLimit = $("#limit").textContent;
+function closeCover() {
+  finishLoading?.();
+  finishLoading = undefined;
+  if (body.dataset.looking) $("#limit").textContent = originalLimit;
+  delete body.dataset.looking;
+}
+
 function end(cancelled: boolean, reason = "") {
   if (stopped) return;
   clearInterval(compiling);
   stopped = true;
+  closeCover();
   entry.abort();
   ready = false;
   session?.stop();
@@ -195,6 +205,7 @@ function progress(p: Progress) {
   if (p.stage === "compile" && !p.ready) { materials = count; compileDuration(); }
   else measure.textContent = count;
   if (p.ready && !stopped) {
+    closeCover();
     ready = true;
     body.dataset.mode = "ready";
     $("#hud").hidden = false;
@@ -277,7 +288,7 @@ async function showPhoto(supported: boolean) {
       const pct = String(Math.floor(100 * n / total));
       track.setAttribute("aria-valuenow", pct);
       percent.textContent = pct + "%";
-    }, job.signal);
+    }, job.signal, { pitch: stop.view[3], fov: fieldOfView });
     if (stopped) return;
     body.dataset.mode = "panorama";
     $("#cover").inert = true;
@@ -299,7 +310,7 @@ async function begin() {
   const choice = await choosePreview({
     budget: stop.budget, limit: PREVIEW_LIMIT, poster: $<HTMLImageElement>("#poster"),
     panorama: !!stop.faces.length, request: photo ? "still" : params.has("live") ? "live" : "auto",
-    signal: entry.signal
+    signal: entry.signal, remember: true, budgetMs: 17000, minSampleMs: 72, posterTimeoutMs: 1200
   });
   if (stopped) return;
   conserve = choice.reason === "connection" || choice.reason === "transfer";
@@ -312,6 +323,16 @@ async function begin() {
     scene, maps, base: new URL("/play/assets/", location.href).href, size: size(),
     policy: { limit: PREVIEW_LIMIT, transfer: { concurrency: 3, retries: 1, timeoutMs: 18000 } }
   };
+  finishLoading = loadingPanorama({
+    host: sphere, faces: stop.faces, signal: entry.signal, pitch: stop.view[3], fov: fieldOfView,
+    needed: () => Number(track.getAttribute("aria-valuenow")) < 60,
+    ready() {
+      body.dataset.looking = "true";
+      $("#limit").textContent = say("360° still · Drag to look around while this walk loads.", "360° 静态全景 · 步行街区加载期间可以拖动环顾。");
+      if (!sheet.open && document.activeElement === body) sphere.focus({ preventScroll: true });
+    },
+    onTurn: (yaw, pitch) => session?.input({ type: "face", yaw: stop.view[2] + yaw, pitch })
+  });
   session = mountPreview<Visit, Input, Feedback>({
     canvas, visit, module, inline: () => import(module), message: receive
   });

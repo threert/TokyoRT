@@ -83,6 +83,19 @@ The browser opens one street at a time. Walk, turn, change the weather and watch
 
 After setup and data preparation, run `npm run preview:bake`, `npm run preview:build` and `npm run preview`. The [browser guide](docs/DEVELOPMENT.md#browser-build) covers the four street links, small exports, camera captures and local checks.
 
+### Share a district in Places
+
+[place.json](place.json) describes two Shibuya walks, a wider flight area, evening lights and a ring course. It belongs to the optional Places collection. TokyoRT keeps its own city renderer and can run independently.
+
+After setup and data preparation, use a native bake covering the crossing and bridge. The exporter needs 20 detailed cells, the self-contained `city/kit.bin` and the source survey tiles. The standard 16-cell bridge alone misses part of the crossing. The bake rounds the selection out to whole blocks.
+
+```sh
+npm run bake -- shibuya -2,50,2,53
+node tools/export-place.mjs /path/to/Places
+```
+
+Supply `out/place/` to the collection publisher for validation. The export uses the Places author kit. The location is an approximate map anchor, with local Y in metres relative to the scene datum. The zero elevation is a local reference. The player uses the exported ground for walking.
+
 ## Sources and license
 
 TokyoRT is [MIT licensed](LICENSE). Buildings and terrain come from [Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT) and [GSI Japan](https://maps.gsi.go.jp/). Streets, railways, trees and names are derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the ODbL.

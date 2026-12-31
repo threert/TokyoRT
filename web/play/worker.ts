@@ -34,7 +34,9 @@ export function connect(send: (out: Output) => void) {
     } catch (e) { fail(e); }
   };
   let phase = "", previous = 0;
+  let initial: Extract<Input, { type: "face" }> | undefined, ready: Progress | undefined;
   const advance = (progress: Progress) => {
+    if (!game && progress.ready) { ready = progress; return; }
     if (progress.ready || progress.stage !== phase || progress.elapsed - previous > 65 || progress.completed === progress.total) {
       phase = progress.stage;
       previous = progress.elapsed;
@@ -47,6 +49,8 @@ export function connect(send: (out: Output) => void) {
       if (signal.aborted) { next.dispose(); return; }
       game = next;
       for (const input of pending!) game.input(input);
+      if (initial) { game.input(initial); game.animate(0); }
+      if (ready) advance(ready);
       pending = undefined;
       frame = requestAnimationFrame(tick);
     } catch (e) { fail(e); }
@@ -57,6 +61,7 @@ export function connect(send: (out: Output) => void) {
       if (signal.aborted) return;
       if (data.type === "start") void start(data);
       else if (game) game.input(data);
+      else if (data.type === "face") initial = data;
       else if (data.type !== "move") pending?.push(data);
     }
   };

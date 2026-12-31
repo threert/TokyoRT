@@ -26,6 +26,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (path.startsWith("/play/assets/traffic-") && problem) {
+    if (problem === "look") { setTimeout(() => servePreview(req, res), 2450); return; }
     if (problem === "stall") return; // cancelled by the test
     res.writeHead(problem === "missing" ? 404 : 200, { "Cache-Control": "no-store" });
     res.end("damaged");
@@ -172,10 +173,32 @@ try {
   await page.locator("#app").click();
   assert.ok(await page.locator('#native a[href="https://threert.dev/download/"]').count());
   if (process.platform === "darwin" || process.platform === "win32") {
-    assert.ok(await page.locator('#native a[href="threert://github.com/threert/TokyoRT"]').count());
+    const key = await page.locator("body").getAttribute("data-place");
+    assert.ok(await page.locator('#native a[href="threert://github.com/threert/TokyoRT/open/threert/tokyo/' + key + '"]').count());
   }
   await picture(page, "client");
   await page.close();
+
+  // A cold live download can have a temporary interactive cover. The
+  // first presented frame must look in the direction the visitor picked.
+  const looking = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  problem = "look";
+  await looking.goto(url + "?live=1&stats", { waitUntil: "domcontentloaded" });
+  await looking.waitForSelector("body[data-looking]");
+  assert.ok(await looking.locator("#hud").isHidden());
+  await looking.mouse.move(720,130);
+  await looking.mouse.down();
+  await looking.mouse.move(445,130,{steps:8});
+  await looking.mouse.up();
+  if (shots) await looking.screenshot({ path: join(shots, "waiting.jpg"), quality: 90 });
+  assert.equal(await mode(looking),"ready");
+  problem = "";
+  await looking.waitForSelector("#stats[data-sample]", {state:"attached"});
+  const delta = ((await details(looking)).yaw - cold.view[2] + 720) % 360;
+  assert.ok(delta > 19 && delta < 33, "Wrong initial heading: " + delta);
+  assert.equal(await looking.locator("#sphere img").count(),0);
+  await looking.close();
+  console.log("Interactive cover and camera handoff OK");
 
   for (const kind of ["missing", "bad", "stall"]) {
     const test = await browser.newPage();

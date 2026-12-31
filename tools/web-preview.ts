@@ -51,7 +51,7 @@ function surface(data: Map<string, Uint8Array>, file: string, mesh: MeshRecord, 
   const need = slicePrefix(mesh, error).bytes;
   const src = cached ? readFileSync(cached).subarray(0, need) : part(file, mesh.offset, need);
   const glossy = file === "movers" || mesh.name.startsWith("car.");
-  const { record, data: bytes } = sliceMesh(mesh, src, { error, allowance, normalBits: glossy ? 14 : 10 });
+  const { record, data: bytes } = sliceMesh(mesh, src, { error, allowance, predict: true, normalBits: glossy ? 14 : 10 });
   const key = file + "/" + mesh.name;
   if (data.has(key)) throw new Error("Duplicate surface " + key);
   data.set(key, bytes);
@@ -187,7 +187,7 @@ async function district(p: Place, source: Cell[]) {
   for (const { x, z, built, placed } of extra) {
     const key = "border/" + built.record.name;
     const { record, data: bytes } = sliceMesh(built.record, built.bytes, {
-      error: 0.044, normalBits: 10, allowance: tolerance(x, z, 0.009),
+      error: 0.044, predict: true, normalBits: 10, allowance: tolerance(x, z, 0.009),
     });
     data.set(key, bytes);
     place(x, z, { key, record }, Buffer.from(encodePlacements(placed, indices).placed), true);

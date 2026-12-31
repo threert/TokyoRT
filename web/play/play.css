@@ -178,3 +178,10 @@ dd { opacity: .8 }
   nav svg { display: none }
   #badge span { font-size: 9px }
 }
+
+/* A local walk stays covered until every required stage finishes. */
+[data-looking] #cover { pointer-events: none; background: transparent }
+[data-looking] #cover main { pointer-events: auto }
+[data-looking] #poster { visibility: hidden }
+[data-looking] #cover::after { background: linear-gradient(0deg, #090b11ec, transparent 56%) }
+[data-looking] #cover h1 { font-size: clamp(28px, 4vw, 58px) }

@@ -1,7 +1,7 @@
 // The player opens the unrestricted project. Never pass an asset pack or a preview boundary.
 import { appFunnel, type AppLinks, type Copy } from "@threert/demo-kit";
 
-const app: AppLinks = { open: "threert://github.com/threert/TokyoRT", download: "https://threert.dev/download/", testflight: "https://testflight.apple.com/join/txC8NUBS", testflightApp: "https://apps.apple.com/app/testflight/id899247664" };
+const project: AppLinks = { open: "threert://github.com/threert/TokyoRT", download: "https://threert.dev/download/", testflight: "https://testflight.apple.com/join/txC8NUBS", testflightApp: "https://apps.apple.com/app/testflight/id899247664" };
 const copy: Partial<Copy> = { macNote: "Free. Ray tracing needs an M3 or later.", windowsNote: "Free preview. Needs a GPU with DirectX 12 ray tracing.", androidNote: "ThreeRT for Android is a preview." };
 const chinese: Partial<Copy> = {
   macNote: "可免费下载。光线追踪需要 M3 或更新的芯片。",
@@ -13,7 +13,8 @@ const chinese: Partial<Copy> = {
   iosMissed: "没有打开？请先在 TestFlight 安装 ThreeRT。"
 };
 /** Keep the platform detection, launch fallback and installation state in demo-kit. */
-export function ways(zh: boolean) {
+export function ways(zh: boolean, key: string) {
+  const app = { ...project, open: project.open + "/open/threert/tokyo/" + key };
   const root = appFunnel({ app, copy: zh ? chinese : copy, storage: "tokyort" });
   if (zh) {
     root.querySelectorAll<HTMLAnchorElement>("a.dk-btn").forEach(a => {
