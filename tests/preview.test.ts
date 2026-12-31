@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { confine } from "@threert/three/preview";
-import { atlasBytes, atlasPart, readAtlas } from "../src/atlas.ts";
+import { atlasBytes, atlasPart, atlasProgress, readAtlas } from "../src/atlas.ts";
 import { PREVIEW_LIMIT, STREETS, type Catalogue } from "../src/preview/data.ts";
 import { streetVisible } from "../src/preview/quality.ts";
 import { validateCatalogue } from "../tools/web-pages.ts";
@@ -103,4 +103,38 @@ test("native atlas parts reassemble at the baked resolution, including all BC7 m
   await assert.rejects(readAtlas(base, layout, 9, read), /layout/);
   await assert.rejects(readAtlas(base, layout, 8, async () => new Response("x")), /Incomplete/);
   await assert.rejects(readAtlas(base, layout, 8, async () => new Response("", { status: 404 })), /404/);
+});
+
+test("a stalled atlas part recovers without reloading its neighbours or counting partial bytes", async () => {
+  const base = "/city/4/signs.bc7", layout = { span: 2, sizes: { "signs.bc7": 7 } };
+  const calls = [0, 0, 0, 0], before = { ...atlasProgress };
+  const bytes = await readAtlas(base, layout, 7, async path => {
+    const i = Number(String(path).match(/-(\d+)\.bc7/)![1]);
+    calls[i]++;
+    if (i === 0 && calls[i] === 1) throw new TypeError("Failed to fetch");
+    if (i === 1 && calls[i] === 1) return new Response("x");
+    if (i === 1 && calls[i] === 2) return new Response("", { status: 503 });
+    return new Response(Uint8Array.from([0, 1, 2, 3, 4, 5, 6].slice(i * 2, i * 2 + 2)));
+  });
+  assert.deepEqual(bytes, Uint8Array.of(0, 1, 2, 3, 4, 5, 6));
+  assert.deepEqual(calls, [2, 3, 1, 1]);
+  assert.equal(atlasProgress.completed - before.completed, 7);
+  assert.equal(atlasProgress.total - before.total, 7);
+});
+
+test("atlas retries are bounded and permanent errors stop both lanes", async () => {
+  const base = "/city/4/map.bin", layout = { span: 1, sizes: { "map.bin": 1 } };
+  for (const [status, times] of [[404, 1], [429, 3]]) {
+    let calls = 0;
+    await assert.rejects(readAtlas(base, layout, 1, async () => { calls++; return new Response("", { status }); }), new RegExp(String(status)));
+    assert.equal(calls, times);
+  }
+  let calls = 0;
+  const before = atlasProgress.completed;
+  await assert.rejects(readAtlas(base, { span: 1, sizes: { "map.bin": 4 } }, 4, async () => {
+    if (++calls === 1) return new Response("excess");
+    return new Response("x");
+  }), /Incomplete/);
+  assert.equal(calls, 2);
+  assert.equal(atlasProgress.completed, before);
 });

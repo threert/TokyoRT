@@ -38,8 +38,12 @@ export class Town {
   /** The sun's shadow, where no rays are traced. */ readonly cascades?: Cascades; /** Materials that a browser is still compiling. */ private readonly compiling?: { pending: number };
   private constructor(renderer: HybridRenderer, o: TownOptions, line: boolean) {
     this.renderer = renderer; this.o = o; this.line = line; this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1); const most = (renderer.backend as any).device.limits, /* The larger of its two buffers has three quarters of it. */ room = Math.floor(Math.min(most.maxBufferSize, most.maxStorageBufferBindingSize) / 2 ** 20 / 0.75);
-    this.store = new VirtualStore(renderer as any, { memoryMiB: Math.min(o.memoryMiB ?? 1536, room || Infinity), pixelError: o.pixels ?? 1, inFlightMiB: o.flightMiB, budgetMs: 12, uploadMiB: 64 }); renderer.drawingPipeline = this.store.pipeline as any;
+    // The full city's optional occlusion history alone takes ~245 MiB before the other first-frame
+    // uploads. On small devices keep the geometry pool and omit this optimisation.
+    const occlusionCulling = most.maxBufferSize > 256 * 2 ** 20;
+    this.store = new VirtualStore(renderer as any, { occlusionCulling, memoryMiB: Math.min(o.memoryMiB ?? 1536, room || Infinity), pixelError: o.pixels ?? 1, inFlightMiB: o.flightMiB, budgetMs: 12, uploadMiB: 64 }); renderer.drawingPipeline = this.store.pipeline as any;
     this.camera = new THREE.PerspectiveCamera(o.fov ?? 60, innerWidth / innerHeight, 0.08, 170000); this.clock = new Clock(this.scene, o.hour ?? 14, { ...(o.cover !== undefined && { cover: o.cover }), ...(o.rain !== undefined && { rain: o.rain }), ...(o.mist !== undefined && { mist: o.mist }), wet: o.wet });
+    can.compactVaryings = most.maxInterStageShaderVariables < 16;
     can.bc7 = renderer.hasFeature("texture-compression-bc"); can.small = !(globalThis as any).ThreeRT && this.line; can.rays = !!(renderer.backend as any).device.createRayScene;
     if (!(renderer.backend as any).device.createRayScene) { if (!(globalThis as any).ThreeRT) this.compiling = compileAside((renderer.backend as any).device); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; this.cascades = new Cascades(this.clock.sun); (this.clock.sun.shadow as any).shadowNode = this.cascades; this.lamps.group.traverse(l => { l.castShadow = false; }); }
     this.clock.sun.shadow.camera.layers.enable(RAYS); this.scene.add(this.clock.sun, this.lamps.group);

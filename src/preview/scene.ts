@@ -80,6 +80,7 @@ export async function visit(
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     can.bc7 = can.rays = can.small = false;
+    can.compactVaryings = device.limits.maxInterStageShaderVariables < 16;
     store = new VirtualStore(renderer, { delivery: "resident", memoryMiB: stop.bufferMiB, pixelError: 1, uploadMiB: 12, inFlightMiB: 22, budgetMs: 6 });
     original = (renderer as any).drawingPipeline;
     (renderer as any).drawingPipeline = store.pipeline;
