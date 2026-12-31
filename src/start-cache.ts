@@ -13,7 +13,9 @@ function disabled() {
 export async function startCache(base: string) {
   const host = (globalThis as { ThreeRT?: { content?: ContentStore } }).ThreeRT;
   if (base !== HOME || !host?.content) return;
-  const cache = await openBlockCache(host.content, CITY, 1536 * 1024 * 1024);
+  // Store small ranges arriving together in one file. Large surfaces
+  // keep their original cut size and key.
+  const cache = await openBlockCache(host.content, CITY, 1536 * 1024 * 1024, { pageBytes: 2 * 1024 * 1024 });
   if (cache && disabled()) await cache.close();
   return cache;
 }

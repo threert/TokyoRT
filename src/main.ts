@@ -34,7 +34,8 @@ const acts: Act[] = V.clip?.show ?? []; showing.on = acts.some(a => a.mode);
 const waiting = $("#wait"), note = $("#wait span"), title = $("#place b"), under = $("#place span"), stats = $("#stats"), keysHelp = $("#keys"), sayTitle = $("#say b"), sayUnder = $("#say span");
 if (V.profile) { const g = (globalThis as any).__native?.gpu; if (g) g.profileHybrid = (p: any) => { (globalThis as any).PASS = p; }; }
 if (V.clip) for (const e of [$("#keys"), !V.hud && $("#place")]) if (e) e.style.display = "none"; if (V.hud && stats && !acts.length) Object.assign(stats.style, { display: "block", fontSize: "16px" }); if (acts.length) document.body.classList.add("film");
-const entry = startJob({ stage: note, bar: $("#bar-of i"), detail: $("#got") }, line);
+const coverEntry = !web && !!waiting && !V.step;
+const entry = startJob({ stage: note, bar: $("#bar-of i"), detail: $("#got") }, line, coverEntry && line);
 const town = await Town.load(V, entry.phase).finally(entry.stop), { camera, net, clock, city } = town, canvas = town.renderer.domElement; if (V.log) Object.assign(globalThis, { TOWN: town, GO: go, FETCHED: fetched });
 
 
@@ -100,6 +101,9 @@ function point() {
     if (f % 6 === 0) text(p.under, `${d < 1000 ? `${d.toFixed(0)} m` : `${(d / 1000).toFixed(1)} km`} away, detail kept down to ${e < 1 ? `${(e * 100).toFixed(0)} cm` : `${e.toFixed(e < 10 ? 1 : 0)} m`}`);
   }
 }
+// The initial view must stay put until the covered scene is ready.
+let ready = false;
+const covered = () => !ready && coverEntry;
 const HOURS = [9.5, 15.2, 16.95, 17.35, 21];
 function press(code: string) {
   const digit = /^Digit([0-9])$/.exec(code), to = digit && PLACES[(+digit[1] + 9) % 10]; if (to) go(to);
@@ -111,20 +115,20 @@ function press(code: string) {
   if (code === "KeyR") clock.turn(WEATHER[sky = (sky + 1) % WEATHER.length]); if (code === "KeyT") clock.pace = clock.pace ? 0 : 0.4; if (code === "KeyH" && stats) stats.style.display = stats.style.display === "none" ? "block" : "none"; if (code === "KeyK" && keysHelp) keysHelp.style.display = keysHelp.style.display === "none" ? "block" : "none";
 }
 let sky: number = V.sky ?? 0; if (sky) clock.turn(WEATHER[sky]);
-addEventListener("keydown", e => { if (!e.repeat) press(e.code); down.add(e.code); if (e.code === "Space") e.preventDefault(); }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
+addEventListener("keydown", e => { if (covered()) return; if (!e.repeat) press(e.code); down.add(e.code); if (e.code === "Space") e.preventDefault(); }); addEventListener("keyup", e => down.delete(e.code)); addEventListener("blur", () => down.clear());
 /** What a finger does that touches the picture. A mouse is taken by it, and turns the head until Esc lets it go. */
 const thumbs = new Thumbs(), look = (dx: number, dy: number) => { heading += dx; tilt = Math.max(-1.5, Math.min(1.5, tilt - dy)); }, button = (e: Event) => !!(e.target as Element | null)?.closest?.("button, a, .panel");
-addEventListener("pointerdown", e => { if (button(e)) return; if (e.pointerType === "touch") thumbs.down(e); else if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
-addEventListener("pointermove", e => { if (e.pointerType === "touch") return thumbs.move(e); if (document.pointerLockElement !== canvas && (!(e.buttons & 1) || button(e))) return; look(e.movementX * 0.0021, e.movementY * 0.0021); });
+addEventListener("pointerdown", e => { if (covered() || button(e)) return; if (e.pointerType === "touch") thumbs.down(e); else if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.(); });
+addEventListener("pointermove", e => { if (covered()) return; if (e.pointerType === "touch") return thumbs.move(e); if (document.pointerLockElement !== canvas && (!(e.buttons & 1) || button(e))) return; look(e.movementX * 0.0021, e.movementY * 0.0021); });
 for (const over of ["pointerup", "pointercancel"] as const) addEventListener(over, e => thumbs.up(e));
 // Buttons of the page stand for keys.
-document.querySelectorAll<HTMLElement>("[data-key]").forEach(b => b.addEventListener("click", () => { press(b.dataset.key!); b.blur(); }));
-addEventListener("wheel", e => { speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
+document.querySelectorAll<HTMLElement>("[data-key]").forEach(b => b.addEventListener("click", () => { if (!covered()) press(b.dataset.key!); b.blur(); }));
+addEventListener("wheel", e => { if (covered()) return; speed = Math.max(2, Math.min(160, speed * Math.exp(-e.deltaY * 0.0012))); }); addEventListener("resize", () => town.resize());
 
 /** What the buttons of a pad do: rise, fly or walk, the weather, the time of day; the shoulders go from place to place, Start is the tour. */
 const PAD: Record<number, string> = { 0: "KeyG", 1: "KeyF", 2: "KeyR", 3: "KeyN", 9: "KeyV", 8: "KeyK" }, pressed = new Set<number>();
 function buttons(pad?: Gamepad | null) {
-  pad?.buttons.forEach((b, i) => { if (!b.pressed) { pressed.delete(i); return; } if (pressed.has(i)) return; pressed.add(i); if (PAD[i]) press(PAD[i]); if (i === 4 || i === 5) { const k = place ? PLACES.indexOf(place) : -1; go(PLACES[(k + (i === 5 ? 1 : -1) + PLACES.length) % PLACES.length]); } });
+  pad?.buttons.forEach((b, i) => { if (!b.pressed) { pressed.delete(i); return; } if (pressed.has(i)) return; pressed.add(i); if (covered()) return; if (PAD[i]) press(PAD[i]); if (i === 4 || i === 5) { const k = place ? PLACES.indexOf(place) : -1; go(PLACES[(k + (i === 5 ? 1 : -1) + PLACES.length) % PLACES.length]); } });
 }
 
 let step = 0;
@@ -162,7 +166,7 @@ function around() {
 }
 
 let parts: (() => string) | undefined, news: (() => string) | undefined, from = 0; const stretch: Record<string, { total: number; from: number; most: number }> = {};
-let last = performance.now(), f = 0, slow = 0, busy = 0, since = last, sum = 0, worst = 0, count = 0, ready = false, opened = 0; const times: number[] = [];
+let last = performance.now(), f = 0, slow = 0, busy = 0, since = last, sum = 0, worst = 0, count = 0, opened = 0; const times: number[] = [];
 /** What there is to say about frames that took so long. */
 const spread = (l: number[]) => { const s = [...l].sort((a, b) => a - b), p = (q: number) => s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1), all = l.reduce((a, b) => a + b, 0); return `${l.length} frames in ${(all / 1000).toFixed(1)} s, ${(1000 * l.length / all).toFixed(1)} fps, median ${p(0.5)} ms, p95 ${p(0.95)}, p99 ${p(0.99)}, longest ${p(1)}, over 50 ms: ${l.filter(t => t > 50).length}, over 100 ms: ${l.filter(t => t > 100).length}`; };
 /** Takes one kind of thing out of the scene, to see what it costs. */
@@ -203,10 +207,12 @@ town.renderer.setAnimationLoop((time: number) => {
   if (V.tree && flown > 30 && !limbs) limbs = grow(); limbs?.frame();
   if (V.trace && ready && !flown && !kept) kept = trace(town); kept?.begin();
   if (down.has("BracketLeft")) clock.hour = Math.max(5, clock.hour - dt * 0.6); if (down.has("BracketRight")) clock.hour = Math.min(23, clock.hour + dt * 0.6);
-  if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k); town.frame(dt, ready && lead <= 0 ? 2.5 : 30);
+  if (ready || V.step) move(dt); else move(0); gone += was.distanceTo(at); was.copy(at); around(); if (V.without && flown > 0) for (const k of V.without as string[]) hide(k);
+  const submit = !covered() || entry.wantsPicture(now);
+  town.frame(dt, ready && lead <= 0 ? 2.5 : 30, submit);
   if (!ready) {
     if (town.there) town.complete();
-    if (entry.check(town, f, now)) {
+    if (entry.check(town, f, now, submit)) {
       ready = true; opened = now;
       if (town.cache) void finishCache(town.cache, !!V.log);
       if (V.early) town.store.pixelError /= V.early;
