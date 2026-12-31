@@ -1,6 +1,6 @@
 // The document is already a useful first paint. The renderer belongs to the
 // visit and cannot fetch a world index, switch a LOD or escape the chosen walk.
-import { canDrawPreview, mountPreview, panorama, preferStill, type PreviewMessage, type Progress } from "@threert/three/preview";
+import { choosePreview, mountPreview, panorama, type PreviewMessage, type Progress } from "@threert/three/preview";
 import { PREVIEW_LIMIT, type Catalogue, type Command, type Scene, type Telemetry } from "../../src/preview/data.ts";
 import type { Feedback, Input, Visit } from "../../src/preview/scene.ts";
 import { ways } from "./app.ts";
@@ -13,16 +13,13 @@ const { scenes, maps } = catalogue, params = new URLSearchParams(location.search
 const stop = scenes.find(s => s.key === body.dataset.place)!;
 const module = $<HTMLScriptElement>("script[data-worker]").dataset.worker!;
 const size = () => ({ width: innerWidth, height: innerHeight, ratio: devicePixelRatio });
-let locale = navigator.language;
+let locale = "en";
 try { locale = localStorage.getItem("language") || locale; } catch {}
 const zh = (params.get("lang") || locale).startsWith("zh");
 const say = (en: string, cn: string) => zh ? cn : en;
 const title = (s: Scene) => say(s.title, s.zh);
-// Respect an explicit data-saving preference. Opening a live link overrides
-// the default. A moving connection never changes the selected geometry.
-const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-let conserve = preferStill(stop.budget, { connection });
-let photo = !!stop.faces.length && (params.has("pano") || conserve && !params.has("live"));
+const entry = new AbortController();
+let conserve = false, photo = params.has("pano");
 const link = (s: Scene, still = photo) => {
   const q = new URLSearchParams();
   if (params.has("lang")) q.set("lang", say("en", "zh"));
@@ -141,13 +138,14 @@ $("#copy").onclick = async () => {
 };
 document.addEventListener("visibilitychange", pause);
 addEventListener("resize", () => session?.input({ type: "resize", size: size() }));
-addEventListener("pagehide", () => { session?.stop(); enable(false); });
+addEventListener("pagehide", () => { entry.abort(); session?.stop(); enable(false); });
 addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 
 function end(cancelled: boolean, reason = "") {
   if (stopped) return;
   clearInterval(compiling);
   stopped = true;
+  entry.abort();
   ready = false;
   session?.stop();
   enable(false);
@@ -291,26 +289,6 @@ async function showPhoto(supported: boolean) {
 }
 addEventListener("pagehide", () => showing?.abort());
 
-// Some connections have no Save-Data or effectiveType hint. Reuse the
-// same-origin poster transfer. Never block entry on a broken image.
-async function slowPoster() {
-  const image = $<HTMLImageElement>("#poster");
-  if (!image.complete) await new Promise<void>(resolve => {
-    const done = () => {
-      clearTimeout(timer);
-      image.removeEventListener("load", done);
-      image.removeEventListener("error", done);
-      resolve();
-    };
-    const timer = setTimeout(done, 1000);
-    image.addEventListener("load", done);
-    image.addEventListener("error", done);
-  });
-  if (!image.naturalWidth) return false;
-  const sample = performance.getEntriesByName?.(image.currentSrc || image.src, "resource").at(-1) as PerformanceResourceTiming | undefined;
-  return preferStill(stop.budget, { sample, budgetMs: 35000 });
-}
-
 async function begin() {
   if (jump && jump !== stop) {
     const url = new URL(link(jump), location.origin);
@@ -318,17 +296,15 @@ async function begin() {
     location.replace(url);
     return;
   }
-  const supported = window.isSecureContext && await canDrawPreview(navigator.gpu);
+  const choice = await choosePreview({
+    budget: stop.budget, limit: PREVIEW_LIMIT, poster: $<HTMLImageElement>("#poster"),
+    panorama: !!stop.faces.length, request: photo ? "still" : params.has("live") ? "live" : "auto",
+    signal: entry.signal
+  });
   if (stopped) return;
-  if (supported && !photo && stop.faces.length && !params.has("live")) {
-    conserve = photo = await slowPoster();
-    if (stopped) return;
-  }
-  if (photo || !supported) {
-    if (stop.faces.length) await showPhoto(supported);
-    else end(false, "WebGPU unavailable");
-    return;
-  }
+  conserve = choice.reason === "connection" || choice.reason === "transfer";
+  if (choice.mode === "panorama") { await showPhoto(choice.canStart); return; }
+  if (choice.mode === "poster") { end(false, "WebGPU unavailable"); return; }
   const scene = structuredClone(stop);
   if (time >= 0 && time < 24) scene.view[4] = time;
   $("#time span").textContent = clock(scene.view[4]);
@@ -340,4 +316,4 @@ async function begin() {
     canvas, visit, module, inline: () => import(module), message: receive
   });
 }
-void begin().catch(e => end(false, String(e)));
+void begin().catch(e => { if (!entry.signal.aborted) end(false, String(e)); });

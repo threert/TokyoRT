@@ -3,8 +3,9 @@
 // package native player only, independent of the Web selection
 // page    inline the native player styles (also run by package)
 // deploy  explicitly publish both artifacts, keeping the full city in R2
+import { stagePreview } from "@threert/three/preview/build";
 import { catalogue, writePages } from "./web-pages.ts";
-import { spawnSync } from "node:child_process"; import { createHash } from "node:crypto"; import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"; import { createRequire } from "node:module"; import { join, resolve, sep } from "node:path"; import { CITY } from "../src/site.ts"; import { PAGE, page } from "./page.ts";
+import { spawnSync } from "node:child_process"; import { createHash } from "node:crypto"; import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"; import { createRequire } from "node:module"; import { join, resolve, sep } from "node:path"; import { CITY } from "../src/site.ts"; import { PAGE, page } from "./page.ts";
 const root = join(import.meta.dirname, ".."), web = join(root, "web"), dist = join(web, "dist"), SITE = process.env.SITE ?? "https://tokyo.threert.app", { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string; bytes: number }> } }> };
 
 async function make() {
@@ -12,24 +13,11 @@ async function make() {
   if (source === dist || source.startsWith(dist + sep)) throw new Error("Preview export must be outside web/dist");
   // Only swap after every export, poster and program has passed validation.
   // Preserve the independent native package and the previous build on failure.
-  const stage = mkdtempSync(join(web, ".preview-"));
-  const output = join(stage, "build"), previous = join(stage, "previous");
-  try {
+  await stagePreview(dist, async output => {
     await makeSite(source, output);
     const player = join(dist, "threert");
     if (existsSync(player)) cpSync(player, join(output, "threert"), { recursive: true });
-    if (existsSync(dist)) renameSync(dist, previous);
-    try { renameSync(output, dist); }
-    catch (e) {
-      if (existsSync(previous)) renameSync(previous, dist);
-      throw e;
-    }
-    rmSync(stage, { recursive: true });
-  } catch (e) {
-    // A failed rollback must never remove the last good package.
-    if (!existsSync(previous)) rmSync(stage, { recursive: true });
-    throw e;
-  }
+  });
 }
 
 async function makeSite(source: string, dist: string) {

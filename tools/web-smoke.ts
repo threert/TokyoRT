@@ -18,7 +18,7 @@ let problem = "";
 const server = createServer((req, res) => {
   const path = new URL(req.url!, "http://localhost").pathname;
   paths.push(path);
-  if (problem === "slow" && /^\/play\/assets\/[a-z-]+-[0-9a-f]{12}\.webp$/.test(path)) {
+  if (problem === "slow" && /^\/play\/assets\/[a-z-]+-[0-9a-f]{16}\.webp$/.test(path)) {
     const poster = readFileSync(join("web/dist", path));
     res.writeHead(200, { "Content-Type": "image/webp", "Content-Length": poster.length });
     res.write(poster.subarray(0, 4096));
@@ -68,8 +68,10 @@ try {
   await once(server, "listening");
   const url = "http://127.0.0.1:" + (server.address() as { port: number }).port + "/play/";
   browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_PATH, args: ["--enable-unsafe-webgpu"] });
-  const home = await browser.newPage({ viewport: { width: 1360, height: 880 }, locale: "en-US" });
+  const home = await browser.newPage({ viewport: { width: 1360, height: 880 }, locale: "zh-CN" });
   home.on("pageerror", e => errors.push(String(e)));
+  await home.goto(new URL("/", url).href);
+  assert.equal(await home.locator("html").getAttribute("lang"), "en");
   await home.goto(new URL("/?lang=zh", url).href);
   assert.equal(await home.locator("#watch").isVisible(), false);
   assert.ok(await home.locator('a[href^="threert://github.com/threert/TokyoRT"]').count());
@@ -78,6 +80,8 @@ try {
   if (shots) await home.screenshot({ path: join(shots, "landing.jpg"), quality: 90 });
   await home.locator("#language").click();
   assert.match(await home.locator(".hero .launch .solid").getAttribute("href") ?? "", /lang=en/);
+  await home.reload();
+  assert.equal(await home.locator("html").getAttribute("lang"), "en");
   await home.close();
   const shell = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   await shell.goto(url);
@@ -209,6 +213,7 @@ try {
     const at = paths.length;
     if (low === "slow") problem = low;
     await fallback.goto(url);
+    assert.equal(await fallback.locator("html").getAttribute("lang"), "en");
     assert.equal(await mode(fallback), "panorama");
     problem = "";
     assert.equal(assets(at).length, 0);

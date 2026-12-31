@@ -8,7 +8,7 @@ const before = $('#before')
 const after = $('#after')
 const film = $('#film')
 const video = film.querySelector('video')
-let locale = navigator.language
+let locale = 'en'
 try { locale = localStorage.getItem('language') || locale } catch {}
 let zh = (new URLSearchParams(location.search).get('lang') || locale).startsWith('zh')
 
@@ -40,6 +40,11 @@ function translate() {
 }
 language.addEventListener('click', () => {
   zh = !zh
+  const url = new URL(location.href)
+  if (url.searchParams.has('lang')) {
+    url.searchParams.set('lang', zh ? 'zh' : 'en')
+    history.replaceState(null, '', url)
+  }
   try { localStorage.setItem('language', zh ? 'zh' : 'en') } catch {}
   translate()
 })

@@ -87,6 +87,10 @@ The browser offers short walks from the same survey and street generator as the 
 
 ### Build a local preview
 
+New visitors see English regardless of browser language. The language button remembers an explicit choice.
+An explicit `?lang=en` or `?lang=zh` on a shared link takes precedence. The static builder and the delivery
+decision use [ThreeRT's preview APIs](../engine/packages/three/README.md#bounded-previews).
+
 Run `npm run setup` and `npm run data` first, as for the native build. Use Node 24 or newer. The following commands write local files and bind the test server to loopback.
 
 ```sh
