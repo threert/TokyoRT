@@ -5,8 +5,11 @@ import type { Rail } from "./city/data.ts";
 
 export type Line = { name: string; pts: number[] };
 export function lines(tiles: string): Line[] {
-  const file = join(tiles, "rails.json"); if (!existsSync(file)) return [];
-  const all = JSON.parse(readFileSync(file, "utf8")) as Rail[], key = (r: Rail, end: 0 | 1) => { const i = end ? r.pts.length - 3 : 0; return `${Math.round(r.pts[i] * 4)},${Math.round(r.pts[i + 2] * 4)}`; };
+  const all = tiles.split("+").flatMap(dir => {
+    const file = join(dir, "rails.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Rail[] : [];
+  });
+  const key = (r: Rail, end: 0 | 1) => { const i = end ? r.pts.length - 3 : 0; return `${Math.round(r.pts[i] * 4)},${Math.round(r.pts[i + 2] * 4)}`; };
   /** The way out of the track at one of its ends. */
   const out = (r: Rail, end: 0 | 1) => { const p = r.pts, n = p.length, [x, z] = end ? [p[n - 3] - p[n - 6], p[n - 1] - p[n - 4]] : [p[0] - p[3], p[2] - p[5]], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
   const at = new Map<string, [number, 0 | 1][]>(); all.forEach((r, i) => { if (r.pts.length < 6) return; for (const e of [0, 1] as const) { const k = key(r, e), l = at.get(k); if (l) l.push([i, e]); else at.set(k, [[i, e]]); } });

@@ -1,0 +1,54 @@
+/** Radii in metres for detailed cells and the three parent levels. A parent
+ * that opens needs the roots of all its children, even those behind the eye.
+ * Leave space in the same pool for surfaces and moving objects to refine. */
+const windows = [
+  // Pool MiB, street, block, quarter, district
+  [170, 20, 26, 44, 110],
+  [341, 44, 108, 255, 630],
+  [682, 60, 200, 465, 1380],
+  [1365, 72, 380, 800, 2600],
+] as const;
+
+type Radii = { near?: number; open?: [number, number, number] };
+export function streetWindow(poolMiB: number, options: Radii = {}): Radii {
+  if (!(poolMiB > 0)) throw new RangeError("The street geometry pool must be positive");
+  const last = windows[windows.length - 1];
+  if (poolMiB >= last[0]) return { near: options.near, open: options.open };
+  const i = windows.findIndex((row, i) => i > 0 && row[0] >= poolMiB);
+  const a = windows[i - 1], b = windows[i];
+  const t = Math.max(0, (poolMiB - a[0]) / (b[0] - a[0]));
+  const metres = (j: 1 | 2 | 3 | 4) => Math.round(a[j] + (b[j] - a[j]) * t);
+  return { near: options.near ?? metres(1), open: options.open ?? [metres(2), metres(3), metres(4)] };
+}
+
+/** A car may arrive close to the camera before its next refinement. Hold the
+ * first usable shape for each shared body and wheel, measured in model metres. */
+export function vehicleMinimum(name: string, steps: readonly { error: number }[]) {
+  const error = /^(body|car)\./.test(name) ? 0.03 : name.startsWith("wheel.") ? 0.012 : undefined;
+  if (error === undefined) return 1;
+  const i = steps.findIndex(s => s.error <= error);
+  return i === -1 ? steps.length : i + 1;
+}
+
+/** Keep the same geometry floor even in a dense block with a small pool.
+ * Several paint jobs (and cabs) can share a single shape. */
+export function streetFleet<T extends { piece: string }>(available: T[], poolMiB: number) {
+  if (poolMiB >= 224) return available;
+  const mixed = available.filter(k => ["nv", "march", "swift", "eclass", "truck"].includes(k.piece));
+  return mixed.length ? mixed : available.slice(0, 1);
+}
+
+/** For small raster pools, share a parked model within a class. Keep the
+ * original transforms, paint and spacing. A custom kit can omit any model. */
+export function streetPieces(pieces: readonly string[], poolMiB: number) {
+  return pieces.map((piece, i) => {
+    if (poolMiB >= 480 || !piece.startsWith("car.") || piece === "car.lamp") return i;
+    const kind = piece.slice(4);
+    const model = /^(truck|canter|carry)$/.test(kind) ? "truck"
+      : kind === "bus" ? "bus"
+      : /^(van|nv|minivan|suv|cx)$/.test(kind) ? "nv"
+      : /^(march|swift|hatch|kei|fit)$/.test(kind) ? "march" : "eclass";
+    const id = pieces.indexOf("car." + model);
+    return id < 0 ? i : id;
+  });
+}

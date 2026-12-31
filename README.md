@@ -31,6 +31,8 @@ A **2,048 m district** splits into **512 m quarters**, then **128 m blocks**. Wh
 
 ThreeRT's [VirtualStore](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/src/virtual/stream.ts) looks ahead along the camera's motion and estimates how much difference finer geometry would make on screen. If the camera arrives first, TokyoRT keeps the coarser mesh visible while the finer one loads. The [VirtualGeometryPipeline](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/src/virtual/pipeline.ts) selects and draws visible clusters on the GPU.
 
+At street level, [TokyoRT reserves detail for vehicles](src/street-budget.ts) before drawing them. Small geometry pools open fewer surrounding blocks at once. The [Web preview](https://tokyo.threert.app/play/bridge/) keeps a complete walking scene in memory, with detailed nearby buildings and a survey drawing beyond the skyline.
+
 The native renderer also keeps simplified geometry for rays to hit, including surfaces outside the camera view. The build step prepares the city geometry. The [clock and weather](src/clock.ts) drive the lighting at runtime.
 
 ## Building it
@@ -79,7 +81,7 @@ Gamepads also work.
 
 ### Browser preview
 
-[Open the Shibuya walk](https://tokyo.threert.app/play/). Choose a street, then wait for the walk to finish loading. Limited connections can start with a panorama. For citywide flight, choose **Open in ThreeRT** or add `https://github.com/threert/TokyoRT` to the [native client](https://threert.dev/download/). The client streams city data as you travel.
+[Open the Shibuya walk](https://tokyo.threert.app/play/). Choose a street, then wait for the walk to finish loading. Limited connections can start with a panorama. For citywide flight, choose **Open in ThreeRT** or add `https://github.com/threert/TokyoRT` to the [native client](https://threert.dev/download/). Use ThreeRT 0.6.12 or later to open a specific street. The first load can take a few minutes. The client streams the rest as you travel. The detailed walking area covers 1.6 km² between Shibuya and Harajuku. Flight covers 251 km² of central Tokyo.
 
 For a smaller offline district, [open Shibuya in Places](https://places.threert.app/p/threert/tokyo/crossing/) and choose **Open district in Places**. After the first download and local preparation, that district stays on the device.
 

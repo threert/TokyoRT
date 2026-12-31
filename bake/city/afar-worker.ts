@@ -27,8 +27,8 @@ export type AfarResult = { blocks: ({ x: number; z: number } & Afar)[]; whole?: 
 type Placed = { x: number; z: number; mesh: MeshData };
 /** What `paint` is of a wall are numbers, and one is as good as another. */
 const WEIGHTS = { normal: 0.3, surf: 0.8, paint: 0.02 };
-/** From six metres of error on, no line between two materials is kept: else a district never gets simpler than its streets, and the beginning
- *  of all of them is read at the start. A builder that does not know `blend` leaves it out. */
+/** Every district contributes to the first frame. Its most distant cuts may
+ * merge material seams. The smaller squares keep their existing surfaces. */
 const COARSE = { weights: WEIGHTS, blend: 6 };
 /** What a crown is from most of a kilometre on. */
 const LEAF: Record<string, [number, number, number]> = { zelkova: [86, 92, 48], ginkgo: [150, 124, 46], mast: [58, 82, 40], camphor: [74, 92, 46], oak: [58, 82, 40], cherry: [92, 88, 46] };
@@ -121,6 +121,6 @@ export default async (data: { tiles: string; shared: Shared; mean: number[][]; /
     }
     if (!parts.length) return { blocks, triangles };
     const all = reduced(joined(parts), 0.5, 0.4), slim = reduced(all, 1.5, 0.8);
-    return { blocks, whole: { built: buildVirtualMesh(signs(all, x * QUARTER, z * QUARTER, QUARTER, 0.9), { name: `q_${x}_${z}`, error: 0.6, ...COARSE }), rays: shell(slim, data.mean) }, triangles };
+    return { blocks, whole: { built: buildVirtualMesh(signs(all, x * QUARTER, z * QUARTER, QUARTER, 0.9), { name: `q_${x}_${z}`, error: 0.6, weights: WEIGHTS }), rays: shell(slim, data.mean) }, triangles };
   };
 };

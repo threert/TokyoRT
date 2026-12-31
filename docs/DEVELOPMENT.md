@@ -102,18 +102,18 @@ npm run preview
 
 Open [the first walk](http://127.0.0.1:4180/play/) or the [local landing page](http://127.0.0.1:4180/). The separate film and native city live in the release bucket. The local static server hides the film button. Opening the ThreeRT link launches the installed client with the public project ID, so use the native workflow below to test an unpublished player.
 
-The default selection uses 15 distinct 64 m cells. These numbers come from one local Shibuya export. The two spans measure the connected walking area from the start, sampled at 25 cm with collision checks. Buildings interrupt the paths. Transfer sizes are decimal MB of scene files, with the shared 5.0 MB included in each row.
+The default selection uses 15 distinct 64 m cells. These numbers come from one local Shibuya export. The two spans measure the connected walking area from the start, sampled at 25 cm with collision checks. Buildings interrupt the paths. Transfer sizes are decimal MB of scene files, with the shared 4.95 MB included in each row.
 
 | Local street | Detailed cells | Walkable span X × Z | Scene | Geometry pool |
 | --- | ---: | ---: | ---: | ---: |
-| [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.8 MB | 86 MiB |
-| [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.4 MB | 108 MiB |
-| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 275.5 × 46 m | 27.6 MB | 160 MiB |
-| [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 21.0 MB | 107 MiB |
+| [Shibuya Crossing](http://127.0.0.1:4180/play/crossing/) | 4 | 89 × 85 m | 16.6 MB | 91 MiB |
+| [Railway Bridge](http://127.0.0.1:4180/play/bridge/) | 6 | 161 × 80 m | 20.2 MB | 114 MiB |
+| [Center-gai](http://127.0.0.1:4180/play/center-gai/) | 5 | 275.5 × 46 m | 27.2 MB | 165 MiB |
+| [Harajuku](http://127.0.0.1:4180/play/harajuku/) | 4 | 95 × 92 m | 20.6 MB | 110 MiB |
 
 The preview audit checks collisions against building shells and placed ground-floor glass, doors, tree trunks, poles and large street furniture. Each starting view has at least 30 m of clear travel along the initial heading. The measured distances were 69.75 m, 149 m, 84 m and 36 m in the order above. These distances end at the first obstruction or preview boundary. Turns can lead to more of each street.
 
-The four walks share the same vehicle and texture files. This sample contains 70.7 MB of distinct scene data. Changing from the crossing to the bridge adds 15.4 MB with a warm HTTP cache. The publisher working directory contained 420.7 MB for all four walks, or 129.5 MB for the crossing alone. Source maps, models, the reusable parts cache, photos and build tools are separate. Only the files referenced by the published routes reach the browser.
+The four walks share the same vehicle and texture files. This sample contains 69.9 MB of distinct scene data. Changing from the crossing to the bridge adds 15.3 MB with a warm HTTP cache. Source maps, models, the reusable parts cache, photos and build tools are separate. Only the files referenced by the published routes reach the browser.
 
 The executable, poster, render targets, staging buffers and browser overhead are additional. The GPU budget covers virtual geometry pools and material arrays. The browser still needs room for other work.
 
@@ -130,24 +130,38 @@ Each route contains the title, poster, controls, download estimate and social ca
 
 The [catalogue settings](../src/preview/data.ts) cap each visit at 40 MB transferred, 240 MB decoded and 320 MiB of estimated GPU assets. [The exporter](../tools/web-preview.ts) chooses a complete set of geometry clusters for each mesh offline. It keeps detailed fronts, road markings, signs and trees around the walking boundary. A survey drawing continues the skyline. The renderer can adjust shading resolution while the geometry stays resident. Cars can drive beyond the visitor's limit. The preview uses raster lighting, moving traffic and no animated pedestrian pack.
 
+[Surroundings](../tools/web-surround.ts) measures the distance from the entire walk to the nearest building wall. Within the survey cut, it draws solid facades out to 150 m and extends them to 280 m for buildings taller than 30% of their distance. Buildings beyond that retain the survey style. Check the skyline facing south-east at Railway Bridge after changing the export. Use the same time and camera for both captures.
+
+The [foliage material](../src/material.ts) projects a small, repeating leaf pattern in world space. It breaks up large triangles in both shared street trees and distant crowns. As leaves become smaller than a few pixels the gaps close to reduce flicker. The Web raster shadow pass samples a subset of whole leaf triangles. The colour pass still uses the complete exported canopy.
+
 Use WASD, drag to look, Shift to run, N for lighting, R for weather, Home to reset, K for help and H for counters. On a touch screen, move on the left and turn on the right. Choose **Streets** or a number key for another district. A warning precedes the walking limit. At the boundary, turn back or choose the app.
 
 Use `?lang=zh` or `?lang=en` for a language, `?pano=1` for a draggable still, and `?live=1` to request the interactive walk on a data-saving connection. Browsers reporting Save-Data, 2G or 3G default to the still. If the poster transfer provides enough timing information and projects over 35 seconds of scene downloads, the page also offers the still first. This is an estimate. A cached image, a tiny sample or a delay before the first response byte cannot trigger it. The user can always request the live walk on a capable device. An unavailable WebGPU adapter selects a panorama without fetching the rendering module or geometry. Serve the live build over HTTPS or localhost.
 
 ### Native archive and player
 
+The [street budget](../src/street-budget.ts) uses the size of the geometry pool in MiB to limit the number of cells that refine together. Every open parent needs all its children, including those behind the camera. Keep the parents until the replacements are ready. The city keeps separate instance slots for street furniture and windows. Crowded cells can exhaust those slots even when the geometry pool has free space.
+
+ThreeRT's `minimumSteps` sets the first group of refinements a shared model must install together. TokyoRT chooses the first step whose stored mesh error is at most 30 mm for bodies and parked cars, or 12 mm for wheels. It uses the finest available step if the source cannot meet that target. These are mesh simplifier estimates. They do not measure the positional accuracy of the survey. Small raster pools reuse some parked vehicles within a class and the smallest pools also have fewer distinct moving models. Keep the release archive and the four Web walks in the regression tests. Check parked cars as well as moving ones.
+
 The native client uses the complete [streamer](../src/stream.ts) and can read a local bake directly. To prepare a separate **local** archive for the network player, use a full native bake with appropriate distribution rights. The `--without` option removes named vehicle models from the moving fleet. Check [asset credits](#data-and-asset-credits) and which models were used in the scenery before publication.
 
 ```sh
-npm run native:pack -- city out/native/city/4 --without tesla,crown
-node tools/web-deflate.ts city out/native/city/4 near far side afar whole index kit movers
+npm run native:pack -- city out/native/city/5 --without tesla,crown
+node tools/web-deflate.ts city out/native/city/5 near far side afar whole index kit movers
 node tools/web.ts package
-npm run native:audit -- city out/native/city/4
+npm run native:audit -- city out/native/city/5
 ```
 
 The offline audit compares the standalone archive with its bake. It verifies the program hashes, both texture formats, the range tables, and every compressed piece. It reads the entire archive, so allow time for a full pass before shipping.
 
-The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This branch targets `/city/4`. Keep previous versions intact for existing clients. Verify that the matching archive is available before releasing a new client package. Building a static preview does not upload either artifact.
+The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This release targets `/city/5`. Keep previous versions intact for existing clients. Building a static preview does not upload either artifact.
+
+For the public Tokyo build, append `--release` to the audit command. The check requires all 70 districts, 1,036 quarters and the 400 street cells in `PARTS.street`. Both `node tools/web.ts deploy` and `node tools/web.ts check` check the published survey before proceeding. A successful walk through the four browser entries only verifies those entries.
+
+The publisher bakes the 13 compiled regions together, with `centre` first. Pass their directories joined by `+` to `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts`, `bake/afar.ts` and `bake/world.ts`. Bake the street cells from `centre` using the same kit. Use a fresh output directory when changing the set of regions. Each region keeps its own elevation grid. The network joins boundary nodes by their surveyed coordinates and records the low and high edges of steep slopes.
+
+The network player downloads terrain, roof masks and pavement in parts of at most 8 MiB decoded. Four pavement samples fit into one byte. This preserves all four walking states and lets the client query a metre directly without unpacking a second copy of the map.
 
 The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement. An optional [startup archive](../tools/web-start.ts) requires a read trace from the same bake. Measure the result before enabling it.
 

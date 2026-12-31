@@ -25,7 +25,7 @@ function slide() {
 
 function translate() {
   root.lang = zh ? 'zh-Hans' : 'en'
-  document.title = zh ? 'TokyoRT · 整座东京' : 'TokyoRT · All of Tokyo'
+  document.title = zh ? 'TokyoRT · 走进东京' : 'TokyoRT · Explore Tokyo'
   language.lang = zh ? 'en' : 'zh-Hans'
   language.textContent = zh ? 'EN' : '中文'
   for (const [el, en] of words) el.textContent = zh ? el.dataset.zh : en

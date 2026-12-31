@@ -13,6 +13,7 @@ import { Crowd } from "./crowd.ts";
 import { Shades, Shape, Worn, plain } from "./fleet.ts";
 import type { Net } from "./net.ts";
 import { KINDS, Traffic } from "./traffic.ts";
+import { streetFleet } from "./street-budget.ts";
 import { Trains } from "./trains.ts";
 
 type N = any;
@@ -65,13 +66,14 @@ export class Movers {
     if (any) { this.lenses.instanceMatrix.needsUpdate = true; this.lenses.instanceColor!.needsUpdate = true; }
   }
 
-  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120 } = {}): Promise<Movers> {
+  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120, poolMiB = Infinity } = {}): Promise<Movers> {
     const fixed = store.delivery === "resident";
     const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = fixed && !people ? new THREE.MeshBasicMaterial() : await folkMaterial(base, info.size, info.people, info.paint);
     // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.
     cloth.userData.threeRTRoom = () => Math.ceil(Math.max(16, people * 1.25)); metal.userData.threeRTRoom = (clusters: number) => clusters > 1024 ? cars * 4 : people + cars * 5;
     // A city may have been given without some of the vehicles.
-    const kinds = KINDS.filter(k => pack.index.meshes.some(m => m.name === `body.${k.piece}`));
+    const available = KINDS.filter(k => pack.index.meshes.some(m => m.name === `body.${k.piece}`));
+    const kinds = fixed ? available : streetFleet(available, poolMiB);
     if (!kinds.length && cars) throw new Error("A moving fleet needs at least one vehicle");
     // The pictures of some show each garment by itself: those come in many colours, and so they are most of the crowd.
     const me = new Movers(net, info.people.map(p => ({ ...p, dyed: /_[fm]$/.test(p.name), /* Walkers whose picture is cut into scraps come apart when they are simplified: they stay at home. */ share: /_[fm]$/.test(p.name) ? 1 : /fisher|teacher/.test(p.name) ? 0 : 0.25 })), metal, cloth, cars, people, reach, kinds, fixed ? 108 : undefined), shape = async (p: typeof pack, name: string, near?: () => number, exact?: number) => { const s = await Shape.load(store, p, name, near, exact); me.shapes.push(s); return s; }, spare = new RayGroup(traced), shade = (g: THREE.BufferGeometry, n: number) => { const s = new Shades(g, traced, n); me.group.add(s.mesh); spare.place(g, new THREE.Matrix4()); return s; };
@@ -124,9 +126,9 @@ export class Movers {
   /** The simulation can continue beyond a bounded street without drawing cars on the survey. */
   onRoad?: (x: number, z: number) => boolean;
   visibleCars = 0;
-  /** Foreground bodies and wheels must have reached their current target before entry. */
+  /** The entire fleet needs a usable silhouette. Nearby vehicles also need their current refinements. */
   carsReady(store: VirtualStore, metres: number) {
-    return this.kinds.every(k => [k.body, k.wheel].every(s => s.near > metres || store.atTarget(s.geometry)));
+    return this.kinds.every(k => [k.body, k.wheel].every(s => s.geometry.resident && (s.near > metres || store.atTarget(s.geometry))));
   }
   private drive(eye: THREE.Vector3, dt: number) {
     const { net, m, w } = this;

@@ -11,6 +11,7 @@ import { Shells, RAYS } from "../shade.ts";
 import { Panes, stood, type StreetObjects, STUB } from "../stream.ts";
 import { PLACED_BYTES } from "../placement.ts";
 import { Walls } from "../walls.ts";
+import { canopyShadow } from "../foliage.ts";
 import type { Block, Scene, Surface } from "./data.ts";
 import { skyline } from "./skyline.ts";
 
@@ -68,7 +69,7 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
     const raw = unpackSlice({ record, data: get(key) }, use && ((positions, index) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      g.setIndex(new THREE.BufferAttribute(index, 1));
+      g.setIndex(new THREE.BufferAttribute(record.name.startsWith("leaf.") ? canopyShadow(index) : index, 1));
       use(g);
     }));
     done += raw.length;

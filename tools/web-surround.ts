@@ -22,7 +22,7 @@ export async function surroundings(city: City, p: Place) {
     for (const [r] of b.polygons) gap = Math.min(gap, wallDistance(p.walk, r));
     if (gap < 5) {
       building(near, city, b);
-    } else if (gap < 92 || (gap < 160 && b.height > 0.85 * gap)) {
+    } else if (gap < 150 || (gap < 280 && b.height > 0.30 * gap)) {
       // The same storeys, parapets, materials and night windows as the full
       // city, with real projecting frames on the most visible elevations.
       distant(next, city, b, gap < 45 || b.height > 54);

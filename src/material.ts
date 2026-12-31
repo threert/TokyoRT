@@ -5,6 +5,7 @@ import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMat
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
 import { asphalt } from "./asphalt.ts";
+import { LEAF_METRES, LEAF_TILE, leafCutout } from "./foliage.ts";
 import { mottled, litter, trodden } from "./paving.ts";
 import { weathered, worn } from "./wear.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
@@ -184,11 +185,25 @@ const metres = LAYERS.map(l => l[1]);
 const ALIKE = ["concrete", "concreteWorn", "plaster", "lithin", "granite", "wood", "soil", "gravel"] as const;
 /** The share of a mirror's light that a surface as rough as asphalt keeps. */
 const HOLLOW = 0.3;
-/** Whether there is a leaf at a place of a face that stands for many. */
+let cutout: THREE.DataTexture | undefined;
+function leafTile() {
+  if (!cutout) {
+    cutout = new THREE.DataTexture(leafCutout(), LEAF_TILE, LEAF_TILE, THREE.RedFormat);
+    cutout.wrapS = cutout.wrapT = THREE.RepeatWrapping;
+    cutout.magFilter = THREE.LinearFilter;
+    cutout.minFilter = THREE.LinearMipmapLinearFilter;
+    cutout.generateMipmaps = true;
+    cutout.needsUpdate = true;
+  }
+  return cutout;
+}
+
+/** Project the cutout along a face's dominant axis. Its position stays fixed
+ * in the world as the camera moves. Preserve coverage at a distance. */
 const sprays = (): N => Fn(() => {
   const p: N = positionWorld, x: N = dFdx(p).toVar(), y: N = dFdy(p).toVar(), n: N = abs(cross(x, y)).toVar(), at: N = select(n.y.greaterThan(max(n.x, n.z)), p.xz, select(n.x.greaterThan(n.z), p.zy, p.xy)).toVar(), px: N = min(length(x), length(y));
-  const leaf = (k: number): N => { const g: N = at.div(0.18).add(k * 0.5), c: N = floor(g).mod(509), h: N = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3))).add(k)).mul(43758.5453)), a: N = h.x.mul(6.2832), q: N = fract(g).sub(0.5), u: N = q.x.mul(cos(a)).add(q.y.mul(sin(a))), v: N = q.y.mul(cos(a)).sub(q.x.mul(sin(a))), t: N = u.div(0.52); return abs(v).lessThan(t.mul(t).oneMinus().mul(h.y.mul(0.1).add(0.2))); };
-  return leaf(0).or(leaf(1)).or(interleavedGradientNoise(screenCoordinate.xy as N).lessThan(smoothstep(0.035, 0.07, px)));
+  const sample: N = texture(leafTile(), at.div(LEAF_METRES));
+  return sample.r.greaterThanEqual(smoothstep(0.024, 0.075, px).oneMinus().mul(0.52));
 })();
 
 /** `instanced`: a part of the kit, textured in its own space and coloured by its instance. Else a tile of the city. */
@@ -197,13 +212,25 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
   if (leaves) m.side = THREE.DoubleSide;
   // Others in each frame: what puts the picture together over time makes a mixture of them.
   if (passing) { const share: N = varying(attribute("share", "float"), "vShare"); share.setInterpolation?.("flat", "either"); m.maskNode = interleavedGradientNoise((screenCoordinate.xy as N).add(world.grain.mul(5.588238))).lessThan(share); }
-  // Trees outside of the cells have a tenth of the leaves, each as large as ten: near by it is a spray of small ones.
-  if (leaves && !instanced && !passing) m.maskNode = sprays();
+  // Both the shared street trees and the crowns of distant blocks can
+  // represent many leaves with one triangle. Split them up at walking scale.
+  if (leaves && !passing) m.maskNode = sprays();
   const walls = !instanced && !leaves, surf: N = attribute("surf", "vec4"), carried: N = attribute("paint", "vec4"), piece: N = instanced ? attribute("piece", "vec4") : vec4(1, 1, 1, 0) as N;
   // Not interpolated: between two layers there are others.
   const flat: N = varying(surf.a.mul(255).add(0.5).floor(), "vLayer" + (lamps ? "C" : instanced ? "I" : "T")); flat.setInterpolation?.("flat", "either");
   // The numbers of a wall are one for all of it as well (facade.ts).
   const codes: N | undefined = walls ? varying(wallOf(attribute("uv", "vec2"), carried), "vWall") : undefined; codes?.setInterpolation?.("flat", "either");
+
+  const lightLeaves = (base: N, normal: N, rough: N, cavity: N, ao: N, glow: N) => {
+    const bright: N = world.toSun.mul(0.6).add(vec3(0, 1, 0)), away: N = dot(normal, bright).lessThan(0).and(world.night.lessThan(0.5)).toVar();
+    normal.assign(select(away, normal.negate(), normal)); base.assign(base.mul(select(away, vec3(1.46, 1.4, 0.4), vec3(0.86, 0.87, 0.78)))); rough.assign(select(away, float(1), instanced ? rough : /* Many small ones never mirror the sun all at once. */ max(rough, 0.85)));
+    // And it scatters what it takes in on both sides, so that its light hangs less on how it is turned than a wall's: a crown is a cloud, not a heap of mirrors.
+    normal.assign(normalize(normal.add(normalize(bright).mul(0.75)))); base.mulAssign(1.04);
+    // How much of the sky each spray sees between the others was counted when the tree was made (kit/trees.ts).
+    const open: N = cavity.oneMinus().toVar(); ao.assign(open.mul(0.68).add(0.32));
+    // What the others let through and hand on: rays meet crowns that are closed, and would leave them black inside.
+    glow.addAssign(base.mul(open.mul(3.2).add(0.6)).mul((world.skylight as N).mul(0.06).add((world.sunlight as N).mul(0.014))).mul(vec3(1.08, 1.0, 0.76)).div(Math.PI));
+  };
 
   const shade = Fn(() => {
     const raw: N = int(flat.add(0.5)), tinted: N = raw.greaterThanEqual(128), id: N = raw.sub(select(tinted, 128, 0)).toVar(), facing: N = walls ? id.equal(int(FACADE)).toVar() : bool(false), paint: N = walls ? select(facing, vec4(0.9, 0, 0, 0), carried).toVar() : carried;
@@ -223,6 +250,20 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     const shift: N = instanced ? vec2(piece.w.mul(7.31), piece.w.mul(3.77)) : vec2(0);
     const st: N = vec2(dot(p, T), dot(p, B)).toVar(), dx: N = dFdx(p), dy: N = dFdy(p);
     const gx: N = vec2(dot(dx, T), dot(dx, B)), gy: N = vec2(dot(dy, T), dot(dy, B));
+    // The kit already encodes leaf colour, exposure to the sky and folds.
+    // Keep this overdraw-heavy pass independent of facades and traffic.
+    if (instanced && leaves && !showing.on) {
+      const texel: N = (texture(layers.a, st.add(shift)) as N).depth(int(layer.leaf)).grad(gx, gy).toVar();
+      const tint: N = surf.rgb.pow(2.2).mul(select(tinted, piece.rgb, vec3(1)));
+      const colour: N = tint.mul(texel.rgb.mul(texel.rgb).mul(2.8).add(0.3)).toVar();
+      const base: N = mix(vec3(dot(colour, vec3(0.25, 0.68, 0.07))), colour, 1.1).max(0.002).mul(vec3(1.15, 1.07, 0.94)).toVar();
+      const wet: N = world.wet.mul(nw.y.max(0).mul(0.75).add(0.25));
+      base.mulAssign(paint.g.mul(-0.4).add(1).mul(wet.mul(-0.38).add(1)));
+      const normal: N = nw.toVar(), rough: N = paint.r.max(0.74).mul(wet.mul(-0.45).add(1)).toVar();
+      const ao: N = float(1).toVar(), glow: N = vec3(0).toVar();
+      lightLeaves(base, normal, rough, paint.g, ao, glow);
+      return Surface(vec4(base, ao), vec4(glow, rough), vec4(normal, 0));
+    }
     const tex: N = walls ? select(facing, stuff(codes), (min as N)(id, int(LAYERS.length - 1))).toVar() : (min as N)(id, int(LAYERS.length - 1)).toVar(); if (walls) paint.x.assign(select(facing.and(tex.equal(int(layer.paint))), float(0.55), paint.x));
     let size: N = float(1);
     metres.forEach((s, i) => { if (s !== 1) size = select(tex.equal(int(i)), float(s), size); });
@@ -527,17 +568,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
         If(max(q.x, q.y).lessThan(1.6).and(abs(positionWorld.y.sub(c.z)).lessThan(0.9)), () => { const d: N = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(0.12), H: N = float(1.35), seen: N = select(d.lessThan(0), float(0.03).div(d.mul(d).add(0.06)), float(0.5).add(d.div(sqrt(d.mul(d).add(H.mul(H)))).mul(0.5))); open.assign(min(open, mix(float(1), seen, (c.w as N).mul(smoothstep(1.6, 0.3, d))))); });
       }); /* Rays find the most of it once they have settled: this is for the rest. */ ao.mulAssign((open.mul(0.96).add(0.04) as N).pow(0.55));
     });
-    // A leaf is thin: from the side away from the light it shows what falls on the other, greener and yellower for the way through.
-    if (leaves) {
-      const bright: N = world.toSun.mul(0.6).add(vec3(0, 1, 0)), away: N = dot(normal, bright).lessThan(0).and(world.night.lessThan(0.5)).toVar();
-      normal.assign(select(away, normal.negate(), normal)); base.assign(base.mul(select(away, vec3(1.46, 1.4, 0.4), vec3(0.86, 0.87, 0.78)))); rough.assign(select(away, float(1), instanced ? rough : /* Many small ones never mirror the sun all at once. */ max(rough, 0.85)));
-      // And it scatters what it takes in on both sides, so that its light hangs less on how it is turned than a wall's: a crown is a cloud, not a heap of mirrors.
-      normal.assign(normalize(normal.add(normalize(bright).mul(0.75)))); base.mulAssign(1.04);
-      // How much of the sky each spray sees between the others was counted when the tree was made (kit/trees.ts).
-      const open: N = cavity.oneMinus().toVar(); ao.assign(open.mul(0.68).add(0.32));
-      // What the others let through and hand on: rays meet crowns that are closed, and would leave them black inside.
-      glow.addAssign(base.mul(open.mul(3.2).add(0.6)).mul((world.skylight as N).mul(0.06).add((world.sunlight as N).mul(0.014))).mul(vec3(1.08, 1.0, 0.76)).div(Math.PI));
-    }
+    if (leaves) lightLeaves(base, normal, rough, cavity, ao, glow);
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }
     if (showing.on) If((showing.now as N).add(showing.next).greaterThan(0), () => { const { tint: t, is } = shown(base, instanced ? float(0) : attribute("span", "float")); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); });

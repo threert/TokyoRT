@@ -5,6 +5,7 @@ import { lines } from "./lines.ts";
 import { crossings } from "./city/crossings.ts";
 import { City, ISLAND, ROAD, STEP, WALK } from "./city/data.ts";
 import { highways } from "./city/highway.ts";
+import { packGrades } from "../src/survey.ts";
 
 const [tiles, out = "city"] = process.argv.slice(2), city = new City(tiles); city.number();
 const r = city.rasterize(), w = r.w >> 1, h = r.h >> 1;
@@ -34,11 +35,36 @@ void ISLAND;
 // The files may be shared with another city (hard links): they are made anew, not written into.
 const write = (name: string, data: Uint8Array | string) => { rmSync(join(out, name), { force: true }); writeFileSync(join(out, name), data); };
 // How high whatever stands there is, every two metres, in metres over the ground: for the eye's adaptation and for flying.
-const tw = r.w >> 2, th = r.h >> 2, tops = new Uint8Array(tw * th); for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) { let t = 0; for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2]]) t = Math.max(t, r.top[(j * 4 + b) * r.w + i * 4 + a] / 10); const x = r.x0 + (i + 0.5) * STEP * 4, z = r.z0 + (j + 0.5) * STEP * 4; tops[j * tw + i] = t ? Math.min(255, Math.max(1, Math.round(t - city.ground(x, z)))) : 0; }
+// Rain samples this as one texture. Aggregate over a larger footprint for
+// wide surveys so the roof mask fits devices with an 8192 px limit.
+const spacing = Math.max(2, Math.ceil(Math.max(w, h) / 8192));
+const tw = Math.ceil(w / spacing), th = Math.ceil(h / spacing), tops = new Uint8Array(tw * th);
+for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
+  let t = 0;
+  for (let z = j * spacing; z < Math.min(h, (j + 1) * spacing); z++)
+    for (let x = i * spacing; x < Math.min(w, (i + 1) * spacing); x++)
+      t = Math.max(t, r.top[2 * (z * r.w + x)] / 10);
+  const x = r.x0 + (i + 0.5) * spacing, z = r.z0 + (j + 0.5) * spacing;
+  tops[j * tw + i] = t ? Math.min(255, Math.max(1, Math.round(t - city.ground(x, z)))) : 0;
+}
 write("tops.bin", tops);
 // The ground that everybody goes on is the one that the streets were laid on, not the survey's: under a railway that is the street, not
 // the bank.
-const { heights } = city;
-write("walk.bin", map); write("terrain.bin", new Uint8Array(heights.buffer, heights.byteOffset, heights.byteLength));
-write("net.json", JSON.stringify({ nodes, signals: lit, edges: [...edges, ...motor], rails: lines(tiles), terrain: city.manifest.terrain, walk: { x0: r.x0, z0: r.z0, w, h }, tops: { x0: r.x0, z0: r.z0, w: tw, h: th, step: STEP * 4 } }));
+const surveys = city.terrains;
+let samples = 0;
+const terrains = surveys.map(({ heights, ...grid }) => {
+  const offset = samples;
+  samples += heights.length;
+  return { ...grid, offset };
+});
+write("walk.bin", map);
+write("terrain.bin", Buffer.concat(surveys.map(({ heights }) => Buffer.from(heights.buffer, heights.byteOffset, heights.byteLength))));
+const grades = packGrades(r.lands!.map(l => l.steps!));
+if (grades.length) write("grades.bin", grades);
+write("net.json", JSON.stringify({
+  nodes, signals: lit, edges: [...edges, ...motor], rails: lines(tiles), terrain: city.manifest.terrain,
+  grades: grades.length / 12 || undefined,
+  terrains: terrains.length === 1 ? undefined : terrains,
+  walk: { x0: r.x0, z0: r.z0, w, h }, tops: { x0: r.x0, z0: r.z0, w: tw, h: th, step: spacing }
+}));
 const count = [0, 0, 0, 0]; for (const v of map) count[v]++; console.log(`${edges.length} edges, ${motor.length} of expressways, ${lit.length} nodes with lights, ${posts.length} posts added, ${JSON.stringify(count)} m² by kind`);

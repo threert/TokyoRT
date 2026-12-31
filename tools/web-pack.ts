@@ -3,6 +3,7 @@
 // node tools/web-pack.ts --native <city> <out> [--without tesla,crown]
 // Ship only redistributable assets. Pair this output with web-deflate.ts.
 import { atlasBytes, atlasPart, type AtlasParts } from "../src/atlas.ts";
+import { packWalk, terrainSamples } from "../src/survey.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { constants, brotliCompress } from "node:zlib";
@@ -30,22 +31,42 @@ function half(a: Uint8Array, size: number, count: number): Uint8Array {
 
 // A page has to know before it goes somewhere whether there is a street to stand in, or a city to be seen from the air only.
 const world = json("world.json"), index = read("index.bin"); world.detail = world.quarters.flatMap((q: any) => q.at ? JSON.parse(index.subarray(q.at[0], q.at[0] + q.at[1]).toString()).cells.flatMap((c: any) => [c.x, c.z]) : []); whole("world.json", world);
-// The height of the ground to a centimetre: that packs to a third of what the numbers as they are do.
-const net = json("net.json"), high = read("terrain.bin"), metres = new Float32Array(high.buffer.slice(high.byteOffset, high.byteOffset + high.length)), least = metres.reduce((a, b) => Math.min(a, b)); if (metres.length !== net.terrain.w * net.terrain.h) throw new Error("terrain.bin is not in metres");
-if (native) { whole("net.json", net); whole("terrain.bin", high); }
-else { net.terrain.min = least; net.terrain.max = least + 655.35; whole("net.json", net); whole("terrain.bin", new Uint8Array(Uint16Array.from(metres, v => Math.round((v - least) * 100)).buffer)); }
-for (const name of ["kit.json", "screens.json", "flow.json", "walk.bin", "tops.bin", "ground.bin", "horizon.bin", "flow.bin"]) whole(name, name.endsWith(".json") ? json(name) : read(name));
+const net = json("net.json"), high = read("terrain.bin");
+if (high.length !== terrainSamples(net) * 4) throw new Error("terrain.bin is not in metres");
+const span = 8 * 2 ** 20;
+function split(parts: AtlasParts, name: string, data: Uint8Array) {
+  parts.sizes[name] = data.length;
+  for (let i = 0; i < data.length; i += span) whole(atlasPart(name, i / span), data.subarray(i, i + span));
+}
+if (native) {
+  const parts: AtlasParts = { span, sizes: {} };
+  const walk = read("walk.bin"), tops = read("tops.bin");
+  if (walk.length !== net.walk.w * net.walk.h || tops.length !== net.tops.w * net.tops.h) throw new Error("Wrong survey grid size");
+  split(parts, "terrain.bin", high);
+  if (net.grades) split(parts, "grades.bin", read("grades.bin"));
+  split(parts, "walk.bin", packWalk(walk));
+  split(parts, "tops.bin", tops);
+  whole("net.json", { ...net, walkBits: 2, parts });
+} else {
+  if (net.terrains) throw new Error("Multi-survey cities require --native");
+  delete net.grades;
+  // The legacy archive records the ground to a centimetre.
+  const metres = new Float32Array(high.buffer.slice(high.byteOffset, high.byteOffset + high.length)), least = metres.reduce((a, b) => Math.min(a, b));
+  net.terrain.min = least; net.terrain.max = least + 655.35;
+  whole("net.json", net);
+  whole("terrain.bin", new Uint8Array(Uint16Array.from(metres, v => Math.round((v - least) * 100)).buffer));
+  for (const name of ["walk.bin", "tops.bin"]) whole(name, read(name));
+}
+for (const name of ["kit.json", "screens.json", "flow.json", "ground.bin", "horizon.bin", "flow.bin"]) whole(name, name.endsWith(".json") ? json(name) : read(name));
 const layers = json("layers.json"), signs = json("signs.json"), n = layers.layers.length;
 if (native) {
   // The normal map was baked uncompressed. Keep it that way. When BC7
   // isn't supported the client reads the RGBA files at the same resolution.
-  const span = 8 * 2 ** 20;
   function atlas(name: string, count: number, size: number, packed: boolean, parts: AtlasParts) {
     const raw = (ext: "bin" | "bc7", data: Uint8Array) => {
       const key = name + "." + ext;
       if (data.length !== atlasBytes(size, count, ext === "bc7")) throw new Error("Unexpected atlas length " + key);
-      parts.sizes[key] = data.length;
-      for (let i = 0; i < data.length; i += span) whole(atlasPart(key, i / span), data.subarray(i, i + span));
+      split(parts, key, data);
     };
     const blocks = packed ? read(name + ".bc7") : undefined;
     if (blocks) raw("bc7", blocks);

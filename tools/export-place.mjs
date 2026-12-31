@@ -34,7 +34,8 @@ function part(name, offset, length) {
 }
 const z0 = 3340;
 const data = name => Uint8Array.from(read(name + ".bin")).buffer;
-const net = Net.from(json("net"), data("terrain"), data("walk"), data("tops"));
+const network = json("net");
+const net = Net.from(network, data("terrain"), data("walk"), data("tops"), network.grades ? data("grades") : undefined);
 out.ground(0.25, (x,z) => net.height(x,z+z0) + (net.kind(x,z+z0) === 1 ? 0.15 : 0));
 const size = 512, textures = new Map();
 function texture(key) {
