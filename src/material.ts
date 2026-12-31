@@ -10,6 +10,7 @@ import { weathered, worn } from "./wear.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
 import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
+import { atlasBytes, readAtlas, type AtlasParts } from "./atlas.ts";
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
 
@@ -22,11 +23,20 @@ export const can = { /** Read BC7. Phones do not. */ bc7: true, /** Begin with p
 const larger: (() => Promise<void>)[] = [];
 export async function sharpen(calm: () => Promise<void>) { for (const f of larger.splice(0)) { await calm(); await f().catch(e => console.warn(e)); } }
 /** Pictures of one size as an array: BC7 with its mips if they are packed so (bc7.ts), or plain, a byte to a channel; `plain`: their size there. */
-async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size): Promise<THREE.DataArrayTexture> {
+async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size, parts?: AtlasParts): Promise<THREE.DataArrayTexture> {
   if (packed && !can.bc7) { packed = false; size = plain; }
   const read = async (r: Response) => new Uint8Array(await r.arrayBuffer()), smaller = (bytes: Uint8Array, from: number) => { const mips: { data: Uint8Array; width: number; height: number }[] = []; for (let s = from, at = 0; s >= 4; at += s * s * layers, s /= 2) mips.push({ data: bytes.subarray(at, at + s * s * layers), width: s, height: s }); return mips; };
-  const small = packed && can.small ? await fetch(`${url}-small.bc7`).then(r => r.ok ? read(r) : undefined) : undefined, full = size, whole = async (priority: "auto" | "low" = "auto") => read(await fetch(`${url}.${packed ? "bc7" : "bin"}`, { priority })); if (small) size /= 2;
+  const small = !parts && packed && can.small ? await fetch(`${url}-small.bc7`).then(r => r.ok ? read(r) : undefined) : undefined, full = size, whole = async (priority: "auto" | "low" = "auto") => {
+    const path = url + (packed ? ".bc7" : ".bin");
+    const expected = atlasBytes(full, layers, packed);
+    if (parts) return readAtlas(path, parts, expected);
+    const r = await fetch(path, { priority });
+    if (!r.ok) throw new Error("Cannot load texture " + path);
+    return read(r);
+  };
+  if (small) size /= 2;
   const bytes = small ?? await whole(), mips = packed ? smaller(bytes, size) : [];
+  if (bytes.byteLength !== atlasBytes(size, layers, packed)) throw new Error("Incomplete atlas " + url);
   const t = packed ? new THREE.CompressedArrayTexture(mips as any, size, size, layers, THREE.RGBA_BPTC_Format as any, THREE.UnsignedByteType) as unknown as THREE.DataArrayTexture : new THREE.DataArrayTexture(bytes, size, size, layers);
   if (!packed) { t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; }
   t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = !packed; t.anisotropy = 8; t.needsUpdate = true;
@@ -35,8 +45,8 @@ async function pictures(url: string, size: number, layers: number, packed: boole
 }
 /** The pictures of signs.ts as one array texture. */
 export async function loadSigns(base: string): Promise<THREE.DataArrayTexture> {
-  const { size, layers, packed, plain } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number };
-  return pictures(`${base}/signs`, size, layers, !!packed, plain);
+  const { size, layers, packed, plain, parts } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number; parts?: AtlasParts };
+  return pictures(`${base}/signs`, size, layers, !!packed, plain, parts);
 }
 /** What a ray sees of the city: its colour, and the light of its lamps, which is in the first of its texture coordinates: those cost a
  *  quarter of what an attribute of its own does. */
@@ -66,8 +76,8 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
 }
 
 export async function loadLayers(base: string): Promise<Layers> {
-  const { size, layers, packed = [], plain } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[]; plain?: number };
-  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
+  const { size, layers, packed = [], plain, parts } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[]; plain?: number; parts?: AtlasParts };
+  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain, parts); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
   return { a, b };
 }
 
@@ -131,7 +141,10 @@ const land: N = texture(new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RG
 export const ground = (p: N): N => land.sample(p.xz.sub(region.xy).div(region.zw)).level(0).xy;
 /** Before the first picture. */
 export async function loadGround(base: string): Promise<void> {
-  const r = await fetch(`${base}/ground.bin`).catch(() => undefined); if (!r?.ok) return; const b = await r.arrayBuffer(), [w, h, x, z, m] = new Int32Array(b, 0, 5), t = new THREE.DataTexture(new Uint16Array(b, 20), w, h, THREE.RGFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; land.value = t; region.value.set(x, z, w * m, h * m);
+  const r = await fetch(`${base}/ground.bin`).catch(() => undefined); if (r?.ok) setGround(await r.arrayBuffer());
+}
+export function setGround(b: ArrayBuffer) {
+  const [w, h, x, z, m] = new Int32Array(b, 0, 5), t = new THREE.DataTexture(new Uint16Array(b, 20), w, h, THREE.RGFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; land.value = t; region.value.set(x, z, w * m, h * m);
 }
 
 /** `world.haze` is given at angles from the sun over the ground that grow with this power of their number. */

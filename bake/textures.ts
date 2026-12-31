@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
+import { writeSheet } from "./web-atlas.ts";
 import { bc7 } from "./bc7.ts";
 import { LAYERS, type Layer } from "./layers.ts";
 
@@ -139,8 +140,14 @@ for (const [l, [name]] of LAYERS.entries()) {
 }
 // New files: the old ones may be linked from other directories.
 for (const f of ["layers-a.bin", "layers-b.bin", "layers-a.bc7", "layers.json"]) rmSync(join(out, f), { force: true });
-writeFileSync(join(out, "layers-a.bin"), a); writeFileSync(join(out, "layers-b.bin"), b);
-// Colours go to the GPU packed; slopes and roughness have nothing to do with each other, and one line through them says neither.
-writeFileSync(join(out, "layers-a.bc7"), (await bc7(a, S, LAYERS.length)).bin);
-writeFileSync(join(out, "layers.json"), JSON.stringify({ size: S, layers: LAYERS.map(l => l[0]), metres: LAYERS.map(l => l[1]), packed: ["a"] }));
-if (!only.length) await sharp({ create: { width: 7 * 256, height: Math.ceil(LAYERS.length / 7) * 512, channels: 3, background: "#000" } }).composite(thumbs).jpeg().toFile(join(out, "layers.jpg"));
+const preview = existsSync(join(out, "preview-only.json"));
+if (preview) {
+  await writeSheet(out, "layers-a", S, LAYERS.length, a);
+  await writeSheet(out, "layers-b", S, LAYERS.length, b);
+} else {
+  writeFileSync(join(out, "layers-a.bin"), a); writeFileSync(join(out, "layers-b.bin"), b);
+  // Colours go to the GPU packed; slopes and roughness have nothing to do with each other, and one line through them says neither.
+  writeFileSync(join(out, "layers-a.bc7"), (await bc7(a, S, LAYERS.length)).bin);
+}
+writeFileSync(join(out, "layers.json"), JSON.stringify({ size: S, layers: LAYERS.map(l => l[0]), metres: LAYERS.map(l => l[1]), packed: preview ? [] : ["a"] }));
+if (!preview && !only.length) await sharp({ create: { width: 7 * 256, height: Math.ceil(LAYERS.length / 7) * 512, channels: 3, background: "#000" } }).composite(thumbs).jpeg().toFile(join(out, "layers.jpg"));

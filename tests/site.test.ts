@@ -31,4 +31,4 @@ test("the files of the package come as they are: no redirect, nothing put into t
   for (const f of ["index.html", "game.js"]) { const r = await get(`/threert/v1/${f}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control")!, /no-transform/); }
   assert.deepEqual(asked, ["/threert/v1/", "/threert/v1/game.js"]);
 });
-test("the page for the app is made from that for a browser", () => assert.equal(readFileSync(PAGE, "utf8").replaceAll("\r\n", "\n"), page(), "run: node tools/web.ts page"));
+test("the native page is self-contained and current", () => assert.equal(readFileSync(PAGE, "utf8").replaceAll("\r\n", "\n"), page(), "run: node tools/web.ts page"));

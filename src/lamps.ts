@@ -1,7 +1,7 @@
 // Lights that light: the street lamps nearest to the eye, and the headlights of the nearest cars. All others only glow.
 import { hypot } from "./hypot.ts";
 import * as THREE from "three/webgpu";
-import type { CityStream } from "./stream.ts";
+import type { StreetObjects } from "./stream.ts";
 import type { Traffic } from "./traffic.ts";
 import { world } from "./material.ts";
 
@@ -16,13 +16,13 @@ export class Lamps {
     for (let i = 0; i < street; i++) this.street.push({ light: spot(1.25, 34, 0xffffff), on: 0 });
     for (let i = 0; i < beams; i++) this.beams.push({ light: spot(0.42, 32, 0xfff1dc), car: -1, on: 0 });
   }
-  private find(city: CityStream) {
+  private find(city: StreetObjects) {
     this.loaded = city.loaded; const was = this.street.map(s => s.post), posts: Post[] = [];
     const add = (piece: string, up: number, out: number, warm: boolean, power: number, reach: number) => city.each(piece, (x, y, z, turn, sx) => { const at = new THREE.Vector3(x + Math.sin(turn) * out * sx, y + up * sx, z + Math.cos(turn) * out * sx); posts.push(was.find(p => p && p.at.distanceToSquared(at) < 0.01) ?? { at, dusk: 0.05 + 0.4 * Math.abs(Math.sin(at.x * 12.9898 + at.z * 78.233) * 43758.5453 % 1), warm, power, reach, light: -1 }); });
     add("road.light", 8.22, 2.12, false, 105, 36); add("road.lamp", 3.9, 0, true, 28, 22); add("lamp.pole", 0.08, 0.79, false, 30, 22); this.posts = posts;
     this.street.forEach(s => { if (s.post && !posts.includes(s.post)) { s.post.light = -1; s.post = undefined; } });
   }
-  update(camera: THREE.Camera, dt: number, city: CityStream, traffic?: Traffic, height?: (x: number, z: number) => number) {
+  update(camera: THREE.Camera, dt: number, city: StreetObjects, traffic?: Traffic, height?: (x: number, z: number) => number) {
     const night = world.night.value, eye = camera.position; if (night < 0.02) { if (this.dark) return; } this.dark = night < 0.02;
     if (city.loaded !== this.loaded) this.find(city);
     if (--this.wait <= 0) {

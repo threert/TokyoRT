@@ -7,6 +7,7 @@ export const AREAS: Record<string, Area> = {
 };
 /** Cells of 64 m, from the first to the last in x and in z. The first is even and the last odd: four cells take the place of one block. */
 export const PARTS: Record<string, { boxes: Box[]; about: string }> = {
+  preview: { boxes: [[-4, 50, 3, 53], [6, 34, 9, 37]], about: "Shibuya and Harajuku for the selectable Web walks" },
   bridge: { boxes: [[0, 50, 3, 53]], about: "16 cells round the railway bridge at Shibuya" },
   street: { boxes: [[-2, 32, 7, 33], [-4, 34, 9, 45], [-6, 46, 9, 47], [-8, 48, 9, 53], [-6, 54, 9, 55], [-6, 56, 7, 57], [-2, 58, 3, 59]], about: "400 cells from Shibuya to Harajuku, 1.6 km²: those of the film" },
 };

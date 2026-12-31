@@ -75,7 +75,26 @@ Start with `npm run play`. Try `G` for the climb, then `F` to explore and `R` to
 | Change the light and weather | `T` to run the clock · `N` for the next preset · `[` and `]` to adjust the hour · `R` for weather |
 | Show statistics or help | `H` or `K` |
 
-Gamepads also work. The [WebGPU browser client](docs/DEVELOPMENT.md#browser-build) uses the same city data with a different lighting and streaming budget.
+Gamepads also work.
+
+### Browser preview
+
+The browser opens one street at a time. Walk, turn, change the weather and watch traffic with all the selected geometry already in GPU memory. The streets continue past the walking boundary and distant districts become outlines. Open ThreeRT for continuous travel, flight and supported ray tracing.
+
+After setup and data preparation, run `npm run preview:bake`, `npm run preview:build` and `npm run preview`. The [browser guide](docs/DEVELOPMENT.md#browser-build) covers the four street links, small exports, camera captures and local checks.
+
+### Share a district in Places
+
+[place.json](place.json) describes two Shibuya walks, a wider flight area, evening lights and a ring course. It belongs to the optional [Places](https://github.com/threert/Places) collection. TokyoRT keeps its own city renderer and can run independently.
+
+After setup and data preparation, use a native bake covering the crossing and bridge. The exporter needs 20 detailed cells, the self-contained `city/kit.bin` and the source survey tiles. The standard 16-cell bridge alone misses part of the crossing. The bake rounds the selection out to whole blocks.
+
+```sh
+npm run bake -- shibuya -2,50,2,53
+node tools/export-place.mjs /path/to/Places
+```
+
+Supply `out/place/` to the collection publisher for validation. The export uses the Places author kit. The location is an approximate map anchor, with local Y in metres relative to the scene datum. The zero elevation is a local reference. The player uses the exported ground for walking.
 
 ## Sources and license
 

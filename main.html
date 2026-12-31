@@ -49,6 +49,9 @@
     #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0c0e10; pointer-events: none; }
     #wait b { font-size: 34px; font-weight: 600; margin-bottom: 8px; }
     #wait span { opacity: 0.7; }
+    #bar-of { display: block; width: min(320px, 60vw); height: 3px; margin: 18px 0 10px; background: #ffffff26; overflow: hidden; }
+    #bar-of i { display: block; height: 100%; width: 0; background: #f3ae65; transition: width .2s; }
+    #got { opacity: .7; font-variant-numeric: tabular-nums; min-height: 1.5em; }
   </style>
 </head>
 <body>
@@ -80,7 +83,7 @@ C follow the nearest car    V flight round the city
 1 – 9, 0 ten places    K hide these keys
 T let time run    N next time of day    [ ] set it
 R weather    H numbers</div>
-  <div id="wait"><b>Tokyo</b><span>Loading</span></div>
+  <div id="wait" role="status"><b>Tokyo</b><span>Loading</span><i id="bar-of"><i></i></i><small id="got"></small></div>
   <div id="credits">© MLIT Project PLATEAU · Geospatial Information Authority of Japan · © OpenStreetMap contributors</div>
 </body>
 </html>

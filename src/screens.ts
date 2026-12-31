@@ -19,7 +19,11 @@ function picture(signs: THREE.DataArrayTexture, at: N, st: N, dx: N, dy: N): N {
   const now: N = one(select(changes.greaterThan(0.5), n, 0), k.mul(changes)), next: N = one(n.add(1), k.sub(1).mul(changes)); return mix(now, next, step(st.x, going.mul(1.02).sub(0.01)).mul(changes));
 }
 export async function screens(base: string, signs: THREE.DataArrayTexture): Promise<THREE.Group | undefined> {
-  const r = await fetch(`${base}/screens.json`).catch(() => undefined); if (!r?.ok) return undefined; const rows = await r.json() as Row[], group = new THREE.Group(), squares = new Map<string, Row[]>();
+  const r = await fetch(`${base}/screens.json`).catch(() => undefined); if (!r?.ok) return undefined;
+  return screenGroup(await r.json() as Row[], signs);
+}
+export function screenGroup(rows: Row[], signs: THREE.DataArrayTexture) {
+  const group = new THREE.Group(), squares = new Map<string, Row[]>();
   for (const q of rows) { const k = `${Math.floor(q[0] / SQUARE)}_${Math.floor(q[2] / SQUARE)}`, l = squares.get(k); if (l) l.push(q); else squares.set(k, [q]); }
   const m = new THREE.MeshStandardNodeMaterial(), at: N = varying(attribute("board", "vec4"), "vBoard"), face: N = at.w.greaterThan(0.5);
   const shown: N = (Fn as N)(() => { const st: N = uv(), dx: N = dFdx(st), dy: N = dFdy(st), c: N = vec3(0.045, 0.047, 0.05).toVar(); If(face, () => { c.assign(picture(signs, at, st, dx, dy)); }); return c; })().toVar(), screen: N = step(at.y, 0.5);

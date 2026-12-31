@@ -1,54 +1,189 @@
-:root { color-scheme: dark; --ink: #f4f3ef; --glass: #0c1016c4; --rule: #ffffff24; --accent: #ffb454 }
-* { box-sizing: border-box; margin: 0 }
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none }
-body { background: #0b0e12; color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-font-smoothing: antialiased }
-canvas { position: fixed; inset: 0; touch-action: none; outline: 0; transition: filter .7s }
-/* The first of a place that comes over the line is shards on a plain. */
-.arriving canvas { filter: blur(10px) saturate(.8) brightness(.9) }
-a { color: inherit }
-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
-[hidden] { display: none !important }
-#home { position: fixed; left: max(22px, env(safe-area-inset-left)); top: 18px; display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 640; letter-spacing: -.03em; text-decoration: none; text-shadow: 0 1px 8px #000a }
-#app { position: fixed; right: max(20px, env(safe-area-inset-right)); top: 14px; z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--accent); color: #17130c; box-shadow: 0 4px 18px #0007 }
-#app img { filter: brightness(0) } #app b { font-weight: 640 } #app small { font-size: 12px; font-weight: 550; opacity: .72 }
-#app:hover, #app[aria-expanded=true] { filter: brightness(1.08) }
-#native { background: #0d1117f2; right: max(20px, env(safe-area-inset-right)); top: 62px; z-index: 4; width: min(380px, calc(100vw - 40px)); max-height: calc(100vh - 80px); overflow: auto; padding: 0 0 18px; touch-action: pan-y }
-#native > :not(figure) { margin-inline: 18px } #native h2 { font-size: 17px; font-weight: 640; margin-top: 14px } #native p { opacity: .84; margin-top: 6px }
-#native figure { position: relative } #native figure img { display: block; width: 100%; height: auto } #native figcaption { position: absolute; left: 12px; bottom: 10px; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 10px; background: #0c1016c4 }
-.ways { margin-top: 14px } .ways .dk { --dk-accent: var(--accent); font-size: 13px } .ways .dk-btn { min-height: 38px; padding: 6px 15px; border-radius: 20px } .ways .dk-note { opacity: .7 }
-#place { position: fixed; left: max(24px, env(safe-area-inset-left)); bottom: 42px; pointer-events: none; text-shadow: 0 1px 10px #000c }
-#place b { display: block; font-size: 22px; font-weight: 600; line-height: 1.25 }
-#place span { opacity: .85; font-variant-numeric: tabular-nums }
-#stats { position: fixed; left: 24px; top: 54px; padding: 10px 14px; border-radius: 10px; background: var(--glass); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none }
-#bar { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: 38px; display: flex; gap: 2px; padding: 4px; border-radius: 24px; background: var(--glass); border: 1px solid var(--rule) }
-#bar button { padding: 8px 14px; border-radius: 20px; font-size: 13px; font-weight: 550; white-space: nowrap }
-#bar button:hover, #bar button[aria-expanded=true] { background: #ffffff1f }
-.panel { position: fixed; border-radius: 16px; background: #0c1016eb; border: 1px solid var(--rule) }
-#help { right: max(20px, env(safe-area-inset-right)); bottom: 92px; width: min(430px, calc(100vw - 40px)); max-height: calc(100vh - 150px); overflow: auto; padding: 16px 18px; touch-action: pan-y }
-#places { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-bottom: 12px }
-#places button { text-align: left; padding: 7px 8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#places button:hover { background: #ffffff1f }
-#places small { opacity: .55; margin-right: 8px; font-variant-numeric: tabular-nums }
-dl { display: grid; grid-template-columns: auto 1fr; font-size: 13px }
-dt, dd { padding: 5px 0; border-top: 1px solid #ffffff17 }
-dt { padding-right: 18px; font-weight: 600; white-space: nowrap }
-dd { opacity: .8 }
-#stick { position: fixed; left: -56px; top: -56px; width: 112px; height: 112px; border-radius: 50%; border: 1px solid #ffffff5c; background: #0c101640; pointer-events: none; display: none }
-#stick i { position: absolute; left: 34px; top: 34px; width: 44px; height: 44px; border-radius: 50%; background: #ffffffa8 }
-#credits { position: fixed; left: 0; right: 0; bottom: 8px; padding: 0 24px; text-align: center; font-size: 11px; opacity: .62; text-shadow: 0 1px 5px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-#wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: linear-gradient(#0b0e12a8, #0b0e12e0), url(/media/shibuya-1280.webp) center / cover #0b0e12; pointer-events: none }
-#wait b { font: 400 clamp(48px, 9vw, 92px)/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: -.05em; margin-bottom: 18px }
-#wait span { opacity: .85 }
-#bar-of { display: block; width: min(320px, 60vw); height: 3px; margin: 18px 0 10px; border-radius: 2px; background: #ffffff26; overflow: hidden }
-#bar-of i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s }
-#got { opacity: .6; font-variant-numeric: tabular-nums; min-height: 1.5em }
-.aside { pointer-events: auto; margin-top: 38px; padding-top: 22px; border-top: 1px solid #ffffff24; width: min(420px, 86vw) } .aside p { opacity: .85 } .aside .dk-cta { justify-content: center } .aside .dk-steps { text-align: left }
-#sorry { inset: 0; margin: auto; width: min(440px, calc(100vw - 40px)); height: fit-content; padding: 26px 28px }
-#sorry b { font-size: 20px; display: block; margin-bottom: 8px }
-#sorry p { opacity: .85; margin-top: 8px }
-@media (max-height: 480px) { #native figure { display: none } #native h2 { margin-top: 18px } }
-@media (max-width: 860px), (max-height: 480px) {
-  #app small { display: none } #native { top: 60px; max-height: calc(100vh - 68px) } #place { bottom: auto; top: 56px } #place b { font-size: 17px } #stats { top: 104px; font-size: 10px }
-  #bar { bottom: 30px; right: 12px; max-width: calc(100vw - 24px) } #bar button { padding: 9px 11px; font-size: 12px } #help { bottom: 84px; right: 12px; max-height: calc(100vh - 110px) }
+:root {
+  color-scheme: dark;
+  --ink: #f8f6f1;
+  --accent: #ffb454;
+  --panel: #101317ea;
+  --line: #ffffff29;
+  --gap: clamp(16px, 3vw, 48px);
+  --left: max(var(--gap), env(safe-area-inset-left));
+  --right: max(var(--gap), env(safe-area-inset-right));
+  --top: max(22px, env(safe-area-inset-top));
+  --bottom: max(10px, env(safe-area-inset-bottom));
+  background: #101316;
+  font: 15px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "PingFang SC", sans-serif;
+  color: var(--ink);
 }
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none }
+body { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent }
+a, button { font: inherit; color: inherit; text-decoration: none; touch-action: manipulation }
+button { border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 15px; min-height: 42px; font-weight: 560; font-size: 14px; border-radius: 24px; white-space: nowrap }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+button:hover, #stops a:hover { background: #ffffff21 }
+button:focus-visible, a:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+.primary, .actions .primary { border: 0; background: var(--accent); color: #22190e; font-weight: 670 }
+.primary:hover, .actions .primary:hover { background: #ffc580 }
+canvas, #cover, #poster, #cover::after, #hud { position: fixed; inset: 0; width: 100%; height: 100% }
+canvas { outline: 0; touch-action: none; cursor: grab }
+canvas:active { cursor: grabbing }
+#cover { z-index: 1; background: #101316; transition: opacity .42s, visibility .42s }
+#poster { object-fit: cover; object-position: center 55% }
+#cover::after { content: ""; background: linear-gradient(180deg, #090e15a3, transparent 32%, #090b11de 99%), linear-gradient(65deg, #101318e6 3%, transparent 80%); pointer-events: none }
+[data-mode="ready"] #cover, [data-mode="panorama"] #cover { opacity: 0; visibility: hidden; pointer-events: none }
+/* Cross-fade the street only. Keep the loading and walking controls mutually exclusive. */
+:is([data-mode="ready"],[data-mode="panorama"]) #cover main { visibility: hidden }
+header { position: fixed; z-index: 3; inset: 0 0 auto; padding: var(--top) var(--right) 50px var(--left); display: flex; align-items: center; gap: 21px; background: linear-gradient(#050b1366, transparent); pointer-events: none }
+header > * { pointer-events: auto }
+#home { display: inline-flex; gap: 9px; align-items: center; color: #fff; font-weight: 680; letter-spacing: -.04em; text-shadow: 0 1px 8px #0006; font-size: 21px }
+#app { margin-left: auto; padding: 0 19px; box-shadow: 0 3px 15px #0002 }
+#app svg { width: 14px }
+#bootFailure { display: none }
+[data-start="failed"] #bootFailure { display: block }
+[data-start="failed"] :is(header button, #loading, main .actions) { display: none }
+@media (scripting: none) { header button, #loading, main .actions { display: none } }
+noscript a, #bootFailure a { color: var(--accent); text-decoration: underline }
+#badge, nav, #edge, #hint, #stats { background: var(--panel); border: 1px solid var(--line); box-shadow: 0 5px 20px #0002; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px) }
+#badge { padding: 0 13px; gap: 10px; min-height: 36px; min-width: 0 }
+#badge span, .tag { color: var(--accent); font-size: 11px; font-weight: 670; text-transform: uppercase; letter-spacing: .11em }
+#badge b { font-size: 14px; font-weight: 510; overflow: hidden; text-overflow: ellipsis }
+#badge svg { flex: none; width: 12px }
+body:not([data-mode="ready"]) #badge b { display: none }
+main { position: absolute; z-index: 1; bottom: max(10vh, calc(var(--bottom) + 34px)); left: max(6vw, var(--left)); max-width: calc(100vw - var(--left) - var(--right)); max-height: calc(100% - var(--top) - 18vh); overflow-y: auto; padding: 4px }
+.tag { display: flex; align-items: center; gap: 12px; margin-bottom: 13px }
+.tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px #ff972498 }
+.slash { color: #ffffff73 }
+[lang=ja] { font-size: 12px; color: #f9f6f3df; letter-spacing: .08em }
+h1 { font: normal clamp(54px, 7vw, 112px)/1.04 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: -.055em; text-wrap: balance }
+:lang(zh) h1 { font: 590 clamp(40px, 5.4vw, 86px)/1.25 system-ui, sans-serif; letter-spacing: -.02em }
+#limit { margin: 15px 0 26px; width: min(435px, 100%); font-size: 16px; color: #efefefec; text-wrap: pretty }
+#loading, #error { width: min(440px, 100%) }
+.track { position: relative; overflow: hidden; height: 4px; border-radius: 2px; background: #fff3 }
+.track i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .2s }
+.track::after { position: absolute; inset: 0 auto 0 0; content: ""; width: 40%; background: linear-gradient(90deg, transparent, #fff8, transparent); animation: work 2.25s infinite linear }
+@keyframes work { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+#status { display: flex; align-items: baseline; margin-top: 11px; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums }
+#measure { color: #e6e8ebd1; margin-left: auto; text-align: right }
+#percent { font-weight: 620; min-width: 3ch; text-align: right }
+.actions { margin-top: 24px; display: flex; gap: 9px; flex-wrap: wrap; align-items: center }
+.actions button { border: 1px solid #ffffff42; font-size: 13px }
+#cancel { border-color: transparent; opacity: .8 }
+#error h2 { font-size: 18px; color: var(--accent) }
+#error p { font-size: 14px; overflow-wrap: anywhere }
+#hud { pointer-events: none; z-index: 2 }
+nav, #edge { display: flex; align-items: center; pointer-events: auto }
+nav { position: absolute; bottom: calc(var(--bottom) + 30px); left: 50%; transform: translateX(-50%); padding: 3px; border-radius: 28px }
+nav button { font-size: 13px; padding: 0 14px; font-variant-numeric: tabular-nums }
+nav .places { color: var(--accent) }
+#edge, #hint { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 36px); padding: 12px 18px; border-radius: 16px }
+#edge { top: calc(var(--top) + 63px); gap: 20px }
+#edge p { font-size: 13px; color: #ffffffc7 }
+#edge[data-state="blocked"] { border-color: var(--accent) }
+#edge button { font-size: 13px; min-height: 38px }
+#hint { bottom: calc(var(--bottom) + 96px); text-align: center; font-size: 13px; padding: 8px 15px; border-radius: 20px }
+#stats { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 100px); padding: 8px 12px; border-radius: 10px; font: 12px/1.6 ui-monospace, monospace; white-space: pre }
+#stick { position: absolute; left: -48px; top: -48px; width: 96px; height: 96px; border-radius: 50%; display: none; background: #10131755; border: 1px solid #fff9 }
+#stick i { position: absolute; left: 27px; top: 27px; width: 40px; height: 40px; background: #fffe; border-radius: 50% }
+footer { position: absolute; z-index: 3; inset: auto 0 0; text-align: center; padding: 12px 0 var(--bottom); font-size: 11px; color: #ffffffe0; text-shadow: 0 1px 4px #000; background: linear-gradient(transparent, #070b1177); pointer-events: none }
+footer a { pointer-events: auto }
+footer a:hover, dialog a:not(.dk-btn, .stop, .dk-steps a) { text-decoration: underline }
+dialog { background: #15191e; color: var(--ink); border: 1px solid var(--line); padding: 22px; border-radius: 20px; margin: auto; width: min(440px, calc(100% - 24px)); max-height: calc(100% - var(--top) - var(--bottom) - 12px); box-shadow: 0 12px 75px #0006; overscroll-behavior: contain }
+dialog::backdrop { background: #080a0e88; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px) }
+.sheetHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px }
+.sheetHead h2 { font-size: 22px; letter-spacing: -.03em }
+.sheetHead button { background: #ffffff12; padding: 0; width: 38px; min-height: 38px }
+section > p { color: #cdd1d7; font-size: 14px }
+#stops, #ways, dl { margin-top: 18px }
+#stops { display: grid; gap: 7px }
+#stops a { display: flex; align-items: center; border: 1px solid #ffffff21; padding: 10px 12px; gap: 12px; border-radius: 12px }
+#stops a[aria-current] { border-color: var(--accent); background: #f8ba5d12 }
+#stops img { border-radius: 5px; object-fit: cover }
+#stops small { display: block; color: #fff9; font-size: 12px }
+#stops strong { font-weight: 590; font-size: 15px }
+#stops em { font: 12px/1 system-ui; color: var(--accent); margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums }
+#ways { margin-bottom: 18px; --dk-accent: var(--accent) }
+#ways .dk { --dk-accent: var(--accent); font-size: 14px }
+#ways .dk-note { color: #cdcfd3 }
+/* The kit can already offer the general downloads page. */
+#ways:has(a[href="https://threert.dev/download/"]) + p { display: none }
+dl { display: grid; grid-template-columns: auto 1fr; font-size: 13px }
+dt, dd { padding: 7px 0; border-top: 1px solid var(--line) }
+dt { font-weight: 600; margin-right: 12px }
+dd { opacity: .8 }
+@media(max-width: 675px) {
+  header { gap: 10px }
+  #home { font-size: 17px; gap: 5px }
+  #home img { width: 20px }
+  #app { padding: 0 13px; min-height: 38px; font-size: 13px }
+  #badge { padding: 0 9px; gap: 4px; min-height: 32px }
+  #badge span { font-size: 10px; letter-spacing: .03em }
+  #badge b { display: none }
+  main { width: auto; left: var(--left); right: var(--right) }
+  #limit { font-size: 15px }
+  .tag { gap: 8px; flex-wrap: wrap }
+  #status { gap: 7px; font-size: 12px }
+  nav button { font-size: 13px; padding-inline: 10px; gap: 4px }
+  #edge { font-size: 14px; gap: 8px; padding: 10px 12px }
+  #edge button { padding-inline: 10px }
+  #edge p { font-size: 12px }
+  #stops img { width: 54px }
+  footer { font-size: 10px }
+}
+@media(max-width: 390px) {
+  #app svg, #badge svg, #home img, nav #weather svg { display: none }
+  #stops img { display: none }
+  header { gap: 7px }
+  #app { padding: 0 10px; font-size: 12px }
+  #home { font-size: 16px }
+  #badge { padding: 0 7px }
+  .actions { gap: 5px }
+  .actions button { padding-inline: 10px }
+}
+@media(max-height: 520px) {
+  :root { --top: max(9px, env(safe-area-inset-top)); --bottom: max(5px, env(safe-area-inset-bottom)) }
+  main { bottom: calc(var(--bottom) + 18px); max-height: calc(100% - var(--top) - var(--bottom) - 70px) }
+  #limit { margin: 9px 0 15px; font-size: 14px; max-width: 560px }
+  h1, :lang(zh) h1 { font-size: 38px }
+  .tag { margin-bottom: 7px }
+  .actions { margin-top: 12px }
+  .actions button, nav button { min-height: 36px }
+  #edge { top: calc(var(--top) + 52px) }
+  nav { bottom: calc(var(--bottom) + 22px) }
+  #hint { bottom: calc(var(--bottom) + 72px) }
+}
+@media(prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important } }
+
+#sphere, #photoHud { position: fixed; inset: 0 }
+#sphere { overflow: hidden; cursor: grab; touch-action: none; outline: none; background: #12171e }
+#sphere:active { cursor: grabbing }
+#photoHud { z-index: 2; pointer-events: none; background: linear-gradient(0deg, #090c1199, transparent 30%) }
+#photoNote { position: absolute; bottom: calc(var(--bottom) + 94px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); text-align: center; border-radius: 20px; padding: 8px 16px; background: #101317eb; color: #eee; font-size: 13px }
+#photoNote b { color: var(--accent); margin-right: 8px; font-weight: 600 }
+#photoHud nav { white-space: nowrap }
+#photoHud nav .places { color: inherit }
+#photoHud nav .native { color: var(--accent) }
+#still { color: var(--accent) }
+@media (max-width: 430px) {
+  .actions { gap: 4px }
+  .actions button { font-size: 12px; padding: 0 10px }
+  #photoHud nav button { font-size: 12px; padding: 0 10px }
+  #photoNote { font-size: 12px; border-radius: 15px }
+}
+@media (max-height: 460px) { #photoNote { bottom: calc(var(--bottom) + 73px) } }
+@media (max-width: 390px) {
+  #hud nav button, #photoHud nav button { font-size: 12px; padding-inline: 8px }
+  #photoHud nav .native { display: none }
+  #edge { max-width: calc(100% - 16px) }
+}
+@media (max-width: 360px) {
+  #hud nav button { padding-inline: 7px }
+  nav svg { display: none }
+  #badge span { font-size: 9px }
+}
+
+/* A local walk stays covered until every required stage finishes. */
+[data-looking] #cover { pointer-events: none; background: transparent }
+[data-looking] #cover main { pointer-events: auto }
+[data-looking] #poster { visibility: hidden }
+[data-looking] #cover::after { background: linear-gradient(0deg, #090b11ec, transparent 56%) }
+[data-looking] #cover h1 { font-size: clamp(28px, 4vw, 58px) }

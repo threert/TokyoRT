@@ -163,3 +163,4 @@ html:has(dialog[open]) { overflow: hidden }
 
 .touch { display: none; }
 @media (pointer: coarse) { .touch { display: block; } }
+[hidden] { display: none !important }

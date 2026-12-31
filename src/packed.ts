@@ -7,7 +7,7 @@ import { joined } from "./crc.ts";
 
 export type File = { /** The folder it is in, seen from that of packed.json, where it is another: what a new bake left as it was stays where it is. */ in?: string; bytes: number; pieces: number; /** In <name>-table.bin there are three numbers for each piece: its length, plain and packed, and its CRC-32. They are read by so many. */ page: number; /** Where every `page`th piece begins. */ starts: [plain: number, packed: number][] };
 /** Bytes that workers have fetched so far, and how many there are to come before the first picture, as far as that is known. */
-export const fetched = { bytes: 0, start: 0 };
+export const fetched = { bytes: 0, start: 0, intro: 0 };
 type Start = { /** Bytes to fetch. */ stored: number; parts: [name: string, offset: number, bytes: number][]; /** Pieces that can be read by themselves: how many parts, and how many packed bytes, there are up to the end of each, and its CRC-32. */ cuts?: [parts: number, bytes: number, crc: number][] };
 type Early = { offset: number; end: number; /** Bytes that nobody has asked for yet. */ left: number; data: Promise<ArrayBuffer | undefined> };
 /** Runs in a worker: a byte range of a file, unpacked. Without `plain` as it is. With `sizes`: a whole file, given in parts of these sizes as they come. */
@@ -49,7 +49,7 @@ async function openPacked(base: string, start: boolean, workers = 3): Promise<{ 
   const { files } = await r.json() as { files: Record<string, File> }; const list = start ? await fetch(`${base}/start.json`).then(r => r.ok ? r.json() as Promise<Start> : undefined).catch(() => undefined) : undefined;
   // What everybody needs who begins at the usual place comes in one stream, in the order in which it is asked for: hundreds of small reads would wait for each other.
   const came: ((b?: ArrayBuffer) => void)[] = [], first = new Map<string, Early[]>();
-  if (list) { fetched.start = list.stored; for (const [name, offset, bytes] of list.parts) { let l = first.get(name); if (!l) first.set(name, l = []); l.push({ offset, end: offset + bytes, left: bytes, data: new Promise(d => { came.push(d); }) }); } }
+  if (list) { fetched.start = list.stored; fetched.intro = 0; for (const [name, offset, bytes] of list.parts) { let l = first.get(name); if (!l) first.set(name, l = []); l.push({ offset, end: offset + bytes, left: bytes, data: new Promise(d => { came.push(d); }) }); } }
   const open = (get: Get) => (name: string): ReadRange => {
     const early = first.get(name), read = ranges(files, base, name, get);
     return async (offset, bytes) => {
@@ -60,7 +60,7 @@ async function openPacked(base: string, start: boolean, workers = 3): Promise<{ 
   };
   if ((globalThis as any).ThreeRT) {
     let left = false; const url = new URL(`${base}/start.z`, location.href).href, cuts = list?.cuts ?? [];
-    if (list) void cuts.reduce((from, [end, to, crc], k) => { const at = k ? cuts[k - 1][0] : 0, parts = list.parts.slice(at, end); void (left ? Promise.reject() : unpacked(url, from, to, { bytes: parts.reduce((a, p) => a + p[2], 0), crc: () => crc })).then(b => { let x = 0; for (const [i, p] of parts.entries()) { came[at + i](b.slice(x, x + p[2])); x += p[2]; } }).catch(() => { for (let i = at; i < end; i++) came[i](); }); return to; }, 0); for (let i = cuts.at(-1)?.[0] ?? 0; i < came.length; i++) came[i]();
+    if (list) void cuts.reduce((from, [end, to, crc], k) => { const at = k ? cuts[k - 1][0] : 0, parts = list.parts.slice(at, end); void (left ? Promise.reject() : unpacked(url, from, to, { bytes: parts.reduce((a, p) => a + p[2], 0), crc: () => crc })).then(b => { fetched.intro += to - from; let x = 0; for (const [i, p] of parts.entries()) { came[at + i](b.slice(x, x + p[2])); x += p[2]; } }).catch(() => { for (let i = at; i < end; i++) came[i](); }); return to; }, 0); for (let i = cuts.at(-1)?.[0] ?? 0; i < came.length; i++) came[i]();
     return { open: open(unpacked), leave() { left = true; } };
   }
   const source = URL.createObjectURL(new Blob([`(${work})()`], { type: "text/javascript" })), wants = new Map<number, { done(b: ArrayBuffer): void; fail(e: Error): void }>(); let ids = 0;

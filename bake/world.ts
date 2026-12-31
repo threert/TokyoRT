@@ -9,6 +9,7 @@ import { CELL, City } from "./city/data.ts";
 import { holds } from "./numbers.ts";
 
 const [tiles, out = "city"] = process.argv.slice(2), lines = (name: string): any[] => { const f = join(out, name); return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(l => l.endsWith("}")).map(l => JSON.parse(l)) : []; };
+if (existsSync(join(out, "preview-only.json"))) throw new Error("Preview cells have no native city index");
 // What was baked again stands further down.
 const baked = [...new Map(lines("cells.ndjson").map(c => [`${c.x}_${c.z}`, c])).values()], afar = [...new Map(lines("afar.ndjson").map(c => [`${c.level}_${c.x}_${c.z}`, c])).values()], kit = (JSON.parse(readFileSync(join(out, "kit.json"), "utf8")) as PackIndex).meshes, pieces = kit.map(m => m.name), crowns = kit.filter(m => crowned(m.name, m.size)).map(m => m.name);
 // The parts of a cell that was baked when they had other numbers would be any parts at all: it stands without them.

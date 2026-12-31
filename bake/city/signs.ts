@@ -78,11 +78,11 @@ export function blade(b: Builder, x: number, y: number, z: number, nx: number, n
   if (arms) { const Y = y - h * 0.34, W = (o: number, v: number, a: number): V3 => [x + nx * o + nz * a, v, z + nz * o - nx * a]; b.bar([W(gap + 0.02, Y + 0.1, 0), W(gap * 0.5, Y - 0.05, 0.05), W(0.03, Y - 0.12, 0.13), W(0.012, Y - 0.45, 0.16)], 0.009, CASE, 5); b.plate({ o: [x, 0, z], x: [nz, 0, -nx], y: [0, 1, 0], z: [nx, 0, nz] }, 0.16, Y - 0.55, 0.13, 0.2, 0, 0.075, 0.012, 0.006, STEEL); }
 }
 
-export function signs(b: Builder, city: City) {
-  const x0 = b.ox, z0 = b.oz, hung: Sign[] = [];
+export function signs(b: Builder, city: City, x0 = b.ox, z0 = b.oz, include?: (sign: Sign) => boolean) {
+  const hung: Sign[] = [];
   // A picture over another picture, or most of the great ones on plain walls, are more than a street has.
   const names: Sign[] = [], extra = (s: Sign) => { if (s.text) { if (s.style === 1) { if (names.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 1 && Math.abs(o.y - s.y) < (o.h + s.h) / 2 + 0.05)) return true; names.push(s); } return false; } const d = new Dice(s.x, s.z, s.y, 3); if (s.w * s.h > 45 && s.style !== 6 && d.chance(0.55)) return true; if (hung.some(o => o.nx * s.nx + o.nz * s.nz > 0.9 && Math.abs((o.x - s.x) * s.nx + (o.z - s.z) * s.nz) < 1 && Math.abs((o.x - s.x) * s.nz - (o.z - s.z) * s.nx) < (o.w + s.w) / 2 && Math.abs(o.y - s.y) < (o.h + s.h) / 2)) return true; hung.push(s); return false; };
-  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 4)) for (const s of t.signs) if (s.x >= x0 && s.x < x0 + CELL && s.z >= z0 && s.z < z0 + CELL && !extra(s)) sign(b, city, s);
+  for (const t of city.around(x0, z0, x0 + CELL, z0 + CELL, 4)) for (const s of t.signs) if (s.x >= x0 && s.x < x0 + CELL && s.z >= z0 && s.z < z0 + CELL && !extra(s) && (!include || include(s))) sign(b, city, s);
 }
 function sign(b: Builder, city: City, s: Sign) {
   const d = new Dice(s.x, s.y, s.z), colors = COLORS[s.color] ?? COLORS[2], p: Plane = { o: [s.x + s.nx * 0.13, 0, s.z + s.nz * 0.13], tx: s.nz, tz: -s.nx, nx: s.nx, nz: s.nz };

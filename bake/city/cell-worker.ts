@@ -1,5 +1,9 @@
 // One cell of the city: its own near mesh and the parts of the kit in it, the merged mesh seen from further off,
 // and the shell that rays meet.
+import { cachedPiece, LOCAL_KIT } from "../kit-source.ts";
+import { PLACED_BYTES } from "../../src/placement.ts";
+import { STREET_ERROR } from "../../src/preview/data.ts";
+import { slicePrefix } from "@threert/three/virtual/slice-build";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -24,15 +28,32 @@ import { soil } from "./soil.ts";
 import { signs } from "./signs.ts";
 import { street } from "./street.ts";
 
+export { PLACED_BYTES };
 export type CellJob = { x: number; z: number; /** The hash of what is there already. */ was?: string };
 export type CellResult = { /** Of all that it is made from. */ hash?: string; /** It came out as it was, and was not worked on. */ same?: boolean; near?: Built; far?: Built; /** The leaves of the far mesh: a crowd, simplified in its own way. */ leaves?: Built; /** What rays meet, in four quarters. */ rays?: Shell[]; /** What rays meet of it from further off. */ shade?: Shell; placed: Uint8Array; parts: number; counts: Uint16Array; triangles: { near: number; far: number; rays: number; shade: number }; ms: number[] };
-export type CellData = { tiles: string; out: string; shared: Shared; pieces: string[]; parts: Parts; draft?: boolean };
+export type CellData = { tiles: string; out: string; shared: Shared; pieces: string[]; parts: Parts; preview?: boolean; draft?: boolean };
 /** The kit with few triangles, in memory that the threads share. */
 export type Parts = { far: Map<string, MeshData>; ray: Map<string, MeshData>; /** A hash of each. */ hash: Map<string, string> };
-/** Bytes of a placed part: position and turn (4 floats), scale (3 floats), tint, piece and seed (16 bits each), the slope of the ground under it along x and z (16 bits each, signed, of 1). */
-export const PLACED_BYTES = 40;
 /** What stands or lies on the ground as it is. The rest is upright and level. */
 const GROUNDED = /^(road\.(dots|bars|grate|manhole|valve)|car\.|open\.(stop|flap)|leaf\.weed\.|foot\.(gravel|bin|bottles|mat)|prop\.(bicycle|scooter|rack|crates|bags|cartons|cone|aboard|standsign|pot|planter|bench))/;
+
+/** The same part table serves native cells and additional street fronts. */
+export function encodePlacements(parts: Builder["placed"], number: ReadonlyMap<string, number>) {
+  const placed = new Uint8Array(parts.length * PLACED_BYTES), counts = new Uint16Array(number.size);
+  const f = new Float32Array(placed.buffer), u = new Uint32Array(placed.buffer);
+  const h = new Uint16Array(placed.buffer), g = new Int16Array(placed.buffer);
+  parts.forEach((p, i) => {
+    const n = number.get(p.piece);
+    if (n === undefined) throw new Error(`No part ${p.piece}`);
+    f.set([p.x, p.y, p.z, p.turn, p.sx, p.sy, p.sz], i * 10);
+    u[i * 10 + 7] = p.tint;
+    h[i * 20 + 16] = n;
+    counts[n]++;
+    h[i * 20 + 17] = Math.round(p.seed * 65535);
+    if (p.slope) for (const k of [0, 1]) g[i * 20 + 18 + k] = Math.round(p.slope[k] * 32767);
+  });
+  return { placed, counts };
+}
 
 export default async (data: CellData) => {
   await builderReady; await farReady;
@@ -41,13 +62,20 @@ export default async (data: CellData) => {
   return ({ x, z, was }: CellJob): CellResult => {
     const t0 = performance.now(), x0 = x * CELL, z0 = z * CELL, b = new Builder(x0, z0);
     compose(b, city, x, z, far);
-    const t1 = performance.now(), own = b.mesh(), placed = new Uint8Array(b.placed.length * PLACED_BYTES), f = new Float32Array(placed.buffer), u = new Uint32Array(placed.buffer), h = new Uint16Array(placed.buffer), g = new Int16Array(placed.buffer);
-    const counts = new Uint16Array(data.pieces.length);
-    b.placed.forEach((p, i) => { const n = number.get(p.piece); if (n === undefined) throw new Error(`No part ${p.piece}`); f.set([p.x, p.y, p.z, p.turn, p.sx, p.sy, p.sz], i * 10); u[i * 10 + 7] = p.tint; h[i * 20 + 16] = n; counts[n]++; h[i * 20 + 17] = Math.round(p.seed * 65535); if (p.slope) for (const k of [0, 1]) g[i * 20 + 18 + k] = Math.round(p.slope[k] * 32767); });
+    const t1 = performance.now(), own = b.mesh(), { placed, counts } = encodePlacements(b.placed, number);
     if (!own.index.length) return { placed, counts, parts: 0, triangles: { near: 0, far: 0, rays: 0, shade: 0 }, ms: [t1 - t0] };
     const sum = createHash("sha1").update(recipe); for (const m of [own, ...(b.lit ? [b.lit.mesh()] : [])]) for (const v of Object.values(m)) if (ArrayBuffer.isView(v)) sum.update(v as Uint8Array); sum.update(placed); counts.forEach((n, i) => { if (n) sum.update(marks.get(data.pieces[i])!); }); const hash = sum.digest("base64url"), size = { near: 0, far: 0, rays: 0, shade: 0 };
     if (hash === was) return { hash, same: true, placed, counts, parts: 0, triangles: size, ms: [performance.now() - t0] };
     const name = `${x}_${z}`, near = buildVirtualMesh(own, { name, levels, finest: NEAR, weights: { normal: 0.01, surf: 0.12, paint: 0.09, uv: 0.02 } }), t2 = performance.now();
+    if (data.preview) {
+      // The publisher never requests refinement steps below the street's minimum tolerance.
+      const { steps, bytes } = slicePrefix(near.record, STREET_ERROR);
+      const prefix = { record: { ...near.record, steps: near.record.steps.slice(0, steps), bytes }, bytes: near.bytes.slice(0, bytes) };
+      return {
+        hash, near: prefix, placed, counts, parts: b.placed.length, triangles: { near: own.index.length / 3, far: 0, rays: 0, shade: 0 },
+        ms: [t1 - t0, t2 - t1, 0, 0]
+      };
+    }
     const slim = trim(b.mesh(false), FINE), merged = concat([slim, ...b.placed.filter(p => !leafy(p) && !p.piece.startsWith("in.")).map(p => placedMesh(far.get(p.piece)!, p))]);
     const all = buildVirtualMesh(merged, { name, levels, error: FINE, weights: { normal: 0.02, surf: 0.1, paint: 0.012, uv: 0.02 } }), crowd = b.placed.filter(p => leafy(p) && !weed(p)), leaves = crowd.length ? buildVirtualMesh(concat(crowd.map(p => placedMesh(far.get(p.piece)!, p))), { name, levels, aggregate: 0.3, finest: 0.22 }) : undefined, t3 = performance.now();
     // Rays start on what is drawn: the ground and the walls are kept to a centimetre, the parts on them are not. Where the
@@ -115,20 +143,26 @@ function footing(b: Builder, city: City, kit: Map<string, MeshData>) {
 }
 /** The kit with few triangles: for the merged mesh and for rays. */
 export async function parts(out: string): Promise<Parts> {
-  await builderReady; await farReady; const list = readFileSync(join(out, "kit.json"), "utf8"), { size, mtimeMs } = statSync(join(out, "kit.bin"));
-  return cached("parts", sources(new URL("far.ts", import.meta.url)) + list + size + mtimeMs, () => few(out, JSON.parse(list) as PackIndex));
+  await builderReady;
+  await farReady;
+  const list = readFileSync(join(out, "kit.json"), "utf8"), index = JSON.parse(list) as PackIndex;
+  const recipe = sources(new URL("far.ts", import.meta.url), new URL("cell-worker.ts", import.meta.url));
+  if (index.file === LOCAL_KIT) return cached("preview-parts", recipe + list, () => few(out, index));
+  const { size, mtimeMs } = statSync(join(out, "kit.bin"));
+  return cached("parts", recipe + list + size + mtimeMs, () => few(out, index));
 }
 function few(out: string, index: PackIndex): Parts {
-  const bin = readFileSync(join(out, "kit.bin"));
+  const native = index.file === LOCAL_KIT ? undefined : readFileSync(join(out, "kit.bin"));
   const far = new Map<string, MeshData>(), ray = new Map<string, MeshData>();
   for (const r of index.meshes) {
+    const bin = native ?? readFileSync(cachedPiece(index, r)!);
     const d = createDecoded(r, r.steps.length);
     r.steps.forEach((s, k) => decodeStep(r, k, new Uint8Array(bin.subarray(r.offset + s.offset, r.offset + s.offset + s.bytes)), d));
     const m = cutMesh(d, 0.002);
     // A crown is worth ten thousand triangles, a shrub what its share of the picture is.
-    if (r.name.startsWith("leaf")) { const most = Math.min(10000, 330 * Math.max(...r.size) ** 2), e = (r.steps.filter(s => s.error > 0.1 && s.triangles <= most).at(-1) ?? r.steps[0]).error; /* Where this takes over, a tuft of grass is as high as three pixels. */ far.set(r.name, sparse(cutMesh(d, e), Math.max(4, Math.max(...r.size) < 2 ? most / 5 : most))); if (!crowned(r.name, r.size)) ray.set(r.name, core(cutMesh(d, e * 1.42))); continue; }
+    if (r.name.startsWith("leaf")) { const most = Math.min(10000, 330 * Math.max(...r.size) ** 2), e = (r.steps.filter(s => s.error > 0.1 && s.triangles <= most).at(-1) ?? r.steps[0]).error; /* Where this takes over, a tuft of grass is as high as three pixels. */ far.set(r.name, sparse(cutMesh(d, e), Math.max(4, Math.max(...r.size) < 2 ? most / 5 : most))); if (native && !crowned(r.name, r.size)) ray.set(r.name, core(cutMesh(d, e * 1.42))); continue; }
     const plain = /^(win\.|door\.|vent\.|shop\.(pane|shutter))/.test(r.name) ? flat(m) : undefined;
-    far.set(r.name, plain ?? shadowing(m, { keeps: 0.45, most: 60 })); ray.set(r.name, plain ?? (cap => shadowing(m, { most: cap, cap }))(allowed(r.name, r.size)));
+    far.set(r.name, plain ?? shadowing(m, { keeps: 0.45, most: 60 })); if (native) ray.set(r.name, plain ?? (cap => shadowing(m, { most: cap, cap }))(allowed(r.name, r.size)));
   }
   return { far: shared(far), ray: shared(ray), hash: new Map([...far.keys()].map(k => { const h = createHash("sha1"); for (const m of [far.get(k)!, ray.get(k)]) if (m) for (const v of Object.values(m)) if (ArrayBuffer.isView(v)) h.update(v as Uint8Array); return [k, h.digest("base64url")]; })) };
 }
