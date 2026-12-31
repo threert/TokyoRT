@@ -2,6 +2,7 @@
 // they choose the 360 view or the browser has no usable adapter.
 // BROWSER_PATH=… npm run preview:photos -- [source] [output] [--only=crossing] [--hour=15.2]
 // For lossless comparisons in a separate folder use --poster --png --view=x,z,yaw,pitch,hour --fov=60
+// --advance=N simulates N more frames at 30 Hz before photographing traffic.
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -15,6 +16,8 @@ const format = args.includes("--png") ? "png" : "webp";
 const option = (key: string) => args.find(a => a.startsWith("--" + key + "="))?.split("=")[1];
 const data = catalogue(source);
 const only = option("only")?.split(",");
+const advance = Number(option("advance") ?? 0);
+if (!Number.isSafeInteger(advance) || advance < 0) throw new Error("--advance must be a non-negative frame count");
 const require = createRequire(resolve("engine/package.json"));
 const { build } = require("esbuild") as typeof import("../engine/node_modules/esbuild/lib/main.js");
 const { chromium } = require("playwright-core") as typeof import("../engine/node_modules/playwright-core/index.d.ts");
@@ -28,6 +31,10 @@ const script = await build({
       const policy = {limit: scene.budget};
       const size = {width, height, ratio: 1};
       const shot = await visit(canvas, {scene, maps, base: location.href, size, policy}, () => {}, () => {}, e => {throw e}, new AbortController().signal, pose);
+      for (let i = 0; i < ${advance}; i++) {
+        await new Promise(r => requestAnimationFrame(r));
+        shot.draw(1 / 30);
+      }
       return async (turn, tilt) => {
         pose.yaw = turn; pose.pitch = tilt;
         for(let i = 0; i < 12; i++) {

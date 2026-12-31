@@ -5,6 +5,7 @@
 // known of a quarter is read when the eye comes near it, so a frame's work depends on what is around, not on how large the
 // city is. Rays meet shells of the same things, by the same rule at distances of their own.
 import { hypot } from "./hypot.ts";
+import { reservations, type ParkingIndex } from "./parking.ts";
 import { PLACED_BYTES as PLACED, parkedContact, streetBoxes, type Contact, type Placements } from "./placement.ts";
 import { showing } from "./material.ts";
 import { districtReady, streetPieces, vehicleMinimum } from "./street-budget.ts";
@@ -44,7 +45,7 @@ type Cell = {
   far?: VirtualPart; leaves?: VirtualPart; near?: VirtualPart; rays?: Shade[]; /** Rays meet these, and not the coarser `shade`. */ fine: boolean; side?: Side; asked: boolean; shade?: Shade; called: boolean;
   /** For each part, where it stands. */ slots?: Int32Array; /** For each part of the kit: metres to the nearest one here. */ nearest?: Float32Array; shown: "none" | "far" | "near"; /** Frames for which there was no room for its parts. */ tries?: number;
 };
-export type StreetObjects = Pick<CityStream, "each" | "loaded" | "parked">;
+export type StreetObjects = Pick<CityStream, "each" | "loaded" | "parked" | "spaces">;
 export type CityOptions = {
   /** Geometry pool for the whole scene, shared with the fleet. */ poolMiB?: number;
   /** Metres inside which a cell is drawn from its parts, if less than the city has room for. */ near?: number;
@@ -207,8 +208,10 @@ export class CityStream {
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
   private boxes: Placements["boxes"];
-  parked(visit: (contact: Contact) => void) {
-    for (const c of this.around) if (c.shown === "near" && c.side) c.side.laid.parked.forEach(visit);
+  spaces?: readonly Contact[];
+  reserve(index?: ParkingIndex) { this.spaces = reservations(index, this.world, this.boxes); }
+  parked(visit: (contact: Contact) => void, includePreparing = false) {
+    for (const c of this.around) if ((includePreparing || c.shown === "near") && c.side) c.side.laid.parked.forEach(visit);
   }
   /** Shells of the cells within `reach` metres, as rays meet them. */
   *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z, placed: c.side.placed, pieces: this.world.pieces, boxes: this.boxes }; }

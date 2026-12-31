@@ -49,9 +49,14 @@ export class Movers {
     this.net = net; this.traffic = new Traffic(net, cars, range, kinds); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = (attribute("instanceColor", "vec3") as N).mul(world.lamps).mul(mix(float(6), float(9), world.night)); void vec3; this.lenses = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20), m, 512); this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(512 * 3), 3); (this.lenses.geometry as any).setAttribute("instanceColor", this.lenses.instanceColor); this.lenses.frustumCulled = false; this.lenses.castShadow = false; this.lenses.userData.threeRTTraced = false; this.lenses.matrixAutoUpdate = false; this.group.add(this.lenses);
   }
-  /** Finds the traffic lights that stand in the loaded cells. */
+  private spaces?: StreetObjects["spaces"];
+  /** Finds signals and reserves parking before the first visible frame. */
   private find(city: StreetObjects) {
     this.loaded = city.loaded; this.lights = [];
+    if (!city.spaces || this.spaces !== city.spaces) {
+      const spaces = this.spaces = city.spaces;
+      this.traffic.reserve(visit => spaces ? spaces.forEach(visit) : city.parked(visit, true));
+    }
     for (const [piece, foot] of [["road.signal", false], ["road.pedsignal", true]] as const) city.each(piece, (x, y, z, turn, sx) => { if (this.lights.length >= 512) return; const out = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)), right = new THREE.Vector3(Math.cos(turn), 0, -Math.sin(turn)).multiplyScalar(sx); this.lights.push({ at: new THREE.Vector3(x, y, z), right, out, junction: this.net.junctionAt(x, z, 60), heading: Math.atan2(-out.z, -out.x), foot, shown: -1 }); });
     this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceMatrix.needsUpdate = true;
   }

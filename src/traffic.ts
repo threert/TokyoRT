@@ -2,6 +2,8 @@
 // stops at red lights and before whoever is in its way, and turns as a car does, its back wheels following its front.
 import { hypot } from "./hypot.ts";
 import { Near, random, type Lane, type Net } from "./net.ts";
+import { halfWidth, inBody, Parking } from "./clearance.ts";
+import type { Contact } from "./placement.ts";
 
 export type Kind = { piece: string; /** Its skin is a picture. */ skin?: boolean; /** A lamp on its roof: so high, so far to the front. */ cab?: [number, number]; length: number; weight: number; tints: number[]; bus?: boolean };
 export type Car = {
@@ -40,6 +42,10 @@ function touches(x: number, z: number, ux: number, uz: number, length: number, q
 }
 
 export class Traffic {
+  private readonly parking: Parking;
+  /** Only the interactive walker has a body. A free or mounted camera
+   * must still be able to fly through the traffic simulation. */
+  walking = false;
   readonly kinds: readonly Kind[];
   readonly cars: Car[] = [];
   private readonly net: Net; private readonly rnd = random(77); private readonly near = new Near(12); private readonly at = new Float32Array(5); /** Who decides in this frame: one of so many. */ private turnOf = 0; private readonly queue = new Map<number, number[]>();
@@ -48,10 +54,40 @@ export class Traffic {
   readonly count: number; readonly reach: number;
   /** The viewer: x, z and height, how fast they go, the height of the ground under them. Whoever stands on the road is not driven through. */ readonly eye = { x: 0, y: 1e6, z: 0, vx: 0, vy: 0, vz: 0, ground: 0 };
   /** Which way the viewer looks, and the radius of a round of the road before them that is kept free: 0 for none. A film sets it, for a camera on the road: nobody drives into that round, whoever is in it goes on. */ readonly view = { x: 0, z: 0, clear: 0 };
-  constructor(net: Net, count = 130, reach = 320, kinds: readonly Kind[] = KINDS) { this.kinds = kinds; this.net = net; this.count = count; this.reach = reach; this.ways = new Float32Array(count * AHEAD * 2); this.reachable = new Uint8Array(count); for (let i = 0; i < count; i++) this.cars.push({ kind: 0, tint: 0, lane: 0, side: 0, s: 0, v: 0, route: [], sides: [], ex: 0, ez: 0, fx: 0, fz: 0, bx: 0, bz: 0, ox: 0, oz: 0, stuck: 0, live: false, born: 0, gap: 60, lead: 0, rank: 0, why: "", who: -1, line: -1, red: 0, fy: NaN, by: NaN, a: 0, gone: 0, bend: 0, turns: 0, headway: 1.25, room: 2.2, pace: 1, aside: 0 }); }
+  constructor(net: Net, count = 130, reach = 320, kinds: readonly Kind[] = KINDS) { this.kinds = kinds; this.net = net; this.parking = new Parking(net); this.count = count; this.reach = reach; this.ways = new Float32Array(count * AHEAD * 2); this.reachable = new Uint8Array(count); for (let i = 0; i < count; i++) this.cars.push({ kind: 0, tint: 0, lane: 0, side: 0, s: 0, v: 0, route: [], sides: [], ex: 0, ez: 0, fx: 0, fz: 0, bx: 0, bz: 0, ox: 0, oz: 0, stuck: 0, live: false, born: 0, gap: 60, lead: 0, rank: 0, why: "", who: -1, line: -1, red: 0, fy: NaN, by: NaN, a: 0, gone: 0, bend: 0, turns: 0, headway: 1.25, room: 2.2, pace: 1, aside: 0 }); }
 
   /** How far a road turns off at the end of another, in radians: to the right is more than 0. */
   private turn(a: Lane, b: Lane) { const n = a.line.length, h = Math.atan2(b.line[4] - b.line[1], b.line[3] - b.line[0]) - Math.atan2(a.line[n - 2] - a.line[n - 5], a.line[n - 3] - a.line[n - 6]); return Math.atan2(Math.sin(h), Math.cos(h)); }
+  /** Apply new spaces while cells are being prepared, before the cars
+   * parked there become visible. A lane can have been occupied before
+   * its road furniture arrived. Recycle only conflicting vehicles. */
+  reserve(each: (visit: (space: Contact) => void) => void) {
+    this.parking.reset(each);
+    if (this.parking.empty) return;
+    for (const c of this.cars) {
+      if (!c.live) continue;
+      const length = this.kinds[c.kind].length, wheel = length * 0.58;
+      if (this.parking.occupied((c.fx + c.bx) / 2, (c.fz + c.bz) / 2, c.fy,
+        (c.fx - c.bx) / wheel, (c.fz - c.bz) / wheel, length / 2, halfWidth(length))) c.live = false;
+    }
+  }
+  /** Slide along a stopped or passing vehicle, as along a shop wall.
+   * The front-axle index can be one travel step behind the picture. */
+  pushWalker(at: { x: number; z: number }, radius: number) {
+    let pushed = false;
+    this.near.each(at.x, at.z, 14, i => {
+      const c = this.cars[i];
+      if (!c.live || !Number.isNaN(c.fy) && Math.abs(c.fy - this.net.height(at.x, at.z)) > 2) return;
+      const length = this.kinds[c.kind].length, wheel = length * 0.58;
+      if (inBody(at, (c.fx + c.bx) / 2, (c.fz + c.bz) / 2, (c.fx - c.bx) / wheel,
+        (c.fz - c.bz) / wheel, length, radius, true)) pushed = true;
+    });
+    return pushed;
+  }
+  private meetsWalker(x: number, z: number, y: number, u: number, v: number, length: number) {
+    if (!this.walking || !inBody(this.eye, x, z, u, v, length, 0.28)) return false;
+    return Math.abs(this.eye.y - 1.64 - (Number.isNaN(y) ? this.eye.ground : y)) < 2;
+  }
   /** Plans the way three lanes ahead. Whoever turns left does it from the kerb, whoever turns right from the middle. */
   private plan(c: Car, ahead = 3) {
     const { net } = this;
@@ -72,7 +108,7 @@ export class Traffic {
       let t = this.rnd() * sum, next = -1; for (let i = 0; i < w.length; i++) if (w[i] && (all || fits[i]) && (t -= w[i]) <= 1e-9) { next = l.next[i]; break; } if (next < 0) return;
       // The side of the next road that is nearest to where this one ends.
       const n = net.lanes[next], a = this.turn(l, n), at = this.at; let over = a < -0.65 ? 0 : a > 0.65 ? n.lanes - 1 : 0; if (Math.abs(a) <= 0.65) { net.place(l, l.length, side, at); const x = at[0], z = at[1]; let d = Infinity; for (let q = 0; q < n.lanes; q++) { net.place(n, 0, q, at); const e = hypot(at[0] - x, at[1] - z); if (e < d) { d = e; over = q; } } }
-      c.route.push(next); c.sides.push(over);
+      c.route.push(next); c.sides.push(this.parking.side(n, over));
     }
   }
   /** Puts a car on a lane between two distances from the eye. */
@@ -83,14 +119,18 @@ export class Traffic {
     for (let k = 0; k < 16 && this.pool.length; k++) {
       const t0 = this.rnd() * this.sum; let a0 = 0, b0 = this.pool.length - 1; while (a0 < b0) { const m = a0 + b0 >> 1; if (this.pool[m][1] < t0) a0 = m + 1; else b0 = m; }
       const i = this.pool[a0][0], l = lanes[i];
-      const s = this.rnd() * l.length, side = Math.floor(this.rnd() * l.lanes), a = this.at; this.net.place(l, s, side, a); const e = hypot(a[0] - x, a[1] - z); if (e < from || e > to) continue;
+      const s = this.rnd() * l.length, side = this.parking.side(l, Math.floor(this.rnd() * l.lanes)), a = this.at; this.net.place(l, s, side, a); const e = hypot(a[0] - x, a[1] - z); if (e < from || e > to) continue;
       // Whoever comes into the picture from afar mostly comes this way: the others would only thin it out.
       if (from > 0 && a[2] * (x - a[0]) + a[3] * (z - a[1]) < e * 0.2 && this.rnd() < 0.75) continue;
       let clear = true; this.near.each(a[0], a[1], 12, o => { const q = this.cars[o]; if (q.live && hypot(q.fx - a[0], q.fz - a[1]) < 11 && !(Math.abs(q.fy - a[4]) > 3) && Number.isNaN(q.fy) === Number.isNaN(a[4])) clear = false; }); if (!clear) continue;
       // Two of one make are seldom seen together, and hardly ever in one colour.
       const beside: [number, number, number][] = []; this.near.each(a[0], a[1], 55, o => { const q = this.cars[o]; if (q.live && q !== c) beside.push([q.kind, q.tint, hypot(q.fx - a[0], q.fz - a[1])]); });
       for (let tries = 0; tries < 6; tries++) { let t = this.rnd() * this.kinds.reduce((s, q) => s + q.weight, 0); c.kind = 0; for (let q = 0; q < this.kinds.length; q++) { if ((t -= this.kinds[q].weight) <= 0) { c.kind = q; break; } } const g = this.kinds[c.kind]; c.tint = g.tints[Math.floor(this.rnd() * g.tints.length)]; if (!beside.some(([k, tint, far]) => this.kinds[k].piece === g.piece && (tint === c.tint || g.piece === "truck" || g.piece === "canter" ? true : far < 26))) break; }
-      const g = this.kinds[c.kind]; { const h = this.rnd(); c.headway = 0.85 + 1.3 * h * h; c.room = 1.3 + 2.6 * this.rnd() ** 2; c.pace = 0.84 + 0.3 * this.rnd(); c.aside = (this.rnd() + this.rnd() - 1) * 0.32; } c.lane = i; c.side = side; c.s = s; c.v = l.speed * 0.6; c.ex = c.ez = 0; c.fx = c.ox = a[0]; c.fz = c.oz = a[1]; c.bx = a[0] - a[2] * g.length * 0.58; c.bz = a[1] - a[3] * g.length * 0.58; c.stuck = 0; c.live = true; c.born = this.net.time; c.route.length = c.sides.length = 0; c.gap = 60; c.fy = c.by = a[4]; c.a = 0; c.bend = 0; c.turns = 0; this.plan(c);
+      const g = this.kinds[c.kind], middle = g.length * 0.29;
+      const cx = a[0] - a[2] * middle, cz = a[1] - a[3] * middle;
+      if (this.meetsWalker(cx, cz, a[4], a[2], a[3], g.length)
+        || this.parking.occupied(cx, cz, a[4], a[2], a[3], g.length / 2, halfWidth(g.length))) continue;
+      { const h = this.rnd(); c.headway = 0.85 + 1.3 * h * h; c.room = 1.3 + 2.6 * this.rnd() ** 2; c.pace = 0.84 + 0.3 * this.rnd(); c.aside = (this.rnd() + this.rnd() - 1) * 0.32; } c.lane = i; c.side = side; c.s = s; c.v = l.speed * 0.6; c.ex = c.ez = 0; c.fx = c.ox = a[0]; c.fz = c.oz = a[1]; c.bx = a[0] - a[2] * g.length * 0.58; c.bz = a[1] - a[3] * g.length * 0.58; c.stuck = 0; c.live = true; c.born = this.net.time; c.route.length = c.sides.length = 0; c.gap = 60; c.fy = c.by = a[4]; c.a = 0; c.bend = 0; c.turns = 0; this.plan(c);
       // Planning reuses the lane sample to look several junctions ahead.
       // The next driver must see the actual front axle, even on this first frame.
       this.near.add(this.cars.indexOf(c), c.fx, c.fz);
@@ -145,6 +185,20 @@ export class Traffic {
     const l = net.lanes[c.lane], g = this.kinds[c.kind], left = l.length - c.s, mine = i * AHEAD * 2, cs = c.fx - c.bx, sn = c.fz - c.bz, L = hypot(cs, sn) || 1, hx = cs / L, hz = sn / L; let { gap, lead } = c, top = l.speed;
     if (left < 14 && c.route.length) { const n = net.lanes[c.route[0]]; if (Math.abs(this.turn(l, n)) > 0.65) top = Math.min(top, 4.2); else if (!l.wide && l.next.length > 1) top = Math.min(top, 6); }
     const stop = (d: number, v: number, why: string, who: number) => { if (d < gap) { gap = Math.max(0.05, d); lead = v; c.why = why; c.who = who; } };
+    // A short street may end within sight of the crossing. Bring its
+    // last car to a stop and let ordinary queue retirement handle it.
+    if (!c.route.length && hypot(c.fx - this.eye.x, c.fz - this.eye.z) < 60)
+      stop(left - g.length * 0.21, 0, "end", -1);
+    // Brake before reaching a parked car, even on a single-lane road.
+    if (!this.parking.empty) for (let k = 1; k < reachable[i]; k++) {
+      const x = ways[mine + k * 2], z = ways[mine + k * 2 + 1];
+      const dx = x - ways[mine + k * 2 - 2], dz = z - ways[mine + k * 2 - 1];
+      const d = hypot(dx, dz);
+      if (d > 0 && this.parking.occupied(x, z, c.fy, dx / d, dz / d, STEP / 2, halfWidth(g.length))) {
+        stop(k * STEP - g.length * 0.21 - 1, 0, "parked", -1);
+        break;
+      }
+    }
     near.each(c.fx, c.fz, 26, o => {
       if (o === i) return; const q = cars[o]; if (!q.live || c.who === o && c.why === "queue" || Number.isNaN(q.fy) !== Number.isNaN(c.fy) || Math.abs(q.fy - c.fy) > 3) return; const h = this.kinds[q.kind], wide = HALF * 2 - 0.15, theirs = o * AHEAD * 2;
       // Whose body is on whose way: that one is waited for.
@@ -179,7 +233,11 @@ export class Traffic {
       if (crossed >= c.route.length) {
         // Several sub-metre connectors can fit inside one slow frame.
         this.plan(c, crossed + 1);
-        if (crossed >= c.route.length) { c.live = false; return; }
+        if (crossed >= c.route.length) {
+          if (hypot(c.fx - this.eye.x, c.fz - this.eye.z) < 60) { c.v = 0; c.stuck += dt; }
+          else c.live = false;
+          return;
+        }
       }
       const from = net.lanes[lane];
       net.place(from, from.length, side, at);
@@ -195,11 +253,13 @@ export class Traffic {
     const wheel = g.length * 0.58, dx = fx - c.bx, dz = fz - c.bz, d = hypot(dx, dz) || 1, hx = dx / d, hz = dz / d;
     // The driver looks ahead every third frame at 2 m intervals. Check
     // each intermediate pose as well, including corners on tight turns.
-    let blocked = false;
-    if (advance > 0) this.near.each(fx, fz, 11, i => {
+    const x = fx - hx * wheel * 0.5, z = fz - hz * wheel * 0.5;
+    let blocked = this.meetsWalker(x, z, y, hx, hz, g.length)
+      || this.parking.occupied(x, z, y, hx, hz, g.length * 0.5, halfWidth(g.length));
+    if (!blocked && advance > 0) this.near.each(fx, fz, 11, i => {
       const car = this.cars[i];
       if (blocked || car === c || !car.live || Number.isNaN(car.fy) !== Number.isNaN(y) || Math.abs(car.fy - y) > 3) return;
-      blocked = touches(fx - hx * wheel * 0.5, fz - hz * wheel * 0.5, hx, hz, g.length, car, this.kinds[car.kind].length);
+      blocked = touches(x, z, hx, hz, g.length, car, this.kinds[car.kind].length);
     });
     if (blocked) {
       c.v = 0;

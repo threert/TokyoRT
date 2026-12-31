@@ -134,7 +134,7 @@ function buttons(pad?: Gamepad | null) {
 let step = 0;
 /** Walks: along the ground, round what stands in the way, over kerbs and steps. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
-  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + 1.64, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; walls.move(at, vel.x * dt, vel.z * dt);
+  const v = run ? 5.2 : 1.7, k = 1 - Math.exp(-dt * 9), ground = floor(at.x, at.z) + 1.64, stands = at.y < ground + 0.03; vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; walls.move(at, vel.x * dt, vel.z * dt, town.movers?.traffic);
   if (jump && stands) vel.y = 3.2; vel.y -= 9.8 * dt; at.y += vel.y * dt; const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
   const pace = Math.hypot(vel.x, vel.z); step += pace * dt * 2.1; return stands ? Math.min(1, pace / 1.7) * 0.016 : 0;
 }
@@ -143,6 +143,7 @@ function move(dt: number) {
   heading += dead(pad?.axes[2]) * dt * 2.4; tilt = Math.max(-1.5, Math.min(1.5, tilt - dead(pad?.axes[3]) * dt * 1.8));
   if (thumbs.dx || thumbs.dy) { look(thumbs.dx * 0.0045, thumbs.dy * 0.0045); thumbs.dx = thumbs.dy = 0; }
   const f = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") - dead(pad?.axes[1]) + thumbs.y, s = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + dead(pad?.axes[0]) + thumbs.x, n = Math.max(1, Math.hypot(f, s)), c = Math.cos(heading), d = Math.sin(heading), run = !!key("ShiftLeft", "ShiftRight") || !!pad?.buttons[10]?.pressed || Math.hypot(thumbs.x, thumbs.y) > 0.97; let bob = 0;
+  if (town.movers) town.movers.traffic.walking = mode === "walk";
   if (mode === "walk") bob = walk(dt, (c * f - d * s) / n, (d * f + c * s) / n, run, !!key("Space"));
   else if (mode === "fly") { const u = key("KeyE", "Space") - key("KeyQ", "ControlLeft") + (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0), v = speed * (run ? 3 : 1), h = Math.cos(tilt), k = 1 - Math.exp(-dt * 5); vel.lerp(new THREE.Vector3((c * f * h - d * s) / n * v, (Math.sin(tilt) * f / n + u) * v, (d * f * h + c * s) / n * v), k); at.addScaledVector(vel, dt); at.y = Math.max(at.y, net.height(at.x, at.z) + 0.4); }
   else if (mode === "tour") tour(dt); else if (mode === "rise") lift(dt);

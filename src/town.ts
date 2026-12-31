@@ -14,6 +14,7 @@ import { Lamps } from "./lamps.ts";
 import { airTo, can, cityMaterial, glassMaterial, loadGround, loadLayers, loadSigns, sharpen, tracedMaterial, world } from "./material.ts";
 import { Movers } from "./movers.ts";
 import { Net } from "./net.ts";
+import { prefetchParking } from "./parking.ts";
 import type { Step } from "./pace.ts";
 import { shelf } from "./packed.ts";
 import { Picture, type PictureOptions } from "./picture.ts";
@@ -62,6 +63,7 @@ export class Town {
     if (!(globalThis as any).ThreeRT) void (renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => { if (i.reason !== "destroyed") dispatchEvent(new CustomEvent("devicelost", { detail: i.message })); });
     await progress?.("index");
     const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base));
+    const parking = t.line && o.move ? prefetchParking(base) : undefined;
     t.cache = await startCache(base);
     const files = await shelf(base, t.line, o.start, t.cache);
     await progress?.("materials", t.cache);
@@ -71,6 +73,7 @@ export class Town {
     const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, { ...o.move, poolMiB: t.poolMiB }); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };
     const remotePlatform = t.line ? (globalThis as any).ThreeRT?.capabilities?.platform : undefined;
     t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { ...streetWindow(t.poolMiB, o, remotePlatform), poolMiB: t.poolMiB, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
+    t.city.reserve(parking?.());
     await progress?.("traffic");
     if (o.move) await moving();
     add(t.city.traced);

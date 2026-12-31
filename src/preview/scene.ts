@@ -101,6 +101,7 @@ export async function visit(
     const vehicles = fleet(files[maps.length]);
     files.length = 0;
     const movers = await Movers.load(store, vehicles, net, layers, signs, tracedMaterial(), TRAFFIC);
+    movers.traffic.walking = true;
     const [west, north, east, south] = stop.cells;
     // Traffic crosses the walking boundary. It leaves the scene near the
     // outside edge of the adjoining roads, never beside the visitor.
@@ -122,8 +123,9 @@ export async function visit(
     let move = idle(), edge: Reach["state"] | undefined, heading = 0, tilt = 0, weather = 0, hour = stop.view[4];
     const at = camera.position;
     const floor = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0) + 1.64;
-    const reset = () => {
-      const [x, z, yaw, pitch] = stop.view;
+    const reset = (returning = false) => {
+      const [startX, startZ, yaw, pitch] = stop.view;
+      const { x, z } = returning ? walls.returnTo(startX, startZ, movers.traffic) : { x: startX, z: startZ };
       at.set(x, floor(x, z), z);
       heading = (yaw - 90) * rad;
       tilt = pitch * rad;
@@ -137,7 +139,7 @@ export async function visit(
       const c = Math.cos(heading), s = Math.sin(heading);
       const speed = (move.run ? 5.2 : 2.1) * dt / Math.max(1, Math.hypot(move.forward, move.right));
       if (move.forward || move.right) walls.move(at,
-        (c * move.forward - s * move.right) * speed, (s * move.forward + c * move.right) * speed);
+        (c * move.forward - s * move.right) * speed, (s * move.forward + c * move.right) * speed, movers.traffic);
       const reach = confine(stop.walk, at.x, at.z, 6);
       at.x = reach.x;
       at.z = reach.z;
@@ -194,7 +196,7 @@ export async function visit(
       }
       if (input.type !== "command") return;
       switch (input.what) {
-        case "reset": reset(); break;
+        case "reset": reset(true); break;
         case "pause": paused = true; move = idle(); break;
         case "resume": paused = false; break;
         case "weather": weather = (weather + 1) % WEATHER.length; clock.turn(WEATHER[weather]); break;
