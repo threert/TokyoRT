@@ -4,7 +4,7 @@ import * as THREE from "three/webgpu";
 import { HybridRenderer } from "@threert/three/hybrid";
 import { VirtualStore, createDecoded, cutMesh, decodeStep, loadPack } from "@threert/three/virtual";
 import { Clock } from "./clock.ts";
-import { cityMaterial, loadLayers, loadSigns } from "./material.ts";
+import { cityMaterial, loadSurfaces } from "./material.ts";
 import { Picture } from "./picture.ts";
 
 const V = { kinds: ["zelkova", "zelkova2", "zelkova3"], eye: [0, 1.6, 0], look: [6, 4.2, -14], fov: 52, hour: 13, cover: 0.3, mist: 1, gap: 8, side: 4.2, base: "/kitshelf", tone: 0xf0ebda, ...(globalThis as any).VIEW };
@@ -13,7 +13,7 @@ document.body.appendChild(renderer.domElement); renderer.setSize(innerWidth, inn
 const store = new VirtualStore(renderer as any, { memoryMiB: 3000, pixelError: 1, budgetMs: 12, uploadMiB: 64 }); (renderer as any).drawingPipeline = store.pipeline;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(V.fov, innerWidth / innerHeight, 0.05, 4000), clock = new Clock(scene, V.hour, { cover: V.cover, mist: V.mist, rain: 0 }); scene.add(clock.sun);
 camera.position.set(...(V.eye as [number, number, number])); camera.lookAt(...(V.look as [number, number, number])); scene.updateMatrixWorld(); camera.updateMatrixWorld();
-const layers = await loadLayers(V.base), signs = await loadSigns(V.base), solid = cityMaterial(layers, { instanced: true, signs }), leafy = cityMaterial(layers, { instanced: true, leaves: true, signs }), pack = await loadPack(`${V.base}/kit.json`), wait: Promise<void>[] = [], c = new THREE.Color(V.tone);
+const [layers, signs] = await loadSurfaces(V.base), solid = cityMaterial(layers, { instanced: true, signs }), leafy = cityMaterial(layers, { instanced: true, leaves: true, signs }), pack = await loadPack(`${V.base}/kit.json`), wait: Promise<void>[] = [], c = new THREE.Color(V.tone);
 for (const [i, kind] of (V.kinds as string[]).entries()) for (const what of ["tree", "leaf"]) {
   const r = pack.index.meshes.find(m => m.name === `${what}.${kind}`); if (!r) throw new Error(`no ${what}.${kind}`);
   const last = r.steps.at(-1)!, bytes = await pack.read(r.offset, last.offset + last.bytes), d = createDecoded(r, r.steps.length); for (let k = 0; k < r.steps.length; k++) decodeStep(r, k, bytes.subarray(r.steps[k].offset, r.steps[k].offset + r.steps[k].bytes), d);

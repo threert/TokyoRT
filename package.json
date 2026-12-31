@@ -17,6 +17,7 @@
     "preview:check": "node tools/web-smoke.ts",
     "preview:frames": "node tools/web-frames.ts",
     "native:pack": "node tools/web-pack.ts --native",
+    "native:astc": "node tools/web-astc.ts",
     "native:audit": "node tools/web-native-audit.ts",
     "play": "node tools/play.ts",
     "typecheck": "node node_modules/typescript/bin/tsc -p .",

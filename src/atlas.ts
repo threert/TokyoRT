@@ -4,10 +4,50 @@ import type { BlockCache } from "@threert/three/content";
  * part is a separate Brotli response. Only its decoded bytes count here. */
 export type FileParts = { span: number; sizes: Record<string, number> };
 export type AtlasParts = FileParts;
+export const ASTC = "astc-v1.json";
+export type AstcParts = AtlasParts & { source: Record<string, string>; digest: Record<string, string> };
+export const astcFiles = ["layers-a-astc.bin", "signs-astc.bin"] as const;
+
+/** Older archives need only their existing packed and plain representations.
+ * The optional index can select two known files, never supply a URL. */
+export function validAstc(value: unknown): value is AstcParts {
+  const index = value as AstcParts | null;
+  if (!index || index.span !== 8 * 2 ** 20 || !index.sizes ||
+      Object.keys(index.sizes).length !== astcFiles.length) return false;
+  const sha = (s: unknown) => typeof s === "string" && /^[0-9a-f]{64}$/.test(s);
+  return astcFiles.every(key => {
+    const n = index.sizes[key];
+    return Number.isSafeInteger(n) && n > 0 && n <= 1024 ** 3 && n % 16 === 0 &&
+      sha(index.source?.[key]) && sha(index.digest?.[key]);
+  });
+}
+
+export async function mobileAtlas(base: string, bc7: boolean, astc: boolean, get = fetch) {
+  if (bc7 || !astc) return;
+  try {
+    const response = await get(base + "/" + ASTC);
+    if (!response.ok) return;
+    const index: unknown = await response.json();
+    if (validAstc(index)) return index;
+  } catch { /* The normal RGBA files are always available separately. */ }
+}
+
+export function atlasFormat(name: string, packed: boolean, bc7: boolean, bytes: number, mobile?: AstcParts) {
+  if (!packed) return "rgba";
+  if (bc7) return "bc7";
+  return mobile?.sizes[name + "-astc.bin"] === bytes ? "astc" : "rgba";
+}
+
 export const atlasProgress = { completed: 0, total: 0 };
 export const atlasPart = (file: string, i: number) => file.replace(/\.(bc7|bin)$/, "-" + i + ".$1");
 
 export async function readParts(url: string, layout: FileParts, expected: number, get = fetch, cache?: BlockCache) {
+  return planParts(url, layout, expected, get, cache)();
+}
+
+/** Include every planned byte before the first staged upload. Do not allocate
+ * the backing array or start any requests until the reader runs. */
+export function planParts(url: string, layout: FileParts, expected: number, get = fetch, cache?: BlockCache) {
   const key = url.slice(url.lastIndexOf("/") + 1);
   const { span, sizes } = layout;
   if (!Number.isSafeInteger(span) || span < 1 || !Number.isSafeInteger(expected) || expected < 1 ||
@@ -15,6 +55,10 @@ export async function readParts(url: string, layout: FileParts, expected: number
     throw new Error("Invalid file layout for " + key);
   }
   atlasProgress.total += expected;
+  return () => loadParts(url, key, span, expected, get, cache);
+}
+
+async function loadParts(url: string, key: string, span: number, expected: number, get: typeof fetch, cache?: BlockCache) {
   const data = new Uint8Array(expected);
   let next = 0, stopped = false;
   async function lane() {

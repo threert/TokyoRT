@@ -10,6 +10,23 @@ const windows = [
 ] as const;
 
 type Radii = { near?: number; open?: [number, number, number] };
+
+/** A binding limit only describes one buffer. A full city also needs its
+ * survey grids, texture arrays, queue and driver allocations at the same
+ * time. Choose once before opening any blocks, never while walking. */
+export function cityBudget(requestMiB: number, limits: { maxBufferSize: number; maxStorageBufferBindingSize: number },
+                           available?: number | null, availableGpu?: number | null) {
+  const MiB = 2 ** 20;
+  const room = Math.floor(Math.min(limits.maxBufferSize, limits.maxStorageBufferBindingSize) / MiB / 0.75);
+  const limited = [available, availableGpu].some(n => n != null && Number.isFinite(n) && n >= 0 && n < 2304 * MiB);
+  return {
+    limited,
+    poolMiB: Math.min(requestMiB, room || Infinity, limited ? 341 : Infinity),
+    // The optional occlusion history of the full survey is about 245 MiB.
+    occlusionCulling: !limited && limits.maxBufferSize > 256 * MiB
+  };
+}
+
 export function streetWindow(poolMiB: number, options: Radii = {}, remotePlatform?: string): Radii {
   if (!(poolMiB > 0)) throw new RangeError("The street geometry pool must be positive");
   // An Android device can expose a large GPU buffer over a slow connection.

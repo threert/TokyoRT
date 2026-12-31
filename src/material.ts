@@ -11,7 +11,7 @@ import { weathered, worn } from "./wear.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
 import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
-import { atlasBytes, readAtlas, type AtlasParts } from "./atlas.ts";
+import { atlasBytes, atlasFormat, planParts, type AstcParts, type AtlasParts } from "./atlas.ts";
 import type { BlockCache } from "@threert/three/content";
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
@@ -20,36 +20,49 @@ type N = any;
 export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture };
 
 /** What the device can do. */
-export const can = { compactVaryings: false, /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
+export const can = { compactVaryings: false, /** Read BC7 when available. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
 /** What makes those that began so as fine as they are. */
 const larger: (() => Promise<void>)[] = [];
 export async function sharpen(calm: () => Promise<void>) { for (const f of larger.splice(0)) { await calm(); await f().catch(e => console.warn(e)); } }
-/** Pictures of one size as an array: BC7 with its mips if they are packed so (bc7.ts), or plain, a byte to a channel; `plain`: their size there. */
-async function pictures(url: string, size: number, layers: number, packed: boolean, plain = size, parts?: AtlasParts, cache?: BlockCache): Promise<THREE.DataArrayTexture> {
-  if (packed && !can.bc7) { packed = false; size = plain; }
-  const read = async (r: Response) => new Uint8Array(await r.arrayBuffer()), smaller = (bytes: Uint8Array, from: number) => { const mips: { data: Uint8Array; width: number; height: number }[] = []; for (let s = from, at = 0; s >= 4; at += s * s * layers, s /= 2) mips.push({ data: bytes.subarray(at, at + s * s * layers), width: s, height: s }); return mips; };
-  const small = !parts && packed && can.small ? await fetch(`${url}-small.bc7`).then(r => r.ok ? read(r) : undefined) : undefined, full = size, whole = async (priority: "auto" | "low" = "auto") => {
-    const path = url + (packed ? ".bc7" : ".bin");
-    const expected = atlasBytes(full, layers, packed);
-    if (parts) return readAtlas(path, parts, expected, fetch, cache);
+/** BC7 and ASTC 4x4 both use sixteen bytes per 4x4 block. Each
+ * mip level contains every layer. Raw RGBA only carries the base level. */
+function pictures(url: string, size: number, layers: number, compressed: boolean, plain = size,
+                  parts?: AtlasParts, cache?: BlockCache, mobile?: AstcParts) {
+  const format = atlasFormat(url.slice(url.lastIndexOf("/") + 1), compressed, can.bc7, atlasBytes(size, layers, true), parts && mobile);
+  const packed = format !== "rgba";
+  if (!packed) size = plain;
+  if (format === "astc") parts = mobile;
+  const path = url + (format === "astc" ? "-astc.bin" : packed ? ".bc7" : ".bin");
+  const fromParts = parts && planParts(path, parts, atlasBytes(size, layers, packed), fetch, cache);
+  const read = async (r: Response) => new Uint8Array(await r.arrayBuffer());
+  const whole = async (priority: "auto" | "low" = "auto") => {
+    if (fromParts) return fromParts();
     const r = await fetch(path, { priority });
     if (!r.ok) throw new Error("Cannot load texture " + path);
     return read(r);
   };
-  if (small) size /= 2;
-  const bytes = small ?? await whole(), mips = packed ? smaller(bytes, size) : [];
-  if (bytes.byteLength !== atlasBytes(size, layers, packed)) throw new Error("Incomplete atlas " + url);
-  const t = packed ? new THREE.CompressedArrayTexture(mips as any, size, size, layers, THREE.RGBA_BPTC_Format as any, THREE.UnsignedByteType) as unknown as THREE.DataArrayTexture : new THREE.DataArrayTexture(bytes, size, size, layers);
-  if (!packed) { t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; }
-  t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = !packed; t.anisotropy = 8; t.needsUpdate = true;
-  if (small) larger.push(async () => { const m = smaller(await whole("low"), full); t.dispose(); (t as any).image = { width: full, height: full, depth: layers }; t.mipmaps = m as any; t.needsUpdate = true; });
-  return t;
+  const levels = (bytes: Uint8Array, from: number) => {
+    const mips: { data: Uint8Array; width: number; height: number }[] = [];
+    for (let s = from, at = 0; s >= 4; at += s * s * layers, s /= 2)
+      mips.push({ data: bytes.subarray(at, at + s * s * layers), width: s, height: s });
+    return mips;
+  };
+  return async () => {
+    const small = !parts && packed && can.small ? await fetch(url + "-small.bc7").then(r => r.ok ? read(r) : undefined) : undefined;
+    const width = small ? size / 2 : size, bytes = small ?? await whole();
+    if (bytes.byteLength !== atlasBytes(width, layers, packed)) throw new Error("Incomplete atlas " + url);
+    const codec = format === "astc" ? THREE.RGBA_ASTC_4x4_Format : THREE.RGBA_BPTC_Format;
+    const t = packed ? new THREE.CompressedArrayTexture(levels(bytes, width) as any, width, width, layers, codec as any, THREE.UnsignedByteType) as unknown as THREE.DataArrayTexture : new THREE.DataArrayTexture(bytes, width, width, layers);
+    if (!packed) { t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; }
+    t.colorSpace = THREE.NoColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = !packed; t.anisotropy = 8; t.needsUpdate = true;
+    if (small) larger.push(async () => {
+      const m = levels(await whole("low"), size);
+      t.dispose(); (t as any).image = { width: size, height: size, depth: layers }; t.mipmaps = m as any; t.needsUpdate = true;
+    });
+    return t;
+  };
 }
-/** The pictures of signs.ts as one array texture. */
-export async function loadSigns(base: string, cache?: BlockCache): Promise<THREE.DataArrayTexture> {
-  const { size, layers, packed, plain, parts } = await (await fetch(`${base}/signs.json`)).json() as { size: number; layers: number; packed?: boolean; plain?: number; parts?: AtlasParts };
-  return pictures(`${base}/signs`, size, layers, !!packed, plain, parts, cache);
-}
+
 /** What a ray sees of the city: its colour, and the light of its lamps, which is in the first of its texture coordinates: those cost a
  *  quarter of what an attribute of its own does. */
 export function tracedMaterial(): THREE.MeshStandardNodeMaterial {
@@ -77,10 +90,29 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
-export async function loadLayers(base: string, cache?: BlockCache): Promise<Layers> {
-  const { size, layers, packed = [], plain, parts } = await (await fetch(`${base}/layers.json`)).json() as { size: number; layers: string[]; packed?: string[]; plain?: number; parts?: AtlasParts };
-  const [a, b] = await Promise.all(["a", "b"].map(async k => { const t = await pictures(`${base}/layers-${k}`, size, layers.length, packed.includes(k), plain, parts, cache); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }));
-  return { a, b };
+type Sheet = { size: number; plain?: number; parts?: AtlasParts };
+
+/** Plan all three arrays first, so staged uploads report the same total
+ * as parallel reads. Surface maps repeat. Signs must clamp at the edges. */
+export async function loadSurfaces(base: string, cache?: BlockCache, mobile?: Promise<AstcParts | undefined>,
+                                   install?: (map: THREE.DataArrayTexture) => Promise<void>) {
+  const [l, s, astc] = await Promise.all([
+    fetch(base + "/layers.json").then(r => r.json() as Promise<Sheet & { layers: string[]; packed?: string[] }>),
+    fetch(base + "/signs.json").then(r => r.json() as Promise<Sheet & { layers: number; packed?: boolean }>),
+    mobile
+  ]);
+  const layer = (k: string) => pictures(base + "/layers-" + k, l.size, l.layers.length, !!l.packed?.includes(k), l.plain, l.parts, cache, astc);
+  const a = layer("a"), b = layer("b"), signs = pictures(base + "/signs", s.size, s.layers, !!s.packed, s.plain, s.parts, cache, astc);
+  const load = async (read: typeof a, repeat: boolean) => {
+    const texture = await read();
+    if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    await install?.(texture);
+    return texture;
+  };
+  const [first, second, ads] = install
+    ? [await load(a, true), await load(b, true), await load(signs, false)]
+    : await Promise.all([load(a, true), load(b, true), load(signs, false)]);
+  return [{ a: first, b: second }, ads] as const;
 }
 
 /** By night in streets whose lamps are no lights: what whoever moves there gets of them. */

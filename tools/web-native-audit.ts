@@ -6,7 +6,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { join } from "node:path";
 import { brotliDecompressSync, crc32, inflateRawSync } from "node:zlib";
 import { unpack } from "../bake/bc7.ts";
-import { atlasBytes, readAtlas, type AtlasParts } from "../src/atlas.ts";
+import { ASTC, astcFiles, atlasBytes, readAtlas, validAstc, type AtlasParts } from "../src/atlas.ts";
 import { validOpening, type File } from "../src/packed.ts";
 import { CITY } from "../src/site.ts";
 import { checkTokyoCoverage } from "./web-coverage.ts";
@@ -149,7 +149,27 @@ for (const key of ["layers", "signs"]) {
     console.log(file, "verified,", data.byteLength, "bytes");
   }
 }
-for (const name of Object.keys(list)) if (!checked.has(name)) decoded(name);
+if (list[ASTC]) {
+  const parts: unknown = JSON.parse(decoded(ASTC).toString());
+  assert.ok(validAstc(parts), "Invalid ASTC companion");
+  checked.add(ASTC);
+  const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+  for (const file of astcFiles) {
+    const source = readFileSync(join(city, file.replace("-astc.bin", ".bc7")));
+    assert.equal(parts.source[file], hash(source), "Different source for " + file);
+    const data = await readAtlas(file, parts, source.length, async path => {
+      checked.add(String(path));
+      return new Response(new Uint8Array(decoded(String(path))));
+    });
+    assert.equal(hash(data), parts.digest[file], "ASTC mismatch for " + file);
+    console.log(file, "verified,", data.byteLength, "bytes");
+  }
+}
+for (const name of Object.keys(list)) {
+  if (checked.has(name)) continue;
+  assert.ok(!name.includes("-astc-"), "Orphan ASTC part " + name);
+  decoded(name);
+}
 const { version, files } = JSON.parse(read("packed.json").toString()) as { version: number; files: Record<string, File> };
 assert.equal(version, 1);
 const streams = ["near", "far", "side", "afar", "whole", "index", "kit", "movers"];
