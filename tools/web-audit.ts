@@ -4,13 +4,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { BufferAttribute, BufferGeometry } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Vector3 } from "three/webgpu";
 import { confine, readBundle } from "@threert/three/preview";
 import { unpackSlice } from "@threert/three/virtual/slice";
 import { Net } from "../src/net.ts";
 import { FLEET, VEHICLE_ERROR, type Fleet, type Block, type Scene } from "../src/preview/data.ts";
 import { Walls } from "../src/walls.ts";
-import { streetBoxes } from "../src/placement.ts";
+import { PLACED_BYTES, parkedContact, streetBoxes, type Contact } from "../src/placement.ts";
+import { stood } from "../src/stream.ts";
 import { catalogue } from "./web-pages.ts";
 import { checkAgainstCity, checkStreetCells } from "./web-layout.ts";
 import { auditTraffic } from "./web-traffic.ts";
@@ -61,8 +62,17 @@ function walk(s: Scene) {
   const near = meta.cells.filter(c => c.surface.key.startsWith("near/"));
   checkStreetCells(s, near);
   let checked = 0;
+  const parked: Contact[] = [];
   for (const { x, z, surface, placements } of meta.cells) {
     const list = get(placements), placed = new DataView(list.buffer, list.byteOffset, list.byteLength);
+    if (traffic) {
+      const origin = new Vector3(x, 0, z);
+      for (let offset = 0; offset < placed.byteLength; offset += PLACED_BYTES) {
+        const k = placed.getUint16(offset + 32, true), box = boxes[k];
+        if (box && meta.pieces[k].startsWith("car."))
+          parked.push(parkedContact(box, stood(placed, offset, origin).elements));
+      }
+    }
     if (checkLayout && surface.key.startsWith("near/")) checked += checkLayout(s, x, z, list, meta.pieces);
     unpackSlice({ record: surface.record, data: get(surface.key) }, (p, i) => {
       const g = new BufferGeometry();
@@ -114,7 +124,7 @@ function walk(s: Scene) {
   if (n < 2) throw new Error(s.key + " spawn is blocked");
   console.log(JSON.stringify({
     street: s.key, cells: near.length, bytes: s.budget.transfer,
-    traffic: traffic ? auditTraffic(net, s) : undefined,
+    traffic: traffic ? auditTraffic(net, s, parked, walls, straight) : undefined,
     triangles: s.triangles, cars, straight, matchedPlacements: checkLayout ? checked : undefined,
     connected: { x0, x1, z0, z1, width: x1 - x0, depth: z1 - z0, gridSamples: n, step }
   }));

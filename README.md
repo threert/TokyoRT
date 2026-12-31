@@ -31,7 +31,7 @@ A **2,048 m district** splits into **512 m quarters**, then **128 m blocks**. Wh
 
 ThreeRT's [VirtualStore](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/src/virtual/stream.ts) looks ahead along the camera's motion and estimates how much difference finer geometry would make on screen. If the camera arrives first, TokyoRT keeps the coarser mesh visible while the finer one loads. The [VirtualGeometryPipeline](https://github.com/meshy-dev/ThreeRT/blob/main/packages/three/src/virtual/pipeline.ts) selects and draws visible clusters on the GPU.
 
-At street level, [TokyoRT reserves detail for vehicles](src/street-budget.ts) before drawing them. Small geometry pools open fewer surrounding blocks at once. The [Web preview](https://tokyo.threert.app/play/bridge/) keeps a complete walking scene in memory, with detailed nearby buildings and a survey drawing beyond the skyline.
+At street level, [TokyoRT reserves detail for vehicles](src/street-budget.ts) before drawing them. Small geometry pools open fewer surrounding blocks at once. Drivers [check parking spaces and pedestrian clearance](src/clearance.ts) as they move. The [Web preview](https://tokyo.threert.app/play/bridge/) keeps a complete walking scene in memory, with detailed nearby buildings and a survey drawing beyond the skyline.
 
 The native renderer also keeps simplified geometry for rays to hit, including surfaces outside the camera view. The build step prepares the city geometry. The [clock and weather](src/clock.ts) drive the lighting at runtime.
 

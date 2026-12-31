@@ -11,6 +11,10 @@ import { validOpening, type File } from "../src/packed.ts";
 import { CITY } from "../src/site.ts";
 import { checkTokyoCoverage } from "./web-coverage.ts";
 import { packWalk } from "../src/survey.ts";
+import { PARKING, reservations } from "../src/parking.ts";
+import { streetBoxes } from "../src/placement.ts";
+import { streetPieces } from "../src/street-budget.ts";
+import { parkingIndex } from "./web-parking.ts";
 
 const [city = "city", archive = "out/native" + CITY] = process.argv.slice(2).filter(a => !a.startsWith("--"));
 const read = (name: string) => readFileSync(join(archive, name));
@@ -93,6 +97,17 @@ for (const { at } of world.quarters) if (at) {
   for (const { x, z } of part.cells) detail.push(x, z);
 }
 assert.deepEqual(world.detail, detail, "Street list differs from the index");
+if (list[PARKING]) {
+  const parking = JSON.parse(decoded(PARKING).toString());
+  assert.deepEqual(parking, parkingIndex(city, world, index), "Parking differs from the baked placements");
+  const kit = JSON.parse(readFileSync(join(city, "kit.json"), "utf8"));
+  for (const pool of [341, 2560]) {
+    const boxes = streetBoxes(world.pieces, kit.meshes, streetPieces(world.pieces, pool));
+    const contacts = reservations(parking, world, boxes);
+    assert.ok(contacts && contacts.length === parking.spaces.length && contacts.every(c => c.every(Number.isFinite)));
+  }
+  console.log("Parking verified", parking.spaces.length, "parked vehicles in", parking.cells, "cells");
+}
 assert.equal(net.walkBits, 2);
 assert.ok(net.parts.span > 0 && net.parts.span <= 8 * 2 ** 20);
 for (const file of ["terrain.bin", "tops.bin", "walk.bin", ...(net.grades ? ["grades.bin"] : [])]) {

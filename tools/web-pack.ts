@@ -9,6 +9,8 @@ import { join, resolve } from "node:path";
 import { constants, brotliCompress } from "node:zlib";
 import { promisify } from "node:util";
 import { bc7, unpack } from "../bake/bc7.ts";
+import { PARKING } from "../src/parking.ts";
+import { parkingIndex } from "./web-parking.ts";
 
 const native = process.argv.includes("--native");
 const args = process.argv.slice(2).filter(s => s !== "--native"), k = args.indexOf("--without"), without = new Set(k < 0 ? [] : args.splice(k, 2)[1].split(",")), [city, out] = args;
@@ -39,6 +41,7 @@ function split(parts: AtlasParts, name: string, data: Uint8Array) {
   for (let i = 0; i < data.length; i += span) whole(atlasPart(name, i / span), data.subarray(i, i + span));
 }
 if (native) {
+  whole(PARKING, parkingIndex(city, world, index));
   const parts: AtlasParts = { span, sizes: {} };
   const walk = read("walk.bin"), tops = read("tops.bin");
   if (walk.length !== net.walk.w * net.walk.h || tops.length !== net.tops.w * net.tops.h) throw new Error("Wrong survey grid size");

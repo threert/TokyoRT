@@ -1,6 +1,7 @@
 // What a walker runs into: the houses' shells cut at knee and chest height, as lines on the ground plan.
 import type * as THREE from "three/webgpu";
 import { barriers, type Placements } from "./placement.ts";
+import type { Traffic } from "./traffic.ts";
 
 export class Walls {
   private readonly cells = new Map<string, Map<number, number[]>>(); private readonly height: (x: number, z: number) => number;
@@ -42,17 +43,30 @@ export class Walls {
   }
   private key(x: number, z: number) { return (Math.floor(x) + 20000) * 40009 + Math.floor(z) + 20000; }
   /** Keep even a slow frame's travel shorter than the walker's radius. */
-  move(at: { x: number; z: number }, dx: number, dz: number) {
+  move(at: { x: number; z: number }, dx: number, dz: number, traffic?: Traffic) {
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15));
     for (let i = 0; i < steps; i++) {
       at.x += dx / steps;
       at.z += dz / steps;
-      this.push(at);
+      this.push(at, 0.3, traffic);
     }
   }
+  /** The original starting point can now be in a queue. Try a nearby
+   * gap if two opposing doors keep pushing the walker back and forth. */
+  returnTo(x: number, z: number, traffic: Traffic) {
+    const at = { x, z };
+    if (this.push(at, 0.3, traffic)) return at;
+    for (let d = 1; d <= 3; d++) for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      const other = { x: x + d * Math.cos(angle), z: z + d * Math.sin(angle) };
+      if (this.push(other, 0.3, traffic)) return other;
+    }
+    return at;
+  }
   /** Moves a round body of radius `r` out of the walls; a few passes, so that it slides into corners and stops. */
-  push(at: { x: number; z: number }, r = 0.3) {
+  push(at: { x: number; z: number }, r = 0.3, traffic?: Traffic) {
     for (let pass = 0; pass < 4; pass++) {
+      const moved = traffic?.pushWalker(at, r);
       let deep = 0, nx = 0, nz = 0;
       for (const grid of this.cells.values()) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
         const l = grid.get(this.key(at.x + i, at.z + j)); if (!l) continue;
@@ -65,7 +79,10 @@ export class Walls {
           if (overlap > deep) { deep = overlap; nx = d > 1e-4 ? x / d : 1; nz = d > 1e-4 ? z / d : 0; }
         }
       }
-      if (deep < 1e-4) return; at.x += nx * deep; at.z += nz * deep;
+      if (deep < 1e-4) {
+        if (!moved) return true;
+      } else { at.x += nx * deep; at.z += nz * deep; }
     }
+    return false;
   }
 }

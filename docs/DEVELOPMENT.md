@@ -136,9 +136,13 @@ The [catalogue settings](../src/preview/data.ts) cap each visit at 40 MB transfe
 
 The [foliage material](../src/material.ts) projects a small, repeating leaf pattern in world space. It breaks up large triangles in both shared street trees and distant crowns. As leaves become smaller than a few pixels the gaps close to reduce flicker. The Web raster shadow pass samples a subset of whole leaf triangles. The colour pass still uses the complete exported canopy.
 
-The preview simulates up to 46 cars within 120 m. The native city keeps its own fleet size and 320 m radius. Both reserve each new vehicle's actual axle position before placing the next one, check the oriented body before advancing through a turn, and retain queues waiting in front of the viewer.
+The preview simulates up to 46 cars within 120 m. The native city keeps its own fleet size and 320 m radius. Both reserve the front axle position when a vehicle enters, choose a free lane past parked vehicles and brake on a blocked street. A car at a visible dead end stops and waits. The walker slides along the side of a vehicle. Driving decisions run less frequently than movement, so both the walker and the next vehicle pose check the gap on each step. The free flight and follow cameras have no pedestrian collision radius.
 
-Run `npm run preview:audit -- out/preview --traffic` to replay three minutes per entry at 10, 15, 24, 30, 45 and 60 updates per second. The check uses the exported road graph and a stationary viewer. It counts overlapping inner footprints of moving traffic, including vehicles outside the camera view. It omits parked cars, mirrors and shallow contacts. It measures simulation correctness, not GPU frame rate or exact mesh intersection.
+Run `npm run preview:audit -- out/preview --traffic` to check the exported road graph and actual parking layout. The audit holds the camera still for three minutes per entry at 10, 15, 24, 30, 45 and 60 updates per second. It then walks, runs, circles and weaves for 90 seconds per route at 12, 15, 24, 30, 45 and 60 updates per second. A clear run requires moving traffic and no deep overlap between a moving body and another vehicle, a parked body or the camera. The test includes vehicles behind the viewer, omits mirrors and ignores shallow contacts up to 6 cm inside the body estimates. These are geometric checks. Measure GPU frame time and inspect the pictures separately.
+
+The moving tests also check the Home destination once per simulated second. When a queue blocks the original starting point, the viewer returns to an adjacent gap.
+
+To reproduce the taxi stand view after about three simulated seconds, run `npm run preview:photos -- out/preview out/stand --only=bridge --view=14,3369,263.9,-4,15.2 --fov=52 --poster --png --width=1440 --advance=85`. Check the rear wheels of the parked van as the sedan passes.
 
 Use WASD, drag to look, Shift to run, N for lighting, R for weather, Home to reset, K for help and H for counters. On a touch screen, move on the left and turn on the right. Choose **Streets** or a number key for another district. A warning precedes the walking limit. At the boundary, turn back or choose the app.
 
@@ -170,6 +174,8 @@ The publisher bakes the 13 compiled regions together, with `centre` first. Pass 
 The network player downloads terrain, roof masks and pavement in parts of at most 8 MiB decoded. Four pavement samples fit into one byte. This preserves all four walking states and lets the client query a metre directly without unpacking a second copy of the map.
 
 The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement.
+
+During native packing, [web-parking.ts](../tools/web-parking.ts) reads parked vehicle poses from the street cells and writes `parking-v1.json` alongside `world.json`. Publish it with the JSON type and Brotli encoding in `list.json`. The client fetches it in parallel with the first maps so drivers can reserve spaces before the corresponding meshes arrive. Vehicle dimensions come from the actual kit on that device. The native audit compares every pose to the source and checks both small and large geometry pools. If the index is missing, invalid or late, traffic uses the placements in each cell as it arrives. A vehicle already occupying a newly discovered space can then be recycled. The bounded browser scene already contains all its parking spaces and needs no extra request.
 
 ### Group the first native requests
 
