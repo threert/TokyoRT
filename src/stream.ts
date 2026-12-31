@@ -5,9 +5,9 @@
 // known of a quarter is read when the eye comes near it, so a frame's work depends on what is around, not on how large the
 // city is. Rays meet shells of the same things, by the same rule at distances of their own.
 import { hypot } from "./hypot.ts";
-import { PLACED_BYTES as PLACED } from "./placement.ts";
+import { PLACED_BYTES as PLACED, parkedContact, streetBoxes, type Contact, type Placements } from "./placement.ts";
 import { showing } from "./material.ts";
-import { streetPieces, vehicleMinimum } from "./street-budget.ts";
+import { districtReady, streetPieces, vehicleMinimum } from "./street-budget.ts";
 import type { Shelf } from "./packed.ts";
 import { RAYS, Shells } from "./shade.ts";
 import * as THREE from "three/webgpu";
@@ -37,14 +37,14 @@ const SPANS = () => showing.on ? { instanced: { span: 1 } } : {} as { instanced?
 /** The coarser of two while one gives way to the other: `of` as it stands, in a share of its pixels. */
 type Ghost = { of: VirtualPart; part: VirtualPart; share: number; /** It comes, and does not go. */ comes: boolean };
 /** The parts of a cell, ready to be placed. `reach` has five numbers for each: x, z, how wide it is, from where to where it goes up. */
-type Laid = { count: number; piece: Uint16Array; matrix: Float32Array; tint: Float32Array; reach: Float32Array; /** How many places it takes in each of `pools`. */ needs: Uint32Array };
+type Laid = { count: number; piece: Uint16Array; matrix: Float32Array; tint: Float32Array; reach: Float32Array; parked: Contact[]; /** How many places it takes in each of `pools`. */ needs: Uint32Array };
 type Side = { rays: THREE.BufferGeometry[]; placed: DataView; laid: Laid; /** Quarters of its shell that nobody has asked for, and how many are not here. */ rest: Shell[]; left: number };
 type Cell = {
   key: string; record: CellRecord; origin: THREE.Vector3; box: THREE.Box3; distance: number; near_: MeshRecord; far_: MeshRecord; leaves_?: MeshRecord;
   far?: VirtualPart; leaves?: VirtualPart; near?: VirtualPart; rays?: Shade[]; /** Rays meet these, and not the coarser `shade`. */ fine: boolean; side?: Side; asked: boolean; shade?: Shade; called: boolean;
   /** For each part, where it stands. */ slots?: Int32Array; /** For each part of the kit: metres to the nearest one here. */ nearest?: Float32Array; shown: "none" | "far" | "near"; /** Frames for which there was no room for its parts. */ tries?: number;
 };
-export type StreetObjects = Pick<CityStream, "each" | "loaded">;
+export type StreetObjects = Pick<CityStream, "each" | "loaded" | "parked">;
 export type CityOptions = {
   /** Geometry pool for the whole scene, shared with the fleet. */ poolMiB?: number;
   /** Metres inside which a cell is drawn from its parts, if less than the city has room for. */ near?: number;
@@ -194,8 +194,12 @@ export class CityStream {
   private shading = false; private readonly unshaded: (() => Promise<void>)[] = [];
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
   each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
+  private boxes: Placements["boxes"];
+  parked(visit: (contact: Contact) => void) {
+    for (const c of this.around) if (c.shown === "near" && c.side) c.side.laid.parked.forEach(visit);
+  }
   /** Shells of the cells within `reach` metres, as rays meet them. */
-  *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z, placed: c.side.placed, pieces: this.world.pieces }; }
+  *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z, placed: c.side.placed, pieces: this.world.pieces, boxes: this.boxes }; }
   /** Is there nothing at all at some place? What stands for it from afar will do. */
   get bare(): boolean { const none = (s: Square): boolean => s.open ? s.children.some(none) || s.cells.some(c => c.shown === "none") : !this.whole(s); return this.districts.some(none); }
   /** Can one stand here, or is there only what is seen from afar? */
@@ -210,6 +214,7 @@ export class CityStream {
 
   /** The meshes of the kit. Undefined for the panes, which have none. */
   private stock(kit: { index: PackIndex; read: ReadRange }): Promise<(VirtualGeometry | undefined)[]> {
+    this.boxes = streetBoxes(this.world.pieces, kit.index.meshes, this.pieceIds);
     this.nearest = new Float32Array(this.world.pieces.length).fill(Infinity);
     return Promise.all(this.world.pieces.map(async (name, i) => {
       if (name === "glass.pane") return undefined;
@@ -223,7 +228,13 @@ export class CityStream {
 
   /** The distance that a square needs its detail for: its own, or that at which it comes back in place of what lies in it. Well
    *  inside of that it needs nothing. */
-  private shown(s: Square): number { const limit = this.openTo[s.level]; /* Over a line what gives way at that distance is not read as finely as it is near by: what takes its place comes the sooner. */ return !s.open ? this.raster && (s.children.length || s.cells.length) ? Math.max(s.distance, limit * 0.8) : s.distance : s.distance < limit * 0.7 ? Infinity : Math.max(s.distance, limit * 0.95); }
+  private shown(s: Square): number {
+    const limit = this.openTo[s.level];
+    if (!s.open) return this.raster && (s.children.length || s.cells.length) ? Math.max(s.distance, limit * 0.8) : s.distance;
+    // Give the largest replacement time to arrive as the camera rises.
+    if (s.distance < limit * (s.level === 3 ? 0.25 : 0.7)) return Infinity;
+    return Math.max(s.distance, limit * 0.95);
+  }
 
   /** Before `store.update`, once a frame, `dt` seconds after the last. `ms`: how long it may take over what can wait. */
   update(eye: THREE.Vector3, dt: number, ms = 2) {
@@ -269,7 +280,11 @@ export class CityStream {
     for (let i = live.length - 1; i >= 0; i--) {
       const s = live[i], limit = this.openTo[s.level], want = s.distance < limit * (s.open ? 1.12 : 1);
       // It comes back once it is as fine as it has to be, or at any rate when it is far off.
-      if (!want && s.open && !(this.whole(s) && (s.distance > limit * 1.4 || this.store.replaces(s.part!)))) continue;
+      if (!want && s.open) {
+        if (!this.whole(s)) continue;
+        if (s.level === 3 && !districtReady(this.world.district, s.distance, s.part!.geometry.resident!.error, s.record.steps.at(-1)!.error)) continue;
+        if (s.distance <= limit * 1.4 && !this.store.replaces(s.part!)) continue;
+      }
       const open: boolean = want && (s.level === 1 ? s.cells.length > 0 && s.cells.every(c => c.shown === "near" || (c.shown === "far" && (s.open || this.store.replaces(c.far!, s.part)))) : s.children.length > 0 && s.children.every(c => c.open || (this.whole(c) && (s.open || this.store.replaces(c.part!, s.part)))));
       if (open === s.open) { if (open && s.part && this.ghosts.length) for (const g of this.ghosts) if (g.comes && (g.of === s.part || g.of === s.leaves)) g.comes = false; continue; }
       if (!patient && s.on && s.part) { if (open) { this.ghost(s.part, false); this.ghost(s.leaves, false); } else if (!this.come(s.part, s.leaves)) continue; }
@@ -461,13 +476,16 @@ export class CityStream {
   }
   /** Works out where the parts of a cell stand, before they are needed. */
   private lay(v: DataView, origin: THREE.Vector3): Pick<Side, "placed" | "laid"> {
+    const parked: Contact[] = [];
     const count = v.byteLength / PLACED, piece = new Uint16Array(count), matrix = new Float32Array(count * 16), tint = new Float32Array(count * 4), reach = new Float32Array(count * 5), needs = new Uint32Array(this.pools.length);
     for (let i = 0, o = 0; i < count; i++, o += PLACED) {
       const k = piece[i] = this.pieceIds[v.getUint16(o + 32, true)], c = v.getUint32(o + 28, true), { round: [wide, low, high], pool } = this.kinds[k], m = stood(v, o, origin).elements;
+      const box = this.boxes?.[k];
+      if (box && this.world.pieces[k].startsWith("car.")) parked.push(parkedContact(box, m));
       needs[pool]++; matrix.set(m, i * 16); tint.set([LINEAR[c >> 16 & 255], LINEAR[c >> 8 & 255], LINEAR[c & 255], v.getUint16(o + 34, true) / 65535.5 + (c >>> 24 & 1)], i * 4);
       reach.set([m[12], m[14], wide * Math.sqrt(Math.max(m[0] * m[0] + m[2] * m[2], m[8] * m[8] + m[10] * m[10])), m[13] + low * m[5], m[13] + high * m[5]], i * 5);
     }
-    return { placed: v, laid: { count, piece, matrix, tint, reach, needs } };
+    return { placed: v, laid: { count, piece, matrix, tint, reach, needs, parked } };
   }
 }
 /** How a part stands. What lies on a slope is sheared: it lies on the ground, and what is upright on it stays so. */

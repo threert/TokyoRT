@@ -9,7 +9,7 @@ import { Net } from "../net.ts";
 import { screenGroup } from "../screens.ts";
 import { Shells, RAYS } from "../shade.ts";
 import { Panes, stood, type StreetObjects, STUB } from "../stream.ts";
-import { PLACED_BYTES } from "../placement.ts";
+import { PLACED_BYTES, parkedContact, streetBoxes, type Contact } from "../placement.ts";
 import { Walls } from "../walls.ts";
 import { canopyShadow } from "../foliage.ts";
 import type { Block, Scene, Surface } from "./data.ts";
@@ -59,8 +59,10 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
   const casting = new Map<number, THREE.InstancedMesh>();
   const shadowMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const layout = new Map<string, Lamp[]>();
+  const parked: Contact[] = [];
   const objects: StreetObjects = {
     loaded: meta.cells.length,
+    parked: visit => parked.forEach(visit),
     each(key, f) { for (const values of layout.get(key) ?? []) f(...values); }
   };
   let done = 0;
@@ -93,12 +95,13 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
   }
 
   const m = new Float32Array(16), tint = new Float32Array(4);
+  const boxes = streetBoxes(meta.pieces, meta.kit.map(m => m.record));
   for (const { x, z, surface, placements } of meta.cells) {
     const origin = new THREE.Vector3(x, 0, z), matrix = new THREE.Matrix4().setPosition(origin);
     const list = get(placements), v = new DataView(list.buffer, list.byteOffset, list.byteLength);
     const geometry = mesh(surface, g => {
       shadows.place(g, matrix).met = true;
-      walls.add(surface.key, [g], x, z, { placed: v, pieces: meta.pieces });
+      walls.add(surface.key, [g], x, z, { placed: v, pieces: meta.pieces, boxes });
     });
     const part = tiles.place(geometry, matrix);
     part.visible = true;
@@ -107,6 +110,8 @@ export async function district(scene: Scene, bytes: Uint8Array, store: VirtualSt
       const i = v.getUint16(o + 32, true), name = meta.pieces[i], c = v.getUint32(o + 28, true);
       const transform = stood(v, o, origin);
       m.set(transform.elements);
+      const box = boxes[i];
+      if (box && name.startsWith("car.")) parked.push(parkedContact(box, m));
       const at = kinds[i].place(m, 0);
       if (at < 0) throw new RangeError("No slots for " + name);
       tint[0] = channel[c >> 16 & 255];

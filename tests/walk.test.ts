@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PLACED_BYTES } from "../src/placement.ts";
+import { PLACED_BYTES, streetBoxes } from "../src/placement.ts";
 import { Walls } from "../src/walls.ts";
 
 function street(name: string, turn = 0, y = 1.4) {
@@ -11,6 +11,44 @@ function street(name: string, turn = 0, y = 1.4) {
   walls.add("shop", [], -64, 3200, { placed, pieces: ["leaf.litter", name] });
   return walls;
 }
+
+test("a parked vehicle uses the displayed model's centre, rotation and footprint", () => {
+  const pieces = ["car.carry", "car.nv", "car.lamp"];
+  const kit = [
+    { name: "car.carry", center: [0, 1, 0], size: [3.5, 2, 1.7] },
+    { name: "car.nv", center: [0.1, 1, 0], size: [4.5, 2, 1.8] },
+    { name: "car.lamp", center: [0, 1, 0], size: [5, 1, 1] }
+  ];
+  const boxes = streetBoxes(pieces, kit, [1, 1, 2]);
+  assert.deepEqual(boxes, [kit[1], kit[1], undefined]);
+  const placed = new DataView(new ArrayBuffer(PLACED_BYTES));
+  for (const [k, f] of [4, 1, 6, Math.PI / 2, 1, 1, 2].entries()) placed.setFloat32(k * 4, f, true);
+  const walls = new Walls(() => 1);
+  walls.add("van", [], 64, -64, { pieces, placed, boxes });
+  const side = { x: 64, z: -58 }, front = { x: 68, z: -62 };
+  walls.move(side, 6, 0);
+  walls.move(front, 0, 6);
+  assert.ok(Math.abs(side.x - 65.9) < 1e-4);
+  assert.ok(Math.abs(front.z + 60.65) < 1e-4);
+  walls.move(side, 0, 4);
+  walls.move(side, 5, 0);
+  assert.ok(side.x > 70, "can walk around the back");
+});
+
+test("a shop display stops a sidestep before the eye enters the shelves", () => {
+  const walls = new Walls(() => 0), pieces = ["shop.case"];
+  const boxes = streetBoxes(pieces, [{ name: "shop.case", center: [0, 0.8, 0], size: [1.08, 1.6, 0.36] }]);
+  const placed = new DataView(new ArrayBuffer(PLACED_BYTES));
+  for (const [k, f] of [0, 0, 0, 0, 1, 1, 1].entries()) placed.setFloat32(k * 4, f, true);
+  walls.add("display", [], 0, 0, { placed, pieces, boxes });
+  const at = { x: -2, z: 0 };
+  walls.move(at, 4, 0);
+  assert.ok(Math.abs(at.x + 0.84) < 1e-4);
+  placed.setFloat32(4, 3, true);
+  walls.add("display", [], 0, 0, { placed, pieces, boxes });
+  walls.move(at, 2, 0);
+  assert.ok(at.x > 1, "an upstairs display leaves the street open");
+});
 
 test("street-level glass fills openings in an otherwise empty collision shell", () => {
   const walls = street("glass.pane"), at = { x: -62, z: 3195 };

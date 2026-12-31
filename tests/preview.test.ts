@@ -6,6 +6,46 @@ import { PREVIEW_LIMIT, STREETS, type Catalogue } from "../src/preview/data.ts";
 import { streetVisible } from "../src/preview/quality.ts";
 import { validateCatalogue } from "../tools/web-pages.ts";
 import { separation, wallDistance } from "../tools/web-distance.ts";
+import { checkStreetCells, previewPiece, streetLayout } from "../tools/web-layout.ts";
+import { parkedContact, PLACED_BYTES } from "../src/placement.ts";
+
+test("a complete street has exactly one detailed surface per declared cell", () => {
+  const s = { key: "street", cells: [-1, 1, 0, 1] as [number, number, number, number] };
+  const first = { x: -64, z: 64 }, last = { x: 0, z: 64 };
+  checkStreetCells(s, [last, first]);
+  assert.throws(() => checkStreetCells(s, []), /missing/);
+  assert.throws(() => checkStreetCells(s, [first, first]), /duplicate/);
+  assert.throws(() => checkStreetCells(s, [last, { x: 64, z: 64 }]), /missing/);
+});
+
+test("the native layout audit allows shared models but detects relocation and missing crowns", () => {
+  const native = ["tree.camphor2", "leaf.camphor2", "car.carry", "shop.case", "car.lamp"];
+  const web = native.map(previewPiece);
+  assert.deepEqual(web, ["tree.zelkova", "leaf.zelkova", "car.carry", "shop.case", "car.lamp"]);
+  const bytes = Buffer.alloc(native.length * PLACED_BYTES);
+  native.forEach((_, i) => {
+    bytes.writeFloatLE(8, i * PLACED_BYTES);
+    bytes.writeUInt16LE(i, i * PLACED_BYTES + 32);
+  });
+  const area: [number, number, number, number] = [-58, 63, -54, 70];
+  const rows = streetLayout(bytes, native, -64, 64, area, true);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(streetLayout(bytes, web, -64, 64, area), rows);
+  assert.equal(streetLayout(bytes, web, 0, 64, area).length, 0);
+  bytes.writeFloatLE(8.05, PLACED_BYTES);
+  assert.notDeepEqual(streetLayout(bytes, web, -64, 64, area), rows);
+  bytes.writeFloatLE(16, PLACED_BYTES);
+  assert.equal(streetLayout(bytes, web, -64, 64, area).length, 3);
+  assert.throws(() => streetLayout(bytes.subarray(1), web, -64, 64, area), /Incomplete/);
+  bytes.writeUInt16LE(65535, 32);
+  assert.throws(() => streetLayout(bytes, web, -64, 64, area), /Unknown/);
+});
+
+test("the parked shadow rotates an offset centre and follows both vehicle scales", () => {
+  const box = { center: [0.1, 0.8, 0.2], size: [1.6, 1.8, 4] };
+  const matrix = [0, 0, -2, 0, 0, 1, 0, 0, 0.5, 0, 0, 0, 10, 4, 15, 1];
+  assert.deepEqual(parkedContact(box, matrix), [10.1, 14.8, 0, -1, 1.6, 1, 4, 1]);
+});
 
 test("the first frame needs street detail below the skyline, even for a night arrival", () => {
   const width = 128, height = 72, pixels = new Uint8Array(width * height * 4);

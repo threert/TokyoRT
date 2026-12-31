@@ -120,7 +120,7 @@ export class Movers {
     { const h = hypot(this.ahead.x, this.ahead.z) || 1; traffic.view.x = this.ahead.x / h; traffic.view.z = this.ahead.z / h; }
     traffic.update(eye.x, eye.z, d, crowd.near, i => [crowd.people[i].x, crowd.people[i].z], eye.y); crowd.update(about.x, about.z, d, traffic); net.time += d; this.trains.update(d, eye.x, eye.z);
     for (const s of this.shapes) s.near = Infinity; for (const k of this.kinds) k.shade.begin(); for (const w of this.wagons) w.shade.begin(); for (const e of this.dresses) { e.stands.begin(); for (const w of e.walks) w.begin(); for (const p of Object.values(e.fleet)) p.near = Infinity; } this.roofs.begin(); this.tyres.begin();
-    this.drive(eye, d); if (this.wagons.length) this.roll(eye); this.stroll(eye);
+    this.drive(eye, d, city); if (this.wagons.length) this.roll(eye); this.stroll(eye);
     for (const k of this.kinds) k.shade.end(); for (const w of this.wagons) w.shade.end(); for (const e of this.dresses) { e.stands.end(); for (const w of e.walks) w.end(); } this.roofs.end(); this.tyres.end(); this.metal.update(); this.folk.update();
   }
   /** The simulation can continue beyond a bounded street without drawing cars on the survey. */
@@ -130,9 +130,14 @@ export class Movers {
   carsReady(store: VirtualStore, metres: number) {
     return this.kinds.every(k => [k.body, k.wheel].every(s => s.geometry.resident && (s.near > metres || store.atTarget(s.geometry))));
   }
-  private drive(eye: THREE.Vector3, dt: number) {
+  private drive(eye: THREE.Vector3, dt: number, city?: StreetObjects) {
     const { net, m, w } = this;
     const under: [number, number[]][] = [];
+    // Parked vehicles share the moving fleet's fixed-size contact budget.
+    city?.parked(v => {
+      const distance = hypot(eye.x - v[0], eye.y - v[6], eye.z - v[1]);
+      if (distance < 90) under.push([distance, v]);
+    });
     this.visibleCars = 0;
     this.traffic.cars.forEach((c, i) => {
       const r = this.rides[i]; if (!c.live || this.onRoad && !this.onRoad((c.fx + c.bx) * 0.5, (c.fz + c.bz) * 0.5)) { if (r.born >= 0) { r.born = -1; strip(r.plain); strip(r.skin); r.lamp.hide(); } return; }

@@ -10,8 +10,11 @@ const windows = [
 ] as const;
 
 type Radii = { near?: number; open?: [number, number, number] };
-export function streetWindow(poolMiB: number, options: Radii = {}): Radii {
+export function streetWindow(poolMiB: number, options: Radii = {}, remotePlatform?: string): Radii {
   if (!(poolMiB > 0)) throw new RangeError("The street geometry pool must be positive");
+  // An Android device can expose a large GPU buffer over a slow connection.
+  // Limit the simultaneous requests, keeping the full pool for nearby detail.
+  if (remotePlatform === "android") poolMiB = Math.min(poolMiB, 341);
   const last = windows[windows.length - 1];
   if (poolMiB >= last[0]) return { near: options.near, open: options.open };
   const i = windows.findIndex((row, i) => i > 0 && row[0] >= poolMiB);
@@ -19,6 +22,15 @@ export function streetWindow(poolMiB: number, options: Radii = {}): Radii {
   const t = Math.max(0, (poolMiB - a[0]) / (b[0] - a[0]));
   const metres = (j: 1 | 2 | 3 | 4) => Math.round(a[j] + (b[j] - a[j]) * t);
   return { near: options.near ?? metres(1), open: options.open ?? [metres(2), metres(3), metres(4)] };
+}
+
+/** A district's first mesh can be nearly flat. While climbing, keep drawing
+ * its quarters until the replacement can resolve a small city block. Relax
+ * that bound with distance. Beyond three district widths, release the
+ * quarters even if a slow connection has not caught up with the flight. */
+export function districtReady(width: number, distance: number, error: number, finest: number) {
+  if (!Number.isFinite(error)) return false;
+  return distance >= 3 * width || error <= Math.max(width / 56, distance / 32, finest);
 }
 
 /** A car may arrive close to the camera before its next refinement. Hold the

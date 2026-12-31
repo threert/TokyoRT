@@ -11,6 +11,7 @@ import { encodeSheet, sheetInfo, type Sheet } from "../bake/web-atlas.ts";
 import { cachedPiece } from "../bake/kit-source.ts";
 import { surveyOf } from "../bake/city/survey.ts";
 import { encodePlacements, PLACED_BYTES } from "../bake/city/cell-worker.ts";
+import { species, previewPiece } from "./web-layout.ts";
 import { separation } from "./web-distance.ts";
 import { surroundings } from "./web-surround.ts";
 import { validateCatalogue } from "./web-pages.ts";
@@ -137,19 +138,6 @@ function streets(p: Place, data: Map<string, Uint8Array>) {
   return { nodes, edges, signals, walk: walk.grid, tops: tops.grid, terrain: terrain.grid };
 }
 
-const species = /^(leaf|tree)\.(ginkgo|zelkova|camphor|oak|mast|cherry)\d?$/;
-function reuse(piece: string) {
-  // Match trunks and crowns. Preserve each tree's surveyed position, scale and rotation.
-  if (species.test(piece)) {
-    const name = piece.replace(/\d$/, "");
-    return name.replace(/zelkova|oak|camphor/, "zelkova").replace(/cherry/, "ginkgo");
-  }
-  if (/^prop\.bicycle/.test(piece)) return "prop.bicycle";
-  if (/^leaf\.(shrub|mound|litter|drift|weed|pots)\d/.test(piece)) return piece.replace(/\d$/, "1").replace("shrub1", "shrub");
-  if (piece.startsWith("car.") && piece !== "car.lamp") return /van|truck|nv|carry|bus/.test(piece) ? "car.nv" : "car.march";
-  return piece;
-}
-
 async function district(p: Place, source: Cell[]) {
   const data = new Map<string, Uint8Array>(), pieces: string[] = [], counts: number[] = [], nearest: number[] = [];
   const { shells, extra } = await surroundings(model, p);
@@ -163,7 +151,7 @@ async function district(p: Place, source: Cell[]) {
   function place(x: number, z: number, surface: Surface, b: Buffer, margin = false) {
     const list: Uint8Array[] = [];
     for (let at = 0; at < b.length; at += PLACED_BYTES) {
-      const row = b.subarray(at, at + PLACED_BYTES), name = reuse(names[row.readUInt16LE(32)]), m = byName.get(name)!;
+      const row = b.subarray(at, at + PLACED_BYTES), name = previewPiece(names[row.readUInt16LE(32)]), m = byName.get(name)!;
       const px = x + row.readFloatLE(0), py = row.readFloatLE(4), pz = z + row.readFloatLE(8);
       const scale = Math.max(Math.abs(row.readFloatLE(16)), Math.abs(row.readFloatLE(20)), Math.abs(row.readFloatLE(24)), 0.001);
       const d = Math.hypot(separation(p.walk, px, pz), py - floor(px, pz) - 1.7);

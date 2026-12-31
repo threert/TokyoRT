@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+import { districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+
+test("remote Android keeps the nearby window independent of a large geometry pool", () => {
+  assert.deepEqual(streetWindow(2560, {}, "android"), { near: 44, open: [108, 255, 630] });
+  assert.deepEqual(streetWindow(170, {}, "android"), streetWindow(170));
+  assert.deepEqual(streetWindow(2560, {}, "macos"), streetWindow(2560));
+  assert.deepEqual(streetWindow(341, {}, "ios"), streetWindow(341));
+  const custom = { near: 51, open: [99, 300, 750] as [number, number, number] };
+  assert.deepEqual(streetWindow(2560, custom, "android"), custom);
+});
+
+test("a district cannot replace detailed quarters with a flat root during a climb", () => {
+  const shibuya = (distance: number, error: number) => districtReady(2048, distance, error, 2.2);
+  for (const error of [Infinity, 1010, 349.7, 160.7, 73.4]) assert.equal(shibuya(780, error), false);
+  assert.equal(shibuya(780, 33.4), true);
+  assert.equal(shibuya(2800, 73.4), true);
+  assert.equal(shibuya(7000, 1010), true);
+  assert.equal(shibuya(7000, Infinity), false);
+  assert.equal(districtReady(2048, 780, 60, 60), true);
+});
 import { canopyShadow, leafCutout, LEAF_TILE } from "../src/foliage.ts";
 
 test("the geometry pool determines how much of the city opens together", () => {

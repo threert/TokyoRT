@@ -10,9 +10,18 @@ import { unpackSlice } from "@threert/three/virtual/slice";
 import { Net } from "../src/net.ts";
 import { FLEET, VEHICLE_ERROR, type Fleet, type Block, type Scene } from "../src/preview/data.ts";
 import { Walls } from "../src/walls.ts";
+import { streetBoxes } from "../src/placement.ts";
 import { catalogue } from "./web-pages.ts";
+import { checkAgainstCity, checkStreetCells } from "./web-layout.ts";
 
-const folder = process.argv[2] ?? "out/preview";
+const args = process.argv.slice(2);
+const folder = args.find(a => !a.startsWith("--")) ?? "out/preview";
+const options = args.filter(a => a.startsWith("--"));
+if (options.length > 1 || args.length - options.length > 1 || options.some(a => !/^--native=\S/.test(a))) {
+  throw new Error("Usage: node tools/web-audit.ts [preview-folder] [--native=city-folder]");
+}
+const city = options[0]?.slice("--native=".length);
+const checkLayout = city ? checkAgainstCity(city) : undefined;
 const step = 0.25;
 
 function walk(s: Scene) {
@@ -46,13 +55,18 @@ function walk(s: Scene) {
   for (const m of meta.kit) unpackSlice({ record: m.record, data: get(m.key) });
   const net = Net.from(meta.net, get("terrain").slice().buffer, get("walk").slice().buffer, get("tops").slice().buffer);
   const walls = new Walls((x, z) => net.height(x, z));
+  const boxes = streetBoxes(meta.pieces, meta.kit.map(m => m.record));
+  const near = meta.cells.filter(c => c.surface.key.startsWith("near/"));
+  checkStreetCells(s, near);
+  let checked = 0;
   for (const { x, z, surface, placements } of meta.cells) {
     const list = get(placements), placed = new DataView(list.buffer, list.byteOffset, list.byteLength);
+    if (checkLayout && surface.key.startsWith("near/")) checked += checkLayout(s, x, z, list, meta.pieces);
     unpackSlice({ record: surface.record, data: get(surface.key) }, (p, i) => {
       const g = new BufferGeometry();
       g.setAttribute("position", new BufferAttribute(p, 3));
       g.setIndex(new BufferAttribute(i, 1));
-      walls.add(surface.key, [g], x, z, { placed, pieces: meta.pieces });
+      walls.add(surface.key, [g], x, z, { placed, pieces: meta.pieces, boxes });
       g.dispose();
     });
   }
@@ -97,8 +111,8 @@ function walk(s: Scene) {
   }
   if (n < 2) throw new Error(s.key + " spawn is blocked");
   console.log(JSON.stringify({
-    street: s.key, cells: meta.cells.filter(c => c.surface.key.startsWith("near/")).length, bytes: s.budget.transfer,
-    triangles: s.triangles, cars, straight,
+    street: s.key, cells: near.length, bytes: s.budget.transfer,
+    triangles: s.triangles, cars, straight, matchedPlacements: checkLayout ? checked : undefined,
     connected: { x0, x1, z0, z1, width: x1 - x0, depth: z1 - z0, gridSamples: n, step }
   }));
 }
