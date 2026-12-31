@@ -86,7 +86,8 @@ if (process.argv.includes("--release")) {
   // A complete grid can still point into an earlier bake with different offsets.
   const original = (name: string) => JSON.parse(readFileSync(join(city, name), "utf8"));
   const { detail: _cells, ...published } = world;
-  assert.deepEqual(published, original("world.json"), "Packaged world differs from the baked index");
+  const { detail: _local, ...source } = original("world.json");
+  assert.deepEqual(published, source, "Packaged world differs from the baked index");
   const { walkBits: _bits, parts: _parts, ...roads } = net;
   assert.deepEqual(roads, original("net.json"), "Packaged network differs from the baked survey");
 }
@@ -97,6 +98,7 @@ for (const { at } of world.quarters) if (at) {
   for (const { x, z } of part.cells) detail.push(x, z);
 }
 assert.deepEqual(world.detail, detail, "Street list differs from the index");
+if (process.argv.includes("--release")) assert.ok(list[PARKING], "Missing street parking index");
 if (list[PARKING]) {
   const parking = JSON.parse(decoded(PARKING).toString());
   assert.deepEqual(parking, parkingIndex(city, world, index), "Parking differs from the baked placements");

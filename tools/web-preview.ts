@@ -16,6 +16,8 @@ import { sprigUVs } from "./web-foliage.ts";
 import { separation } from "./web-distance.ts";
 import { surroundings } from "./web-surround.ts";
 import { validateCatalogue } from "./web-pages.ts";
+import { parkingForCells } from "../bake/parking.ts";
+import { parkingFilter } from "../src/parking.ts";
 import { CELL, City } from "../bake/city/data.ts";
 import { terrainAt } from "../src/survey.ts";
 import { holds, type Numbering } from "../bake/numbers.ts";
@@ -36,6 +38,7 @@ for (const line of read("cells.ndjson").toString().trim().split("\n")) {
   if (!holds(names, cell.kit)) throw new Error("Baked cells do not match the current kit. Bake them together.");
   cells.set(cell.x + "_" + cell.z, cell);
 }
+const keepStreet = parkingFilter(parkingForCells(city, CELL, cells.values(), names), names);
 const survey = option("tiles") ?? join("data/city/tiles", existsSync(join(city, "area.json")) ? json<{ area: string }>("area").area : "shibuya");
 const model = new City(survey, surveyOf(survey));
 const indices = new Map(names.map((name, i) => [name, i]));
@@ -176,7 +179,9 @@ async function district(p: Place, source: Cell[]) {
   for (const c of source) {
     const x = c.x * CELL, z = c.z * CELL, s = c.side;
     const body = surface(data, "near", c.near, STREET_ERROR, tolerance(x, z, 0.006));
-    place(x, z, body, part("side", s.offset + s.placed, s.parts * PLACED_BYTES));
+    const raw = part("side", s.offset + s.placed, s.parts * PLACED_BYTES);
+    const kept = keepStreet(new DataView(raw.buffer, raw.byteOffset, raw.byteLength), x, z);
+    place(x, z, body, Buffer.from(kept.buffer, kept.byteOffset, kept.byteLength));
   }
   for (const { x, z, built, placed } of extra) {
     const key = "border/" + built.record.name;

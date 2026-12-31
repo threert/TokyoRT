@@ -166,6 +166,8 @@ export const world = {
   /** For the air in the streets: how far down between the houses the sun reaches, in metres, and how high the eye is over the ground. */ reach: uniform(20), eye: uniform(1.7), /** 1 where the street that one stands in has no lamps that are lights of their own. */ unlit: uniform(0),
   /** How hard it rains, 0 to 1; seconds. */ rain: uniform(0), time: uniform(0),
   /** 1 while the indicators of cars are lit. */ blink: uniform(0), /** The number of the frame, 0 to 63. */ grain: uniform(0),
+  /** Signed axle offsets, half track and tyre width. Zero on static bodies. */
+  axles: uniformArray(Array.from({ length: RIDES }, () => new THREE.Vector4()), "vec4"),
   /** The shade that rays gather over many frames comes too late under vehicles that move. Of the nearest: middle and way, half its length and width, the height of its road, how much of it there is. */ rides: uniformArray(Array.from({ length: RIDES * 2 }, () => new THREE.Vector4()), "vec4"), riding: uniform(0, "int"),
   /** For what no ray lights: to the sun, its light, and that of the sky on level ground. */ toSun: uniform(new THREE.Vector3(0, 1, 0)), sunlight: uniform(new THREE.Color()), skylight: uniform(new THREE.Color()),
 };
@@ -625,10 +627,30 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     });
     // Between the road and a vehicle's floor, a hand and a half apart, comes only the sky that is seen past its edges; and its side stands before half of what is beside it.
     if (!instanced) If((world.riding as N).greaterThan(0).and(up.greaterThan(0.5)), () => {
-      const open: N = float(1).toVar(); Loop({ start: int(0), end: world.riding as N, type: "int", condition: "<" }, ({ i }: { i: N }) => {
-        const a: N = (world.rides as N).element(i.mul(2)), c: N = (world.rides as N).element(i.mul(2).add(1)), to: N = positionWorld.xz.sub(a.xy), q: N = vec2(abs(dot(to, a.zw)), abs(to.x.mul(a.w).sub(to.y.mul(a.z)))).sub(c.xy.sub(0.12));
-        If(max(q.x, q.y).lessThan(1.6).and(abs(positionWorld.y.sub(c.z)).lessThan(0.9)), () => { const d: N = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(0.12), H: N = float(1.35), seen: N = select(d.lessThan(0), float(0.03).div(d.mul(d).add(0.06)), float(0.5).add(d.div(sqrt(d.mul(d).add(H.mul(H)))).mul(0.5))); open.assign(min(open, mix(float(1), seen, (c.w as N).mul(smoothstep(1.6, 0.3, d))))); });
-      }); /* Rays find the most of it once they have settled: this is for the rest. */ ao.mulAssign((open.mul(0.96).add(0.04) as N).pow(0.55));
+      const open: N = float(1).toVar(), contact: N = float(0).toVar();
+      Loop({ start: int(0), end: world.riding as N, type: "int", condition: "<" }, ({ i }: { i: N }) => {
+        const a: N = (world.rides as N).element(i.mul(2)), c: N = (world.rides as N).element(i.mul(2).add(1));
+        const to: N = positionWorld.xz.sub(a.xy), along: N = dot(to, a.zw), side: N = abs(to.x.mul(a.w).sub(to.y.mul(a.z)));
+        const q: N = vec2(abs(along), side).sub(c.xy.sub(0.12)), height: N = abs(positionWorld.y.sub(c.z));
+        If(max(q.x, q.y).lessThan(1.6).and(height.lessThan(0.9)), () => {
+          const d: N = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(0.12), H: N = float(1.35);
+          const seen: N = select(d.lessThan(0), float(0.03).div(d.mul(d).add(0.06)), float(0.5).add(d.div(sqrt(d.mul(d).add(H.mul(H)))).mul(0.5)));
+          open.assign(min(open, mix(float(1), seen, (c.w as N).mul(smoothstep(1.6, 0.3, d)))));
+          if (!can.rays) {
+            // The sun map and sky term both miss the narrow contact at each
+            // tyre. Evaluate four soft footprints in the vehicle's road plane.
+            const w: N = (world.axles as N).element(i);
+            const x: N = min(abs(along.sub(w.x)), abs(along.sub(w.y))).mul(3.9);
+            const z: N = side.sub(w.z).div(w.w.mul(0.6).add(0.09));
+            const tyre: N = step(0.01, w.w).div(x.mul(x).add(z.mul(z)).add(1));
+            const floor: N = smoothstep(-0.43, 0.39, d).oneMinus().mul(0.38);
+            const fade: N = smoothstep(0.24, 0.72, height).oneMinus().mul(smoothstep(0.5, 0.88, up));
+            contact.assign(max(contact, floor.add(tyre.mul(0.53)).mul(fade)));
+          }
+        });
+      });
+      ao.mulAssign((open.mul(0.96).add(0.04) as N).pow(0.55));
+      if (!can.rays) base.mulAssign(contact.oneMinus());
     });
     if (leaves) lightLeaves(base, normal, rough, cavity, ao, glow);
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.

@@ -137,7 +137,7 @@ export class Movers {
   }
   private drive(eye: THREE.Vector3, dt: number, city?: StreetObjects) {
     const { net, m, w } = this;
-    const under: [number, number[]][] = [];
+    const under: [number, number[], Wheels?][] = [];
     // Parked vehicles share the moving fleet's fixed-size contact budget.
     city?.parked(v => {
       const distance = hypot(eye.x - v[0], eye.y - v[6], eye.z - v[1]);
@@ -156,7 +156,7 @@ export class Movers {
       const L = hypot(c.fx - c.bx, yf - yb, c.fz - c.bz) || 1; X[0] = (c.fx - c.bx) / L; X[1] = (yf - yb) / L; X[2] = (c.fz - c.bz) / L; const h = hypot(X[0], X[2]) || 1; Z[0] = -X[2] / h; Z[1] = 0; Z[2] = X[0] / h; Y[0] = Z[1] * X[2] - Z[2] * X[1]; Y[1] = Z[2] * X[0] - Z[0] * X[2]; Y[2] = Z[0] * X[1] - Z[1] * X[0]; P[0] = x; P[1] = y; P[2] = z;
       const a = r.nod, b = -r.lean, up = 0.45 * tall; for (let q = 0; q < 3; q++) { m[q] = X[q] + Y[q] * a; m[4 + q] = Y[q] - X[q] * a + Z[q] * b; m[8 + q] = Z[q] - Y[q] * b; m[12 + q] = P[q] + (Y[q] - m[4 + q]) * up; } m[3] = m[7] = m[11] = 0; m[15] = 1;
       if (!rest) { if (on.body.wear(k.body, m, D, fresh) || fresh) on.body.value("piece", [...r.tint, i * 0.137 % 1 + (kind.cab ? 1 : 0)]); four[0] = c.a < -0.7 || c.v < 0.2 ? 1 : 0; four[1] = Math.sign(c.turns); four[2] = c.kind; four[3] = k.at.z + k.at.w / 2 + 0.02; on.body.value("lamps", four); }
-      if (D < SEEN[1]) k.shade.add(m, r.tint); if (D < 90) under.push([D, [x, z, X[0] / h, X[2] / h, kind.length / 2, k.at.z + 0.12, y, 1]]);
+      if (D < SEEN[1]) k.shade.add(m, r.tint); if (D < 90) under.push([D, [x, z, X[0] / h, X[2] / h, kind.length / 2, k.at.z + 0.12, y, 1], k.at]);
       if (rest && D >= 60) return;
       if (kind.cab && !rest) { if (D > 260) r.lamp.hide(); else { const [h, f] = kind.cab; w.set(m); for (let q = 0; q < 3; q++) w[12 + q] += m[q] * f + m[4 + q] * h; if (r.lamp.wear(this.lamp, w, D, fresh) || fresh) { r.lamp.value("piece", IDLE); r.lamp.value("lamps", IDLE); } } }
       if (D > 420) { for (const q of on.wheels) q.hide(); return; }
@@ -168,7 +168,16 @@ export class Movers {
         if (D < 60) { for (let e = 0; e < 3; e++) { w[e] *= k.at.r; w[4 + e] *= k.at.r; w[8 + e] *= k.at.w; } this.tyres.add(w); }
       }
     });
-    under.sort((p, q) => p[0] - q[0]); const n = Math.min(RIDES, under.length), list = world.rides.array as THREE.Vector4[]; for (let i = 0; i < n; i++) { const [, v] = under[i]; list[i * 2].set(v[0], v[1], v[2], v[3]); list[i * 2 + 1].set(v[4], v[5], v[6], v[7]); } world.riding.value = n;
+    under.sort((p, q) => p[0] - q[0]);
+    const n = Math.min(RIDES, under.length), list = world.rides.array as THREE.Vector4[], axles = world.axles.array as THREE.Vector4[];
+    for (let i = 0; i < n; i++) {
+      const [, v, wheels] = under[i];
+      list[i * 2].set(v[0], v[1], v[2], v[3]);
+      list[i * 2 + 1].set(v[4], v[5], v[6], v[7]);
+      if (wheels) axles[i].set(wheels.x[0], wheels.x[1], wheels.z, wheels.w);
+      else axles[i].set(0, 0, 0, 0);
+    }
+    world.riding.value = n;
   }
   private roll(eye: THREE.Vector3) {
     const { m } = this; this.trains.wagons.forEach((w, i) => {

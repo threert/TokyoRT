@@ -81,7 +81,7 @@ export class Town {
     const mobile = t.line && (globalThis as any).ThreeRT
       ? mobileAtlas(base, can.bc7, renderer.hasFeature("texture-compression-astc")) : undefined;
     const install = t.limited && !can.rays ? t.install.bind(t) : undefined;
-    const parking = t.line && o.move ? prefetchParking(base) : undefined;
+    const parking = prefetchParking(base);
     t.cache = await startCache(base);
     const files = await shelf(base, t.line, o.start, t.cache);
     await progress?.("materials", t.cache);
@@ -91,7 +91,7 @@ export class Town {
     const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, { ...o.move, poolMiB: t.poolMiB }); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };
     const remotePlatform = t.line ? (globalThis as any).ThreeRT?.capabilities?.platform : undefined;
     t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { ...streetWindow(t.poolMiB, o, remotePlatform), poolMiB: t.poolMiB, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
-    t.city.reserve(parking?.());
+    t.city.reserve(parking());
     await progress?.("traffic");
     if (o.move) await moving();
     add(t.city.traced);
