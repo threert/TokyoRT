@@ -214,6 +214,12 @@ export class CityStream {
   *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z, placed: c.side.placed, pieces: this.world.pieces, boxes: this.boxes }; }
   /** Is there nothing at all at some place? What stands for it from afar will do. */
   get bare(): boolean { const none = (s: Square): boolean => s.open ? s.children.some(none) || s.cells.some(c => c.shown === "none") : !this.whole(s); return this.districts.some(none); }
+  /** A nearby block can still show its parent facade after every street
+   * mesh is resident. Only check the region meant to open down to cells. */
+  get refiningStreet() {
+    return this.store.stats.behind > 0 &&
+      this.live.some(s => s.on && !s.open && s.distance < this.openTo[1]);
+  }
   /** Can one stand here, or is there only what is seen from afar? */
   detailed(x: number, z: number): boolean { const { cell, detail } = this.world; if (!detail) return true; this.streets ??= new Set(Array.from({ length: detail.length / 2 }, (_, i) => `${detail[i * 2]}_${detail[i * 2 + 1]}`)); return this.streets.has(`${Math.floor(x / cell)}_${Math.floor(z / cell)}`); }
   private streets?: Set<string>;

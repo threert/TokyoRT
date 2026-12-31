@@ -21,12 +21,15 @@ const steps = [
 
 /** City streaming has no total byte count. Report the measured start archive
  * separately. Entry depends on the visible street, not on a download estimate. */
-export function startJob(view: ProgressView, remote: boolean) {
+export function startJob(view: ProgressView, remote: boolean, refineStreet = false) {
   let cache: BlockCache | undefined;
   let waitingForShade = false, shadeSince: number | undefined;
+  let waitingForStreet = false, streetSince: number | undefined;
+  let lastPicture = -Infinity, finishing = false;
   let step = -1, detail = false, stopped = false, quiet = 0, changed = performance.now(), previous = "", last = 0;
   const job = new Preparation(steps.map(([, name, weight]) => ({ name, weight })), p => {
-    presentProgress(waitingForShade ? { ...p, stage: "Finishing nearby shadows" } : p, {
+    const stage = waitingForShade ? "Finishing nearby shadows" : waitingForStreet ? "Finishing nearby buildings" : p.stage;
+    presentProgress({ ...p, stage }, {
       ...view, describe: p => {
         const pct = Math.floor(p.fraction * 100) + "%";
         if (p.ready) return pct;
@@ -55,8 +58,12 @@ export function startJob(view: ProgressView, remote: boolean) {
     pipelines: (n: number, total: number) => job.report(n, total, "pipelines"),
     async phase(name: string, storage?: BlockCache) { cache ??= storage; next(name); await job.yield(0); },
     stop() { if (tick !== undefined) clearInterval(tick); },
-    check(town: Town, frame: number, now: number) {
+    // While the loading panel covers the scene, keep streaming every tick.
+    // Draw occasionally for GPU feedback, then continuously before reveal.
+    wantsPicture(now: number) { return finishing || now - lastPicture >= 750; },
+    check(town: Town, frame: number, now: number, submitted = true) {
       if (stopped) return false;
+      if (submitted) lastPicture = now;
       if (!detail) { next("detail"); detail = true; }
       const { store, city, movers } = town;
       const { meshes, resident, behind } = store.stats;
@@ -66,9 +73,20 @@ export function startJob(view: ProgressView, remote: boolean) {
       // cannot waive any street, vehicle or geometry requirement.
       if (ready && !city.shadowsReady) shadeSince ??= now;
       waitingForShade = shadeSince !== undefined && !city.shadowsReady && now - shadeSince < 20_000;
-      quiet = ready && !waitingForShade ? quiet + 1 : 0;
+      // A complete street may still show the coarser buildings of a
+      // parent block. Give those replacements a short head start. The
+      // grace periods overlap and neither relaxes a required check.
+      const refining = ready && refineStreet && city.refiningStreet;
+      if (refining) streetSince ??= now;
+      waitingForStreet = refining && streetSince !== undefined && now - streetSince < 5_000;
+      const complete = ready && !waitingForShade && !waitingForStreet;
+      // Meter the finished street. History from occasional draws with
+      // missing walls can otherwise darken the first few visible seconds.
+      if (refineStreet && complete && !finishing) town.picture.reset();
+      finishing = complete;
+      quiet = finishing && submitted ? quiet + 1 : 0;
       if (frame > 8 && quiet >= 3) { job.finish(); return true; }
-      const state = [meshes, resident, behind, missing, waiting, unlit, waitingForShade, fetched.bytes, cache?.reused].join("/");
+      const state = [meshes, resident, behind, missing, waiting, unlit, waitingForShade, waitingForStreet, fetched.bytes, cache?.reused].join("/");
       if (previous !== state) {
         previous = state;
         changed = now;
