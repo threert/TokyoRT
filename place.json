@@ -1,5 +1,5 @@
 {
-  "format": "places/1", "id": "threert/tokyo", "version": 3,
+  "format": "places/1", "id": "threert/tokyo", "version": 4,
   "title": "Tokyo", "region": "Japan",
   "origin": { "latitude": 35.6595, "longitude": 139.7005, "elevation": 0, "bearing": 0 },
   "credits": [
