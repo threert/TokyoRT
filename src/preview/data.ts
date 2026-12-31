@@ -26,7 +26,7 @@ export const STREETS: Place[] = [
 ];
 
 export type MapInfo = { size: number; layers: number; columns: number; alpha: boolean };
-export type Surface = { key: string; record: MeshRecord };
+export type Surface = { key: string; record: MeshRecord; sprigs?: true };
 export type Block = {
   cells: { x: number; z: number; surface: Surface; placements: string }[];
   kit: Surface[]; pieces: string[]; counts: number[]; net: Parameters<typeof Net.from>[0]; screens: Parameters<typeof screenGroup>[0];

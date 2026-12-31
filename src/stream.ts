@@ -8,7 +8,7 @@ import { hypot } from "./hypot.ts";
 import { reservations, type ParkingIndex } from "./parking.ts";
 import { PLACED_BYTES as PLACED, parkedContact, streetBoxes, type Contact, type Placements } from "./placement.ts";
 import { showing } from "./material.ts";
-import { districtReady, streetPieces, vehicleMinimum } from "./street-budget.ts";
+import { canopyDistance, districtReady, streetPieces, vehicleMinimum } from "./street-budget.ts";
 import type { Shelf } from "./packed.ts";
 import { RAYS, Shells } from "./shade.ts";
 import * as THREE from "three/webgpu";
@@ -133,6 +133,7 @@ export class CityStream {
   private readonly pieceIds: number[];
   private readonly ahead = new THREE.Vector3(); private readonly last = new THREE.Vector3(NaN);
 
+  private leafTolerance = 0;
   private readonly store: VirtualStore; readonly world: World;
   private readonly reads: Record<"near" | "far" | "side" | "afar" | "whole" | "index", ReadRange>;
   private readonly materials: CityMaterials;
@@ -258,7 +259,10 @@ export class CityStream {
   }
 
   /** Before `store.update`, once a frame, `dt` seconds after the last. `ms`: how long it may take over what can wait. */
-  update(eye: THREE.Vector3, dt: number, ms = 2) {
+  update(eye: THREE.Vector3, dt: number, ms = 2, focalPixels = 0) {
+    // Use the last measured pool pressure. The store will still apply visibility,
+    // off-axis priority and its ordinary frame and memory limits.
+    this.leafTolerance = focalPixels > 0 ? this.store.pixelError * this.store.stats.pressure / focalPixels : 0;
     const start = performance.now(), patient = ms > 10;
     this.stats.triangles = this.rayCount;
     this.shapes.budgetMs = patient ? 20 : ms / 2; this.shapes.update();
@@ -319,7 +323,9 @@ export class CityStream {
     if (s.level === 2 && !s.called && s.at && s.distance < limit * 1.35 && this.flying < 16) void this.survey(s);
     // By number, here and in what else goes through all of the city in every frame: a loop over a list makes an object each time.
     for (let k = 0; k < s.children.length; k++) {
-      const c = s.children[k]; if (near && !c.part) c.part = this.stand(this.tiles, c.record, this.reads.afar, c.origin, () => this.shown(c), this.coarse, c.level); if (near && c.leaves_ && !c.leaves) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.afar, c.origin, () => this.shown(c), FOLIAGE);
+      const c = s.children[k];
+      if (near && !c.part) c.part = this.stand(this.tiles, c.record, this.reads.afar, c.origin, () => this.shown(c), this.coarse, c.level);
+      if (near && c.leaves_ && !c.leaves) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.afar, c.origin, this.crownRange(c, () => this.shown(c), "block"), FOLIAGE);
       if (c.part || c.asked || c.children.length || c.cells.length) this.visit(c, eye);
     }
     if (s.level === 1) for (let k = 0; k < s.cells.length; k++) { const c = s.cells[k]; c.distance = c.box.distanceToPoint(eye); if (near || c.far) this.order.push(c); }
@@ -328,7 +334,14 @@ export class CityStream {
   private approach(start: number, ms: number, patient: boolean) {
     const { stats, most } = this;
     for (const c of this.order) {
-      if (!c.far) { const from = (eyes: readonly THREE.Vector3[]) => Math.max(c.shown === "near" ? this.near * 0.95 : this.raster && !c.tries ? this.near * 0.6 : 0, Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))); c.far = this.stand(this.tiles, c.far_, this.reads.far, c.origin, from); if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.far, c.origin, from, FOLIAGE); }
+      if (!c.far) {
+        const from: Nearest = eyes => Math.max(
+          c.shown === "near" ? this.near * 0.95 : this.raster && !c.tries ? this.near * 0.6 : 0,
+          Math.min(c.box.distanceToPoint(eyes[0]), c.box.distanceToPoint(eyes[1]))
+        );
+        c.far = this.stand(this.tiles, c.far_, this.reads.far, c.origin, from);
+        if (c.leaves_) c.leaves = this.stand(this.canopies, c.leaves_, this.reads.far, c.origin, this.crownRange(c, from, "cell"), FOLIAGE);
+      }
       const inside = c.distance < this.near * (c.shown === "near" ? 1.2 : 1);
       // Ask for the parts before they are needed.
       if (c.distance < Math.max(this.raysTo, this.near * 2) && !c.asked && this.flying < most) void this.fetch(c);
@@ -424,6 +437,15 @@ export class CityStream {
   }
   private resident(m?: VirtualPart) { return !!m?.geometry.resident; }
   private whole(s: Square) { return this.resident(s.part) && (!s.leaves || this.resident(s.leaves)); }
+
+  /** Hidden parents keep their usual distance. A street that is already showing
+   * its individual trees should not also refine the stand-in behind them. */
+  private crownRange(group: Cell | Square, from: Nearest, kind: "block" | "cell"): Nearest {
+    return eyes => {
+      const d = from(eyes);
+      return group.leaves?.visible ? canopyDistance(d, this.leafTolerance, kind) : d;
+    };
+  }
 
   /** `nearest`: where it is hidden, the distance at which it may next be seen. It needs no more detail than that. */
   private stand(batch: VirtualBatch, r: MeshRecord, read: ReadRange, origin: THREE.Vector3, nearest?: Nearest, errorScale = 1, size = 0): VirtualPart {
