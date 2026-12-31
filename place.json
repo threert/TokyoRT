@@ -1,0 +1,21 @@
+{
+  "format": "places/1", "id": "threert/tokyo", "version": 1,
+  "title": "Tokyo", "region": "Japan",
+  "origin": { "latitude": 35.6595, "longitude": 139.7005, "elevation": 0, "bearing": 0 },
+  "credits": [
+    { "by": "TokyoRT", "terms": "Street geometry and materials adapted for a local district", "url": "https://github.com/threert/TokyoRT" },
+    { "by": "Project PLATEAU, MLIT", "terms": "Building surveys", "url": "https://www.mlit.go.jp/plateau/" },
+    { "by": "GSI Japan", "terms": "Terrain", "url": "https://maps.gsi.go.jp/" },
+    { "by": "© OpenStreetMap contributors", "terms": "ODbL", "url": "https://www.openstreetmap.org/copyright" },
+    { "by": "Poly Haven and TokyoRT contributors", "terms": "Material scans, illustration sources and individual credits", "url": "https://github.com/threert/TokyoRT/blob/main/docs/DEVELOPMENT.md#data-and-asset-credits" }
+  ],
+  "source": "surface/1",
+  "views": [
+    { "key": "crossing", "title": "Shibuya Crossing", "bounds": [-32, -31, 35, 24], "eye": [10, 16.78, 0], "yaw": 308, "pitch": 4, "hour": 15.2 },
+    { "key": "bridge", "title": "Railway Bridge", "bounds": [5, -28, 95, 18], "eye": [13, 16.74, 1], "yaw": 92, "pitch": 4, "hour": 14.2 }
+  ],
+  "native": {
+    "bounds": [-120, -128, 180, 100], "ceiling": 240, "activities": ["fly", "tour", "rings"],
+    "route": [[-92, 92, -65], [-45, 52, -34], [1, 32, -10], [53, 53, -5], [121, 93, -50], [68, 131, -99], [-19, 127, -101]]
+  }
+}
