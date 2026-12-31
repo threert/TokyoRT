@@ -1,5 +1,6 @@
 // Everything that is in the picture, put together: the city's stream, what moves in it, the light, and the eye's
 // adaptation. The scenes (main.ts, still.ts) only move the camera.
+import { mobileAtlas } from "./atlas.ts";
 import { hypot } from "./hypot.ts";
 import * as THREE from "three/webgpu";
 import { mix, output, positionWorld, vec4 } from "three/tsl";
@@ -11,7 +12,7 @@ import { compileAside } from "./compile.ts";
 import { Flow } from "./flow.ts";
 import { horizon } from "./horizon.ts";
 import { Lamps } from "./lamps.ts";
-import { airTo, can, cityMaterial, glassMaterial, loadGround, loadLayers, loadSigns, sharpen, tracedMaterial, world } from "./material.ts";
+import { airTo, can, cityMaterial, glassMaterial, loadGround, loadSurfaces, sharpen, tracedMaterial, world } from "./material.ts";
 import { Movers } from "./movers.ts";
 import { Net } from "./net.ts";
 import { prefetchParking } from "./parking.ts";
@@ -22,7 +23,7 @@ import { rain } from "./rain.ts";
 import { screens } from "./screens.ts";
 import { HOME } from "./site.ts";
 import { startCache, type BlockCache } from "./start-cache.ts";
-import { streetWindow } from "./street-budget.ts";
+import { cityBudget, streetWindow } from "./street-budget.ts";
 import { Cascades, RAYS, type Shells } from "./shade.ts";
 import { CityStream, RAY_TRIANGLES } from "./stream.ts";
 
@@ -41,12 +42,14 @@ export class Town {
   readonly clock: Clock; readonly lamps = new Lamps(20, 6); city!: CityStream; net!: Net; movers?: Movers; flow?: Flow; private drops!: THREE.Mesh; picture!: Picture; private readonly o: TownOptions; exposure: number; /** Pixels drawn for one on the screen, along an edge: detail is for those. */ private scale: number;
   /** The sun's shadow, where no rays are traced. */ readonly cascades?: Cascades; /** Materials that a browser is still compiling. */ private readonly compiling?: { pending: number };
   private readonly poolMiB: number;
+  private readonly limited: boolean;
   private constructor(renderer: HybridRenderer, o: TownOptions, line: boolean) {
-    this.renderer = renderer; this.o = o; this.line = line; this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1); const most = (renderer.backend as any).device.limits, /* The larger of its two buffers has three quarters of it. */ room = Math.floor(Math.min(most.maxBufferSize, most.maxStorageBufferBindingSize) / 2 ** 20 / 0.75);
-    // The full city's optional occlusion history alone takes ~245 MiB before the other first-frame
-    // uploads. On small devices keep the geometry pool and omit this optimisation.
-    const occlusionCulling = most.maxBufferSize > 256 * 2 ** 20;
-    this.poolMiB = Math.min(o.memoryMiB ?? 1536, room || Infinity);
+    this.renderer = renderer; this.o = o; this.line = line; this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1);
+    const most = (renderer.backend as any).device.limits;
+    const memory = line ? (globalThis as any).ThreeRT?.memory : undefined;
+    const { poolMiB, occlusionCulling, limited } = cityBudget(o.memoryMiB ?? 1536, most, memory?.available?.(), memory?.availableGpu?.());
+    this.limited = limited;
+    this.poolMiB = poolMiB;
     this.store = new VirtualStore(renderer as any, { occlusionCulling, memoryMiB: this.poolMiB, pixelError: o.pixels ?? 1, inFlightMiB: o.flightMiB, budgetMs: 12, uploadMiB: 64 }); renderer.drawingPipeline = this.store.pipeline as any;
     this.camera = new THREE.PerspectiveCamera(o.fov ?? 60, innerWidth / innerHeight, 0.08, 170000); this.clock = new Clock(this.scene, o.hour ?? 14, { ...(o.cover !== undefined && { cover: o.cover }), ...(o.rain !== undefined && { rain: o.rain }), ...(o.mist !== undefined && { mist: o.mist }), wet: o.wet });
     can.compactVaryings = most.maxInterStageShaderVariables < 16;
@@ -55,6 +58,18 @@ export class Town {
     this.clock.sun.shadow.camera.layers.enable(RAYS); this.scene.add(this.clock.sun, this.lamps.group);
   }
   /** The city comes over a line, not from a drive. */ private readonly line: boolean;
+  private async install(map: THREE.DataArrayTexture) {
+    // These three arrays remain immutable for this renderer's lifetime.
+    // Finish each upload before reading the next, retaining the dimensions
+    // and every level on the GPU. Traced materials may also need CPU data.
+    this.renderer.initTexture(map);
+    const queue = (this.renderer.backend as any).device.queue as GPUQueue;
+    queue.submit([]);
+    await queue.onSubmittedWorkDone();
+    if (map.image.data) map.image.data = new Uint8Array(0);
+    for (const level of map.mipmaps ?? []) if ("data" in level) level.data = new Uint8Array(0);
+    (globalThis as any).ThreeRT?.memory?.collect?.();
+  }
   static async load(o: TownOptions = {}, progress?: (what: string, cache?: BlockCache) => Promise<void>): Promise<Town> {
     await progress?.("renderer");
     const renderer = new HybridRenderer({ antialias: false, powerPreference: "high-performance", requiredLimits: await limits(), canvas: document.querySelector("canvas") ?? undefined, hybrid: { proxyTolerance: 0.08, reserveTriangles: RAY_TRIANGLES * 1.35, /* and what stands in the scene by itself. Tables that grow stand beside the old ones for a moment, which this city leaves no room for on a card of 8 GB. */ globalIllumination: true, reflections: true, /* Lacquer and glass show the street in every pixel. */ reflectionRayScale: 1, /* The probes are far apart: what lies close together shades itself by short rays. */ ambientOcclusion: true, aoSamples: 4, aoRadius: 1.2, ...o.hybrid } } as any);
@@ -63,11 +78,14 @@ export class Town {
     if (!(globalThis as any).ThreeRT) void (renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => { if (i.reason !== "destroyed") dispatchEvent(new CustomEvent("devicelost", { detail: i.message })); });
     await progress?.("index");
     const base = o.base ?? await where(), t = new Town(renderer, o, !(globalThis as any).ThreeRT || /^https?:/.test(base));
+    const mobile = t.line && (globalThis as any).ThreeRT
+      ? mobileAtlas(base, can.bc7, renderer.hasFeature("texture-compression-astc")) : undefined;
+    const install = t.limited && !can.rays ? t.install.bind(t) : undefined;
     const parking = t.line && o.move ? prefetchParking(base) : undefined;
     t.cache = await startCache(base);
     const files = await shelf(base, t.line, o.start, t.cache);
     await progress?.("materials", t.cache);
-    const [layers, signs, net] = await Promise.all([loadLayers(base, t.cache), loadSigns(base, t.cache), Net.load(base, fetch, t.cache), loadGround(base)]), piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net;
+    const [[layers, signs], net] = await Promise.all([loadSurfaces(base, t.cache, mobile, install), Net.load(base, fetch, t.cache), loadGround(base)]), piece = cityMaterial(layers, { instanced: true, signs }), traced = tracedMaterial(); t.net = net;
     await progress?.("city");
     // Nothing that things are grouped in ever moves. A parent that asks for its matrix each frame has those of all below it made anew.
     const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, { ...o.move, poolMiB: t.poolMiB }); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };

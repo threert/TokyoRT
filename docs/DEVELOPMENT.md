@@ -163,7 +163,7 @@ node tools/web.ts package
 npm run native:audit -- city out/native/city/5
 ```
 
-The offline audit compares the standalone archive with its bake. It verifies the program hashes, both texture formats, the range tables, and every compressed piece. It reads the entire archive, so allow time for a full pass before shipping.
+The offline audit compares the standalone archive with its bake. It verifies the program hashes, the published texture formats, the range tables, and every compressed piece. It reads the entire archive, so allow time for a full pass before shipping.
 
 The package in `web/dist/threert/v1` points to the immutable [city version](../src/site.ts). This release targets `/city/5`. Keep previous versions intact for existing clients. Building a static preview does not upload either artifact.
 
@@ -174,6 +174,10 @@ The publisher bakes the 13 compiled regions together, with `centre` first. Pass 
 The network player downloads terrain, roof masks and pavement in parts of at most 8 MiB decoded. Four pavement samples fit into one byte. This preserves all four walking states and lets the client query a metre directly without unpacking a second copy of the map.
 
 The native archive keeps the baked surface and sign resolutions. The client fetches only its texture format, in parts of up to 8 MiB decoded. The older compact archive remains readable. A local SSD still avoids the first download and supports the fastest movement.
+
+To add full-resolution ASTC on a new publication, run `npm run native:astc -- city out/native/city/5 /path/to/astcenc` after packing and before auditing. Only the publisher needs the Arm encoder. This converts the baked BC7 colour and sign layers, including every mip down to 4 × 4, checks each batch against a decoded reference, and leaves the normal map unchanged. The audit checks both the source and encoded hashes. Publish and verify the `*-astc-*.bin` parts before `astc-v1.json`, with the Brotli encoding and types recorded in `list.json`. Keep the original BC7 and RGBA files available. Only network clients with ASTC and no BC7 request the optional index. Older archives without it retain the RGBA path.
+
+For a network launch with less than 2,304 MiB of reported headroom, the client caps the geometry pool at 341 MiB and omits the extra visibility history. Raster clients in this mode upload one texture array at a time and release the host copy after the GPU completes the upload. The initial working set controls how many cells can be open together. Nearby vehicles keep the same shape requirements. Available memory is sampled once at startup to avoid changing detail every few frames.
 
 During native packing, [web-parking.ts](../tools/web-parking.ts) reads parked vehicle poses from the street cells and writes `parking-v1.json` alongside `world.json`. Publish it with the JSON type and Brotli encoding in `list.json`. The client fetches it in parallel with the first maps so drivers can reserve spaces before the corresponding meshes arrive. Vehicle dimensions come from the actual kit on that device. The native audit compares every pose to the source and checks both small and large geometry pools. If the index is missing, invalid or late, traffic uses the placements in each cell as it arrives. A vehicle already occupying a newly discovered space can then be recycled. The bounded browser scene already contains all its parking spaces and needs no extra request.
 

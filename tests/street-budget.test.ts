@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+import { cityBudget, districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+
+test("only known low headroom narrows a city, and never expands the requested pool", () => {
+  const MiB = 2 ** 20, limits = { maxBufferSize: 4096 * MiB, maxStorageBufferBindingSize: 2048 * MiB };
+  for (const free of [undefined, null, -1, NaN, Infinity, 2304 * MiB, 8192 * MiB]) {
+    assert.deepEqual(cityBudget(2560, limits, free), { poolMiB: 2560, limited: false, occlusionCulling: true });
+  }
+  for (const free of [0, 1300 * MiB, 2304 * MiB - 1]) {
+    assert.deepEqual(cityBudget(2560, limits, free), { poolMiB: 341, limited: true, occlusionCulling: false });
+    assert.equal(cityBudget(210, limits, free).poolMiB, 210);
+  }
+  assert.deepEqual(cityBudget(2560, { ...limits, maxBufferSize: 128 * MiB }, 1200 * MiB),
+    { poolMiB: 170, limited: true, occlusionCulling: false });
+  assert.deepEqual(cityBudget(2560, { ...limits, maxBufferSize: 256 * MiB }),
+    { poolMiB: 341, limited: false, occlusionCulling: false });
+  assert.equal(cityBudget(2560, { ...limits, maxStorageBufferBindingSize: 128 * MiB }).poolMiB, 170);
+  assert.equal(cityBudget(2560, limits, 4608 * MiB, 1800 * MiB).poolMiB, 341);
+  assert.equal(cityBudget(2560, limits, 1200 * MiB, 4608 * MiB).poolMiB, 341);
+  assert.equal(cityBudget(2560, limits, null, 4608 * MiB).poolMiB, 2560);
+});
 
 test("remote Android keeps the nearby window independent of a large geometry pool", () => {
   assert.deepEqual(streetWindow(2560, {}, "android"), { near: 44, open: [108, 255, 630] });
