@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process"; import { mkdirSync, rmSync, symlinkSync } from "node:fs"; import { createRequire } from "node:module"; import { join, resolve } from "node:path";
 import { DAY } from "./shots.ts";
 const sharp = createRequire(import.meta.url)("sharp"), [file, music, card, crf = "16"] = process.argv.slice(2), out = resolve(import.meta.dirname, "../out/film"), dir = join(out, "day-text"), W = 1100, H = 150;
-const LINES = { morning: "Global illumination follows the sun, live", shower: "Rain wets the road, the road mirrors the city", gold: "People wait for green, then everybody crosses", lamps: "Shop windows and signs light the street" };
+const LINES = { morning: "Global illumination follows the sun", shower: "Rain wets the road, the road mirrors the city", gold: "People wait for green, then everybody crosses", lamps: "Shop windows and signs light the street" };
 rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
 const made = new Map(); let n = 0;
 for (const s of DAY) for (let k = 0, all = Math.round(s.bars * 128); k < all; k++, n++) {
