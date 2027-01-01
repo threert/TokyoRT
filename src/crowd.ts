@@ -43,9 +43,18 @@ export class Crowd {
         if (k === CROSSING) kerb ||= d; else if (kerb) end = d;
       }
       const cost = Math.abs(q) * 0.28 + kerb * 0.1 + this.rnd() * 1.2; if (!end || cost >= best) continue;
-      best = cost; over = { way, lights: net.junctionAt(p.x + c * kerb, p.z + s * kerb), off: false };
+      best = cost; over = { way, lights: net.lights(p.x + c * kerb, p.z + s * kerb), off: false };
     }
     return over;
+  }
+  /** Metres over the road to the pavement this way, or Infinity if there is none. */
+  private ashore(p: Person, way: number): number {
+    const c = Math.cos(way), s = Math.sin(way); let d = 0, k = CROSSING; while (d < 60 && k === CROSSING) { d += 0.8; k = this.net.kind(p.x + c * d, p.z + s * d); } return k && k !== CROSSING ? d : Infinity;
+  }
+  /** The way off the road for somebody on it: on ahead rather than back, unless that is much further. */
+  private off(p: Person, way: number): number {
+    if (this.ashore(p, way) < Infinity) return way; let best = Infinity, out = way;
+    for (let q = -9; q < 9; q++) { const w = way + q * Math.PI / 9, d = this.ashore(p, w) + Math.abs(q) * 2.5; if (d < best) { best = d; out = w; } } return out;
   }
   /** Whether somebody who wants to get over stands now: at the kerb while it is red, or behind others who do. */
   private waits(p: Person, i: number): boolean {
@@ -56,7 +65,7 @@ export class Crowd {
   private open(x: number, z: number, from: number, heading: number): boolean {
     const k = this.net.kind(x, z); if (k === WALK || k === SHARED) return true; if (k !== CROSSING) return false; if (from === CROSSING) return true;
     // At the kerb: only with the light, or with nobody coming where there is none.
-    const j = this.net.junctionAt(x, z); return j < 0 || this.net.walks(j, heading) === 2;
+    const j = this.net.lights(x, z); return j < 0 || this.net.walks(j, heading) === 2;
   }
   private enter(p: Person, x: number, z: number, from: number, to: number): boolean {
     for (let k = 0; k < 24; k++) {
@@ -81,9 +90,12 @@ export class Crowd {
   /** Looks where to go next: some eight times a second. */
   private steer(p: Person, i: number, dt: number, traffic?: Traffic) {
     const { net, near, people } = this, here = net.kind(p.x, p.z); let best = Infinity, way = p.heading, found = false;
+    /* The road is no place to stroll: whoever is on it goes straight over, and looks now and then whether that still leads to the pavement. */
+    if (here === CROSSING && (!p.over?.off || (p.look -= dt) < 0)) { p.look = 1; p.over = { way: this.off(p, p.over?.way ?? p.goal), lights: -1, off: true }; }
     if (p.over) { if (here === CROSSING) p.over.off = true; else if (p.over.off) { p.over = undefined; p.look = 6 + this.rnd() * 12; } }
     else if (here === WALK && (p.look -= dt) < 0) { p.look = 2 + this.rnd() * 4; if (this.rnd() < 0.7) p.over = this.way(p); }
     if (p.over) { p.goal = p.over.way; if (!p.over.off && this.waits(p, i)) { p.way = p.goal; p.want = p.wait = 0; return; } }
+    /* A crowd makes room, but pushes nobody off the kerb. */ const firm = (x: number, z: number) => { const k = net.kind(x, z); return k !== 0 && (k !== CROSSING || here === CROSSING); };
     // Whoever is close: once, for all directions.
     const xs: number[] = []; near.each(p.x, p.z, 2.6, o => { if (o === i) return; const q = people[o]; if (q.live) xs.push(q.x - p.x, q.z - p.z); });
     // Whoever looks on stands there as well, and is given more room: a back before the lens is no view of a street.
@@ -100,10 +112,10 @@ export class Crowd {
     }
     let speed = this.walkers[p.who].speed * p.pace; if (!found) { speed = 0; p.wait += dt; if (p.wait > 14 + p.pace * 20 || here === 0) { p.goal += 1.6 + this.rnd() * 3; p.wait = 0; p.over = undefined; } } else p.wait = 0;
     // The light is about to change, or it rains: quicker.
-    if (here === CROSSING) { const j = net.junctionAt(p.x, p.z); if (j >= 0 && net.walks(j, p.heading) < 2) speed *= 1.35; } if (this.rain > 0.2 && p.cover < 0.5) speed *= 1.15;
+    if (here === CROSSING) { const j = net.lights(p.x, p.z); if (j >= 0 && net.walks(j, p.heading) < 2) speed *= 1.35; } if (this.rain > 0.2 && p.cover < 0.5) speed *= 1.15;
     if (found && here === SHARED && traffic) traffic.each(p.x, p.z, 7, c => { if (c.live && c.v > 1 && !(c.fy > p.y + 3) && hypot(c.fx - p.x, c.fz - p.z) < 5) speed *= 0.4; });
-    for (let k = 0; k < xs.length; k += 2) { const d = hypot(xs[k], xs[k + 1]); if (d < 0.62 && d > 1e-3) { const q = (0.62 - d) * 0.5, nx = p.x - xs[k] / d * q, nz = p.z - xs[k + 1] / d * q; if (net.kind(nx, nz)) { p.x = nx; p.z = nz; } } }
-    if (met) { const d = hypot(ex, ez), q = Math.min(0.25, (1.7 - d) * 0.5); if (q > 0 && d > 1e-3) { const nx = p.x - ex / d * q, nz = p.z - ez / d * q; if (net.kind(nx, nz)) { p.x = nx; p.z = nz; } } }
+    for (let k = 0; k < xs.length; k += 2) { const d = hypot(xs[k], xs[k + 1]); if (d < 0.62 && d > 1e-3) { const q = (0.62 - d) * 0.5, nx = p.x - xs[k] / d * q, nz = p.z - xs[k + 1] / d * q; if (firm(nx, nz)) { p.x = nx; p.z = nz; } } }
+    if (met) { const d = hypot(ex, ez), q = Math.min(0.25, (1.7 - d) * 0.5); if (q > 0 && d > 1e-3) { const nx = p.x - ex / d * q, nz = p.z - ez / d * q; if (firm(nx, nz)) { p.x = nx; p.z = nz; } } }
     p.way = way; p.want = speed; p.goal += turned(way, p.goal) * Math.min(1, dt * 0.35) + (this.rnd() - 0.5) * dt * 0.12;
   }
   private go(p: Person, dt: number) {

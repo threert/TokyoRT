@@ -3,11 +3,11 @@ import { readParts, type FileParts } from "./atlas.ts";
 import type { BlockCache } from "@threert/three/content";
 import { Grades, terrainAt, terrainSamples, type Terrain } from "./survey.ts";
 import { hypot } from "./hypot.ts";
-export type Lane = { edge: number; /** Height of the road at each point, where it does not lie on the ground. */ up?: Float32Array; /** 1 along the points, -1 against them. */ dir: 1 | -1; from: number; to: number; length: number; lanes: number; one: boolean; wide: boolean; speed: number; /** x, z and metres from the start, three to a point. */ line: Float32Array; next: number[]; /** The junction whose lights it ends at, or -1. */ light: number };
+export type Lane = { edge: number; /** Height of the road at each point, where it does not lie on the ground. */ up?: Float32Array; /** 1 along the points, -1 against them. */ dir: 1 | -1; from: number; to: number; length: number; lanes: number; one: boolean; wide: boolean; speed: number; /** x, z and metres from the start, three to a point. */ line: Float32Array; next: number[]; /** The junction whose lights it ends at, or -1. */ light: number; /** Lies between the lights of one junction. */ inner: boolean };
 type Raw = { rails?: { name: string; pts: number[] }[]; nodes: number[][]; signals: number[]; edges: { a: number; b: number; one: number; lanes: number; wide: number; speed: number; pts: number[]; up?: number }[]; terrain: Terrain; terrains?: Terrain[]; grades?: number; parts?: FileParts; walkBits?: 2; walk: { x0: number; z0: number; w: number; h: number }; tops: { x0: number; z0: number; w: number; h: number; step: number } };
 export type Junction = { x: number; z: number; /** Heading of the road that has green first. */ axis: number; shift: number; nodes: Set<number>; /** Everybody on foot goes at once, whichever way. */ all?: boolean };
 export const LANE = 3.1, WALK = 1, SHARED = 2, CROSSING = 3;
-const CYCLE = 52;
+const CYCLE = 52, /** Where everybody on foot goes at once the way over is long, and takes a round twice as long. */ ALL = 2 * CYCLE;
 /** Crossings where all cars wait and people go all ways: Shibuya, Sukiyabashi, Ginza 4-chome, and those before the stations of Ueno, Ikebukuro and Akihabara. */
 const SCRAMBLES = [[-3, 3338], [5745, 1960], [5924, 1948], [6905, -2590], [905, -4390], [6620, -905]];
 /** The ring round a set of points that has no dent, and whether a place is within one. */
@@ -68,11 +68,13 @@ export class Net {
         if (bucket) bucket.push(j); else this.grid.set(key, [j]);
       }
     }
+    // Roads also meet between the lights of a wide junction. Who has come as far as that has passed them.
+    const rings = this.junctions.map(c => c.nodes.size > 2 ? hull([...c.nodes].map(i => [raw.nodes[i][0], raw.nodes[i][2]] as [number, number])) : []), among = (i: number): number => { const own = owner.get(i); if (own !== undefined) return own; const [x, , z] = raw.nodes[i], j = this.junctionAt(x, z); return j >= 0 && within(rings[j], x, z) ? j : -1; };
     raw.edges.forEach((e, k) => {
       const n = e.pts.length / 3; for (const dir of e.one ? [1] as const : [1, -1] as const) {
         const line = new Float32Array(n * 3), up = e.up ? new Float32Array(n) : undefined; let s = 0; for (let i = 0; i < n; i++) { const q = dir > 0 ? i : n - 1 - i; line[i * 3] = e.pts[q * 3]; line[i * 3 + 1] = e.pts[q * 3 + 2]; if (up) up[i] = e.pts[q * 3 + 1]; if (i) s += hypot(line[i * 3] - line[i * 3 - 3], line[i * 3 + 1] - line[i * 3 - 2]); line[i * 3 + 2] = s; }
         const from = dir > 0 ? e.a : e.b, to = dir > 0 ? e.b : e.a, j = owner.get(to) ?? -1; if (s < 0.5) continue;
-        this.lanes.push({ up, edge: k, dir, from, to, length: s, lanes: Math.max(1, e.one ? e.lanes : Math.round(e.lanes / 2)), one: !!e.one, wide: !!e.wide, speed: Math.min(70, e.speed) / 3.6 * 0.8, line, next: [], light: j >= 0 && owner.get(from) !== j ? j : -1 });
+        this.lanes.push({ up, edge: k, dir, from, to, length: s, lanes: Math.max(1, e.one ? e.lanes : Math.round(e.lanes / 2)), one: !!e.one, wide: !!e.wide, speed: Math.min(70, e.speed) / 3.6 * 0.8, line, next: [], light: j >= 0 && (e.up ? owner.get(from) ?? -1 : among(from)) !== j ? j : -1, inner: !e.up && among(from) >= 0 && among(from) === among(to) });
       }
     });
     this.arms = new Uint8Array(raw.nodes.length); for (const e of raw.edges) { this.arms[e.a]++; this.arms[e.b]++; }
@@ -110,29 +112,42 @@ export class Net {
   }
 
   private readonly grid = new Map<number, number[]>(); private place3(x: number, z: number) { return (Math.floor(x / 64) + 500) * 1000 + Math.floor(z / 64) + 500; }
+  /** Square metres of road where everybody walks at once, and by which junction's lights. */
+  private readonly rounds = new Map<number, number>();
+  /** The junction whose lights hold for whoever walks here, or waits a few steps from the road. The next one may be nearer to the edge of a wide one. */
+  lights(x: number, z: number): number {
+    const w = this.raw.walk; for (const r of [0, 3, 6]) for (let q = 0; q < (r ? 8 : 1); q++) { const j = this.rounds.get(Math.floor(z + r * Math.sin(q * Math.PI / 4) - w.z0) * w.w + Math.floor(x + r * Math.cos(q * Math.PI / 4) - w.x0)); if (j !== undefined) return j; }
+    return this.junctionAt(x, z);
+  }
   /** Where people go all ways at once, the whole of the junction is a way for them: the ground between its crossings. */
   private scramble(j: number, x: number, z: number) {
     const w = this.raw.walk, R = 40, marks: [number, number][] = [], at = (x: number, z: number) => (Math.floor(z - w.z0)) * w.w + Math.floor(x - w.x0);
     this.junctions[j].all = true;
     for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (a * a + b * b < R * R && this.kind(x + a, z + b) === CROSSING) marks.push([x + a, z + b]);
     const ring = hull(marks);
+    for (const [u, v] of marks) this.rounds.set(at(u, v), j);
     for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (this.inside(x + a, z + b) && within(ring, x + a, z + b) && !this.kind(x + a, z + b) && !this.top(x + a, z + b)) {
-      const k = at(x + a, z + b); if (this.raw.walkBits === 2) this.walk[k >> 2] |= CROSSING << ((k & 3) * 2); else this.walk[k] = CROSSING;
+      const k = at(x + a, z + b); if (this.raw.walkBits === 2) this.walk[k >> 2] |= CROSSING << ((k & 3) * 2); else this.walk[k] = CROSSING; this.rounds.set(k, j);
     }
   }
   private inside(x: number, z: number) { const w = this.raw.walk; return x >= w.x0 && z >= w.z0 && x < w.x0 + w.w && z < w.z0 + w.h; }
   private pavement(at: number) {
     return this.raw.walkBits === 2 ? (this.walk[at >> 2] >> ((at & 3) * 2)) & 3 : this.walk[at];
   }
+  private round(j: number) { return this.junctions[j].all ? ALL : CYCLE; }
+  /** Seconds into the round of these lights. */
+  phase(j: number): number { return (this.time + this.junctions[j].shift) % this.round(j); }
+  /** Sets the time so that these lights are `t` seconds into their round. */
+  rewind(j: number, t: number) { const n = this.round(j); this.time = ((t - this.junctions[j].shift) % n + n) % n; }
   /** 2: green, 1: amber, 0: red, for whoever drives with this heading. */
   state(j: number, heading: number): 0 | 1 | 2 {
-    const c = this.junctions[j], along = Math.abs(Math.cos(heading - c.axis)) > 0.7, t = (this.time + c.shift) % CYCLE;
-    if (c.all) return along ? t < 13 ? 2 : t < 16 ? 1 : 0 : t >= 18 && t < 29 ? 2 : t >= 29 && t < 32 ? 1 : 0;
+    const c = this.junctions[j], along = Math.abs(Math.cos(heading - c.axis)) > 0.7, t = this.phase(j);
+    if (c.all) return along ? t < 26 ? 2 : t < 29 ? 1 : 0 : t >= 32 && t < 50 ? 2 : t >= 50 && t < 53 ? 1 : 0;
     return along ? t < 22 ? 2 : t < 25 ? 1 : 0 : t >= 29 && t < 45 ? 2 : t >= 45 && t < 48 ? 1 : 0;
   }
   /** The same for people: 2 as long as there is time to get across, 1 while whoever is on the way still may go on. */
   walks(j: number, heading: number): 0 | 1 | 2 {
-    const c = this.junctions[j], t = (this.time + c.shift) % CYCLE; if (c.all) return t >= 33 && t < 44 ? 2 : t >= 44 && t < 51 ? 1 : 0;
+    const c = this.junctions[j], t = this.phase(j); if (c.all) return t >= 57 && t < 80 ? 2 : t >= 80 && t < 98 ? 1 : 0;
     const along = Math.abs(Math.cos(heading - c.axis)) > 0.7; return along ? t < 15 ? 2 : t < 22 ? 1 : 0 : t >= 29 && t < 39 ? 2 : t >= 39 && t < 45 ? 1 : 0;
   }
   junctionAt(x: number, z: number, reach = 48): number { let best = -1, d = reach; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const l = this.grid.get(this.place3(x + a * 64, z + b * 64)); if (l) for (const i of l) { const c = this.junctions[i], e = hypot(c.x - x, c.z - z); if (e < d) { d = e; best = i; } } } return best; }

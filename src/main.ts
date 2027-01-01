@@ -71,10 +71,10 @@ const until = V.clip && V.until ? Math.min(1, V.until * 60 / rise.length) : 1;
 /** Changes of the weather that are still to come. */
 const turns: [number, Partial<Weather>][] = [...(V.clip?.turns ?? [])];
 /** The crossing where it begins, whose lights wait at `signal` seconds into their round until it does. */
-const crossing = V.clip?.signal === undefined ? undefined : net.junctions[net.junctionAt(V.clip.keys[0][0], V.clip.keys[0][1], 60)];
+const crossing = V.clip?.signal === undefined ? -1 : net.junctionAt(V.clip.keys[0][0], V.clip.keys[0][1], 60);
 function lift(dt: number) {
   if (town.movers) town.movers.traffic.view.clear = V.clip?.clear ?? 0;
-  if (lead > 0 && crossing) net.time = (V.clip.signal + (V.skip ?? 0) - crossing.shift + 104) % 52;
+  if (lead > 0 && crossing >= 0) net.rewind(crossing, V.clip.signal + (V.skip ?? 0));
   // What loading leaves behind would be collected some seconds later, in the middle of the way.
   if (!swept && ready && (town.settled || performance.now() - opened > 25000)) { swept = true; const t = performance.now(); if (V.sweep !== false) (globalThis as any).ThreeRT?.memory?.collect?.(); console.log(`everything is there; collected in ${(performance.now() - t).toFixed(0)} ms`); }
   if (lead > 0 && ready && (town.settled || performance.now() - opened > 25000)) { lead -= dt; if (lead <= 0) console.log("clip begins"); }
