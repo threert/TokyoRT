@@ -79,7 +79,9 @@ BEFORE=s7 node tools/views.mjs s8
 CAMS=tools/eyes.json SET=eyes SIZE=1200x800 BEFORE=old node tools/bench.mjs new e006 e018
 ```
 
-See the [generation rules](RULES.md) and [December 2026 development notes](STATUS.md) for the original comparison goals and earlier measurements.
+To look at parts by themselves, build `src/kitview.ts` (the kit on a shelf) or `src/treeview.ts` (a row of one tree) as the entry in place of `src/still.ts`. Their options are at the top of each file.
+
+See the [generation rules](RULES.md) and the [current status](STATUS.md) for the goals, where things belong and what was measured.
 
 ## Browser build
 

@@ -62,7 +62,6 @@ function load(a: Auto): { parts: Load; g: ReturnType<typeof glb> } {
 }
 /** The corners of its painted sheets as they are in the file, to find out which way it stands. */
 export const plan = (a: Auto) => load({ ...a, front: "+x", right: true }).parts.filter(p => p.stuff === "carPaint").flatMap(p => p.tris.p);
-export const tyresOf = (a: Auto) => { const l = load(a).parts, b = [1e9, 1e9, -1e9, -1e9]; for (const q of l.filter(p => p.stuff === "carPaint")) for (let i = 0; i < q.tris.p.length; i += 3) { b[0] = Math.min(b[0], q.tris.p[i]); b[2] = Math.max(b[2], q.tris.p[i]); b[1] = Math.min(b[1], q.tris.p[i + 2]); b[3] = Math.max(b[3], q.tris.p[i + 2]); } return l.map(p => ({ name: p.stuff + p.mat, p: p.tris.p, mx: (b[0] + b[2]) / 2, mz: (b[1] + b[3]) / 2, k: a.long / (b[2] - b[0]) })); };
 export type Wheels = { x: [number, number]; z: number; r: number; w: number };
 type Placed = [x: number, y: number, way: 1 | -1, z: number];
 type Ready = { body: MeshData & { plates: Placed[] }; wheel: MeshData; at: Wheels; /** For src/cabin.ts. */ room: number[] };

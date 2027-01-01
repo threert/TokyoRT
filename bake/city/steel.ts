@@ -100,8 +100,3 @@ export function scaffold(b: Builder, f: Line, w: number, y0: number, y1: number,
   }
   if (o.banner && w > 5 && k > 3) { const W = Math.min(w * 0.62, 6.5), v = from + 1.1, p = { o: spot(f, w / 2, 0, outer + 0.075), tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz }, green = look(0x1c8a4e, layer.paint, 0.6); b.slab(O, f.tx, f.tz, w / 2 - W / 2, w / 2 + W / 2, v - 0.55, v + 0.55, outer + 0.055, outer + 0.07, look(0xf3f3ee, layer.paint, 0.6), { bevel: 0.004 }); write(b, p, "安全", -W * 0.29, v, W * 0.34, 0.78, { font: 3, look: green, raise: 0.003 }); write(b, p, "第一", W * 0.29, v, W * 0.34, 0.78, { font: 3, look: green, raise: 0.003 }); for (const [a, c] of [[0.1, 0.34], [0.34, 0.1]]) b.slab(O, f.tx, f.tz, w / 2 - a, w / 2 + a, v - c, v + c, outer + 0.07, outer + 0.074, green, { bevel: 0, skip: "b" }); }
 }
-/** The white fence of a site at the pavement, with its gate. */
-export function hoard(b: Builder, f: Line, u0: number, u1: number, y: number, w: number, high = 3) {
-  const n = Math.max(1, Math.round((u1 - u0) / 0.5)), s = (u1 - u0) / n, O: V3 = [f.x, 0, f.z]; for (let i = 0; i < n; i++) { const a = u0 + i * s; b.slab(O, f.tx, f.tz, a + 0.004, a + s - 0.004, y, y + high, w - 0.03, w, WHITE, { bevel: 0.006 }); b.slab(O, f.tx, f.tz, a + s * 0.3, a + s * 0.7, y + 0.05, y + high - 0.05, w, w + 0.018, WHITE, { bevel: 0.008, skip: "b" }); }
-  b.slab(O, f.tx, f.tz, u0, u1, y + high, y + high + 0.05, w - 0.05, w + 0.03, ZINC, { bevel: 0.006 }); b.slab(O, f.tx, f.tz, u0, u1, y - 0.05, y + 0.1, w - 0.02, w + 0.022, ZINC, { bevel: 0.006 });
-}

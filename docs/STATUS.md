@@ -1,40 +1,40 @@
-# Status, 28 December 2026
+# Status, 1 January 2027
+
+Release 1.1. How to build, bake and check is in [DEVELOPMENT.md](DEVELOPMENT.md), what a change must keep to in [RULES.md](RULES.md).
 
 ## What there is
 
-- The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather, traffic and people.
-- The newest rules have been baked for one route (Shibuya along Meiji-dōri, about 900 m, 400 cells) and for the 24 views of `tools/eyes.json`. The bake of the whole city is older than they are.
-- What is seen from afar was baked again on 28 December for all 251 km²: its walls are drawn from numbers, with windows, balconies and rooms that are lit at night. Beyond the 400 detailed cells the streets are those of the blocks: houses, road markings, trees and lines, but no shops, signs or parts to walk up to.
-- The districts were baked with an option of the mesh builder, `blend`, that the pinned engine does not have yet: baked again without it they are about ten times as large at their coarsest. With it, lines between materials open where a mesh is coarse; `src/sky.ts` shows the colour of a street behind them.
+- The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather and traffic. The 1.1 package has no people.
+- The newest street rules are baked for 400 cells, 1.6 km² from Shibuya to Harajuku. Beyond them the streets are those of the blocks: houses, road markings, trees and lines, but no shops, signs or parts.
+- Four browser walks, cut from the same bake, and a district of Shibuya for [Places](https://github.com/threert/Places).
+
+## Where things belong
+
+- **ThreeRT** has what another city would need too: the renderer, virtual geometry, previews, the content store. What is still here and would serve others: split and ASTC surfaces (`src/atlas.ts`), the opening archive (`src/packed.ts`), the preparation steps (`src/entry.ts`). They move when a second project needs them.
+- **Rules** in `bake/` and `src/` know no place, no shop by name, no camera and no device. They ask for what they need: a distance, a kind of ground, a texture format, room in memory.
+- **Places** are data: `src/places.ts`, `src/preview/data.ts`, `place.json`, and what the surveys say.
+- Light comes from lamps, sky and sun. A glow painted into a material, or a gain for one view, hides an error that the next view shows.
 
 ## Measured
 
-On a laptop RTX 5070 with 8 GB, 1080p output with DLSS, along that route:
+On a laptop RTX 5070 with 8 GB, 1080p output with DLSS, along a route of 900 m in Shibuya, on 28 December 2026:
 
 | | |
 |---|---|
 | Moving, crossing and street | 41 to 48 frames a second |
 | The same while recording the screen | 30 to 40 |
 | Longest frames | 0.2 to 0.4 s, a few on the route |
-| Start until the street is ready | 17 to 19 s, at times 23 to 25 (25 s is the limit after which it starts regardless) |
 | Error of the geometry in the street | 1.6 to 1.9 pixels, wanted is 1 |
 | Graphics memory | 6.8 GB at its highest |
 
-In a browser a visit reads 133 MB before the city appears, 11 s on a line of 100 Mbit/s (Chrome, 1280 × 720).
-
-Steering by hand, sharp turns and long distances have not been measured.
+Release 1.1 has not been measured again on that machine.
 
 ## Realism
 
-The goal is that at most 60 % of pairs of a rendering and a photograph are told apart in two seconds at eye height, and at most 65 % in five seconds of a moving camera.
-Every round that was scored, with a language model as the judge, told apart 24 of 24. People have not been asked, and moving pictures have not been tried.
-What gave the pictures away most: cars, ground that is too even, trees that repeat, few wires and little clutter, signs and props that stand as if arranged.
+The goal is that at most 60 % of pairs of a rendering and a photograph are told apart in two seconds at eye height, and at most 65 % in five seconds of a moving camera. Every round so far, with a language model as the judge, told apart 24 of 24. People have not been asked.
 
-## Not looked at yet
+Next, in this order:
 
-These changes compile and have not been judged in pictures:
-
-- Printed shop signs: `bake/fascia.ts`, `bake/fascia-of.ts`, `bake/signs.ts`, `bake/city/signs.ts`.
-- The last change of the white balance in `src/picture.ts`, and the red lenses of tail lamps in `src/material.ts`.
-- The sides of edging stones in `bake/city/build.ts`.
-- Eight car models were made smaller (quantized).
+1. Light against a reference: transport against a path traced picture of the same scene, lamps and materials against real quantities, and one camera for the whole city.
+2. Wear that has a cause: rain below sills, dust at the foot of walls, hands and feet, sun on signs. With it, what glass and lacquer reflect.
+3. Curtain walls and trees, then shops and people.

@@ -11,7 +11,7 @@ import { weathered, worn } from "./wear.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
 import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
-import { atlasBytes, atlasFormat, planParts, type AstcParts, type AtlasParts } from "./atlas.ts";
+import { atlasBytes, atlasFormat, planParts, type AstcParts, type FileParts } from "./atlas.ts";
 import type { BlockCache } from "@threert/three/content";
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
@@ -27,7 +27,7 @@ export async function sharpen(calm: () => Promise<void>) { for (const f of large
 /** BC7 and ASTC 4x4 both use sixteen bytes per 4x4 block. Each
  * mip level contains every layer. Raw RGBA only carries the base level. */
 function pictures(url: string, size: number, layers: number, compressed: boolean, plain = size,
-                  parts?: AtlasParts, cache?: BlockCache, mobile?: AstcParts) {
+                  parts?: FileParts, cache?: BlockCache, mobile?: AstcParts) {
   const format = atlasFormat(url.slice(url.lastIndexOf("/") + 1), compressed, can.bc7, atlasBytes(size, layers, true), parts && mobile);
   const packed = format !== "rgba";
   if (!packed) size = plain;
@@ -90,7 +90,7 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
-type Sheet = { size: number; plain?: number; parts?: AtlasParts };
+type Sheet = { size: number; plain?: number; parts?: FileParts };
 
 /** Plan all three arrays first, so staged uploads report the same total
  * as parallel reads. Surface maps repeat. Signs must clamp at the edges. */

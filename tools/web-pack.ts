@@ -2,7 +2,7 @@
 // in independent responses. The legacy profile is for older packages only.
 // node tools/web-pack.ts --native <city> <out> [--without tesla,crown]
 // Ship only redistributable assets. Pair this output with web-deflate.ts.
-import { atlasBytes, atlasPart, type AtlasParts } from "../src/atlas.ts";
+import { atlasBytes, atlasPart, type FileParts } from "../src/atlas.ts";
 import { packWalk, terrainSamples } from "../src/survey.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -36,13 +36,13 @@ const world = json("world.json"), index = read("index.bin"); world.detail = worl
 const net = json("net.json"), high = read("terrain.bin");
 if (high.length !== terrainSamples(net) * 4) throw new Error("terrain.bin is not in metres");
 const span = 8 * 2 ** 20;
-function split(parts: AtlasParts, name: string, data: Uint8Array) {
+function split(parts: FileParts, name: string, data: Uint8Array) {
   parts.sizes[name] = data.length;
   for (let i = 0; i < data.length; i += span) whole(atlasPart(name, i / span), data.subarray(i, i + span));
 }
 if (native) {
   whole(PARKING, parkingIndex(city, world, index));
-  const parts: AtlasParts = { span, sizes: {} };
+  const parts: FileParts = { span, sizes: {} };
   const walk = read("walk.bin"), tops = read("tops.bin");
   if (walk.length !== net.walk.w * net.walk.h || tops.length !== net.tops.w * net.tops.h) throw new Error("Wrong survey grid size");
   split(parts, "terrain.bin", high);
@@ -65,7 +65,7 @@ const layers = json("layers.json"), signs = json("signs.json"), n = layers.layer
 if (native) {
   // The normal map was baked uncompressed. Keep it that way. When BC7
   // isn't supported the client reads the RGBA files at the same resolution.
-  function atlas(name: string, count: number, size: number, packed: boolean, parts: AtlasParts) {
+  function atlas(name: string, count: number, size: number, packed: boolean, parts: FileParts) {
     const raw = (ext: "bin" | "bc7", data: Uint8Array) => {
       const key = name + "." + ext;
       if (data.length !== atlasBytes(size, count, ext === "bc7")) throw new Error("Unexpected atlas length " + key);
@@ -76,7 +76,7 @@ if (native) {
     const file = name + ".bin";
     raw("bin", !blocks || existsSync(join(city, file)) ? read(file) : unpack(blocks.subarray(0, size * size * count), size, count));
   }
-  const materials: AtlasParts = { span, sizes: {} }, lettering: AtlasParts = { span, sizes: {} };
+  const materials: FileParts = { span, sizes: {} }, lettering: FileParts = { span, sizes: {} };
   for (const k of ["a", "b"]) atlas("layers-" + k, n, layers.size, !!layers.packed?.includes(k), materials);
   atlas("signs", signs.layers, signs.size, !!signs.packed, lettering);
   whole("layers.json", { ...layers, parts: materials });

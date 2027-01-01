@@ -6,7 +6,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { join } from "node:path";
 import { brotliDecompressSync, crc32, inflateRawSync } from "node:zlib";
 import { unpack } from "../bake/bc7.ts";
-import { ASTC, astcFiles, atlasBytes, readAtlas, validAstc, type AtlasParts } from "../src/atlas.ts";
+import { ASTC, astcFiles, atlasBytes, readParts, validAstc, type FileParts } from "../src/atlas.ts";
 import { validOpening, type File } from "../src/packed.ts";
 import { CITY } from "../src/site.ts";
 import { checkTokyoCoverage } from "./web-coverage.ts";
@@ -115,7 +115,7 @@ assert.ok(net.parts.span > 0 && net.parts.span <= 8 * 2 ** 20);
 for (const file of ["terrain.bin", "tops.bin", "walk.bin", ...(net.grades ? ["grades.bin"] : [])]) {
   const raw = readFileSync(join(city, file));
   const expected = file === "walk.bin" ? packWalk(raw) : raw;
-  const actual = await readAtlas(file, net.parts, expected.length, async path => {
+  const actual = await readParts(file, net.parts, expected.length, async path => {
     checked.add(String(path));
     return new Response(new Uint8Array(decoded(String(path))));
   });
@@ -125,7 +125,7 @@ for (const file of ["terrain.bin", "tops.bin", "walk.bin", ...(net.grades ? ["gr
 for (const key of ["layers", "signs"]) {
   const name = key + ".json";
   const { size, layers, parts, packed, plain = size } = JSON.parse(decoded(name).toString()) as {
-    size: number; layers: number | string[]; parts: AtlasParts; packed?: boolean | string[]; plain?: number
+    size: number; layers: number | string[]; parts: FileParts; packed?: boolean | string[]; plain?: number
   };
   const source = JSON.parse(readFileSync(join(city, name), "utf8"));
   assert.equal(size, source.size);
@@ -140,7 +140,7 @@ for (const key of ["layers", "signs"]) {
   const count = typeof layers === "number" ? layers : layers.length;
   for (const file of Object.keys(parts.sizes)) {
     const expected = atlasBytes(size, count, file.endsWith(".bc7"));
-    const data = await readAtlas(file, parts, expected, async path => {
+    const data = await readParts(file, parts, expected, async path => {
       checked.add(String(path));
       return new Response(new Uint8Array(decoded(String(path))));
     });
@@ -159,7 +159,7 @@ if (list[ASTC]) {
   for (const file of astcFiles) {
     const source = readFileSync(join(city, file.replace("-astc.bin", ".bc7")));
     assert.equal(parts.source[file], hash(source), "Different source for " + file);
-    const data = await readAtlas(file, parts, source.length, async path => {
+    const data = await readParts(file, parts, source.length, async path => {
       checked.add(String(path));
       return new Response(new Uint8Array(decoded(String(path))));
     });
