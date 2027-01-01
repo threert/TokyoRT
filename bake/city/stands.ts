@@ -1,4 +1,6 @@
 // Which cars stand about, in lots, on drives and at the kerb, and in what colours: as often as one meets them in Tokyo.
+import { cafeKind } from "./cafe-plan.ts";
+import { serviceOf } from "./studio-plan.ts";
 import { Dice } from "./data.ts";
 
 const KINDS = [[3, "car.carry"], [3.2, "car.nv"], [2.6, "car.fit"], [1.6, "car.march"], [1.6, "car.swift"], [0.9, "car.axela"], [1.6, "car.eclass"], [0.9, "car.audi"], [2, "car.cx"], [0.15, "car.eighties"]] as const, HOMES = [[2.2, "car.fit"], [1.4, "car.march"], [1.4, "car.swift"], [0.9, "car.axela"], [2, "car.cx"], [1.2, "car.eclass"], [0.8, "car.audi"], [1.8, "car.carry"], [0.4, "car.eighties"]] as const;
@@ -9,7 +11,15 @@ export function parkedCar(d: Dice, home = false): Stand {
   const piece = d.weigh(home ? HOMES : KINDS), work = piece === "car.nv" || piece === "car.carry"; return { piece, tint: d.weigh(work ? WORK : PAINT), long: LONG[piece] };
 }
 
-/** The board that a shop puts out, by what it sells: its number among those that are chalked (signs.ts). */
-export function boardOf(trade: string, seed: number): string {
-  const k = new Dice(Math.round(seed * 10), 321).pick(/pub|bar|drink/.test(trade) ? [1, 5, 5, 3] : /food|noodle|ramen/.test(trade) ? [0, 7, 1, 6] : /cafe|coffee|cake/.test(trade) ? [2, 6, 0] : /salon|hair|beauty/.test(trade) ? [4] : [0, 1, 2, 3, 4, 6, 7]); return `prop.aboard${k || ""}`;
+/** Match the text printed on the eight boards in bake/signs.ts. Some
+ *  trades have no matching board. Leave their pavement for a display. */
+export function boardOf(trade: string, name: string,tenant?:import("./tenants.ts").Tenant): string | undefined {
+  if (trade === "salon" && serviceOf(name,tenant) === "hair") return "prop.aboard4";
+  if (trade !== "food") return;
+  if (tenant==="ramen"||/らーめん|ラーメン|金伝丸/.test(name)) return "prop.aboard7";
+  if (cafeKind(name,tenant)) return "prop.aboard2";
+  if (/菓子|ケーキ|cake/i.test(name)) return "prop.aboard6";
+  if (tenant==="sushi"||/寿司|鮮魚|海鮮/.test(name)) return "prop.aboard1";
+  if (/居酒屋|焼鳥|とりいちず|酒場|立ち飲み|串揚げ|もつ鍋|bar/i.test(name)) return "prop.aboard5";
+  if (/定食|洋食|カレー|食堂|dining/i.test(name)) return "prop.aboard";
 }
