@@ -416,8 +416,8 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     const streak: N = smoothstep(0.42, 0.68, wide.mul(0.45).add(thin.mul(0.55))).toVar();
     /* Water does not fade away: it goes on in fewer and thinner lines the further it is from where it came. */ const reached = (from: N): N => smoothstep(0, 0.16, thin.mul(0.8).add(wide.mul(0.2)).add(from).sub(0.92)), sides: N = instanced ? bool(false) : flatY.not();
     const grime: N = clamp(cavity.mul(1.25).mul(slow.mul(0.9).add(0.45)).mul(select(sides, reached(cavity.mul(0.9)).mul(0.85).add(0.32), float(1))).add(run.mul(vast.mul(0.4).add(0.08)).mul(select(metalLayer, float(0.3), float(1)))).add(select(sides, reached(drip.mul(0.8)).mul(drip.mul(0.6).add(0.45)).mul(step(0.004, drip)), drip.mul(streak.mul(1.15).add(0.12)))), 0, leaves ? 0 : 1).toVar();
-    // Rain washes leaves. Light goes through them as well as back: from either side one shows about as much of both.
-    if (leaves) base.assign(mix(vec3(dot(base, vec3(0.25, 0.68, 0.07))), base, 1.12).max(0.002).mul(vec3(1.24, 1.16, 1.02)));
+    // Rain washes leaves. Light goes through them as well as back: from either side one shows about as much of both, 0.17 of it together.
+    if (leaves) base.assign(mix(vec3(dot(base, vec3(0.25, 0.68, 0.07))), base, 1.12).max(0.002).mul(vec3(1.8, 1.69, 1.48)));
     base.mulAssign(mix(vec3(1), vec3(0.46, 0.42, 0.37), grime.mul(select(plain, float(0), float(0.85)))));
     // On the ground dirt is damp and holds together: it ends in an edge that follows the grain, dark by the wall, thin further out.
     if (!instanced) { const caked: N = smoothstep(0.3, 0.75, cavity.add(a.a.sub(0.5).mul(0.55)).add(thin.sub(0.5).mul(0.3))).mul(select(flatY.and(plain.not()), float(1), float(0.5))); base.mulAssign(mix(vec3(1), vec3(0.5, 0.47, 0.43), caked)); }

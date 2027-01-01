@@ -22,7 +22,7 @@ node tools/luminance.mjs raw.png 1.07      # the level that src/still.ts prints
 
 prints cd/m² for a raw picture. One unit of the scene is about 11,600 cd/m²: noon is 85,000 lux. Shops come to 500–800 lux under their ceilings, as shops do.
 
-Surfaces are given by how much light they give back. A road gives back 0.05 when it is new and 0.11 when it is old, near the means of the scans it is made of (0.061 clean, 0.105 worn).
+Surfaces are given by how much light they give back. A road gives back 0.05 when it is new and 0.11 when it is old, near the means of the scans it is made of (0.061 clean, 0.105 worn). Leaves give back 0.17, half of it light that has gone through them. Crowns are still darker than on photographs, 24 against 30 in the middle: the light inside of a crown is an estimate.
 
 ## 3. What does a camera make of it?
 
