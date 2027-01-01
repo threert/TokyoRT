@@ -114,6 +114,10 @@ export class Net {
   private readonly grid = new Map<number, number[]>(); private place3(x: number, z: number) { return (Math.floor(x / 64) + 500) * 1000 + Math.floor(z / 64) + 500; }
   /** Square metres of road where everybody walks at once, and by which junction's lights. */
   private readonly rounds = new Map<number, number>();
+  /** Crossings for everybody at once on which a car still stands. */
+  readonly taken = new Set<number>();
+  /** Whether a car here stands on such a crossing. */
+  takes(x: number, z: number) { const w = this.raw.walk, j = this.rounds.get(Math.floor(z - w.z0) * w.w + Math.floor(x - w.x0)); if (j !== undefined) this.taken.add(j); }
   /** The junction whose lights hold for whoever walks here, or waits a few steps from the road. The next one may be nearer to the edge of a wide one. */
   lights(x: number, z: number): number {
     const w = this.raw.walk; for (const r of [0, 3, 6]) for (let q = 0; q < (r ? 8 : 1); q++) { const j = this.rounds.get(Math.floor(z + r * Math.sin(q * Math.PI / 4) - w.z0) * w.w + Math.floor(x + r * Math.cos(q * Math.PI / 4) - w.x0)); if (j !== undefined) return j; }
@@ -147,7 +151,7 @@ export class Net {
   }
   /** The same for people: 2 as long as there is time to get across, 1 while whoever is on the way still may go on. */
   walks(j: number, heading: number): 0 | 1 | 2 {
-    const c = this.junctions[j], t = this.phase(j); if (c.all) return t >= 57 && t < 80 ? 2 : t >= 80 && t < 98 ? 1 : 0;
+    const c = this.junctions[j], t = this.phase(j); /* Nobody walks into the cars that have not got away yet, for a while. */ if (c.all) return t >= (this.taken.has(j) ? 64 : 57) && t < 80 ? 2 : t >= 80 && t < 98 ? 1 : 0;
     const along = Math.abs(Math.cos(heading - c.axis)) > 0.7; return along ? t < 15 ? 2 : t < 22 ? 1 : 0 : t >= 29 && t < 39 ? 2 : t >= 39 && t < 45 ? 1 : 0;
   }
   junctionAt(x: number, z: number, reach = 48): number { let best = -1, d = reach; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const l = this.grid.get(this.place3(x + a * 64, z + b * 64)); if (l) for (const i of l) { const c = this.junctions[i], e = hypot(c.x - x, c.z - z); if (e < d) { d = e; best = i; } } } return best; }

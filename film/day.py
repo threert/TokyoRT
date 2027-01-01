@@ -1,5 +1,5 @@
 # The music of the film "A day in Shibuya": G major, 4/4 at 96, two bars to each five-second shot, home with the logo at 20 s.
-# python3 -I score.py score.mid
+# python3 -I film/day.py day.mid && fluidsynth -ni -r 48000 -g 0.5 -F day.wav MuseScore_General.sf3 day.mid   (the sounds: MIT)
 import random, struct, sys
 random.seed(5); T = 480
 # name: channel, General MIDI program, pan

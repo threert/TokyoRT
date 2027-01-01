@@ -143,7 +143,7 @@ export class Traffic {
   /** Moves everything on. `walkers` says who stands on the road, `y` how high the viewer is. */
   update(x: number, z: number, dt: number, walkers?: Near, person?: (id: number) => [number, number], y = 1e6) {
     const { eye } = this; if (dt > 0) { eye.vx = (x - eye.x) / dt; eye.vz = (z - eye.z) / dt; eye.vy = (y - eye.y) / dt; } eye.x = x; eye.y = y; eye.z = z; eye.ground = y < 1e5 ? this.net.height(x, z) : 0;
-    const { net, cars, near, queue, at, ways, reachable } = this, first = net.time === 0; near.clear(); queue.clear();
+    const { net, cars, near, queue, at, ways, reachable } = this, first = net.time === 0; near.clear(); queue.clear(); net.taken.clear();
     // A queue waiting for the viewer must not evaporate in front of them.
     cars.forEach((c, i) => {
       if (!c.live) return;
@@ -153,6 +153,7 @@ export class Traffic {
         c.live = false; c.stuck = 0; return;
       }
       near.add(i, c.fx, c.fz);
+      net.takes((c.fx + c.bx) / 2, (c.fz + c.bz) / 2);
       const k = c.lane * 8 + c.side, l = queue.get(k);
       if (l) l.push(i); else queue.set(k, [i]);
     });
@@ -261,7 +262,8 @@ export class Traffic {
     if (!blocked && advance > 0) this.near.each(fx, fz, 11, i => {
       const car = this.cars[i];
       if (blocked || car === c || !car.live || Number.isNaN(car.fy) !== Number.isNaN(y) || Math.abs(car.fy - y) > 3) return;
-      blocked = touches(x, z, hx, hz, g.length, car, this.kinds[car.kind].length);
+      // Two corners that have caught each other would hold up the whole crossing for good: after a while who goes first scrapes by.
+      blocked = !(c.stuck > 12 && c.rank > car.rank) && touches(x, z, hx, hz, g.length, car, this.kinds[car.kind].length);
     });
     if (blocked) {
       c.v = 0;
