@@ -35,6 +35,14 @@ node tools/likeness.mjs views photographs 000,001,…        # says how far it i
 
 Only the spread over many pictures says something of a camera; each place is its own. The photographs are from Wikimedia Commons and are not in the repository.
 
+How strong the colours are is asked in the same way:
+
+```sh
+node tools/chroma.mjs views photographs 000,001,…
+```
+
+Red and yellow were a little stronger than on photographs (52.8 against 48.6, and 51.3 against 43.5), blue was not. That is no matter of the camera: signs, prints and canvas pale in the sun, red and yellow first ([fade.ts](../bake/fade.ts)).
+
 The camera before this one lifted whatever was dark in a picture. That hid the missing light of question 1, and took the depth out of every shade. There is no such control any more.
 
 Never change any of it to make one view look right. If a place is too dark, one of the first two questions has not been answered there.

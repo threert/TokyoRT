@@ -25,6 +25,7 @@ import { boxes, coreOf, gallery, loggia, portal, scheme, skinned, STAIR, stairwe
 import { attire } from "./colour.ts";
 import { lobby, wayside } from "./low.ts";
 import { corner, goods } from "./shopfront.ts";
+import { dose, faded } from "../fade.ts";
 import { shopFittings, shopSteps, shutterFittings, shutterFrame } from "./frontage.ts";
 import { pictured } from "../kit/interior.ts";
 import { CALM, POSTERS } from "../layers.ts";
@@ -619,9 +620,9 @@ function shops(b: Builder, city: City, q: Building, s: Style, f: Facet, y: numbe
       if (high) { /* none */ } else if (type === "glass" && w > 3) { for (const s of [-1, 1]) pane(d0 + 1 + s * 0.475, 1.07, 0.89, 2.02, -0.235); pane(d0 + 1, 2.46, 1.92, 0.36); } else b.slab(base, f.tx, f.tz, d0, d0 + 1, 0.04 + 2.12 * Math.min(1.15, top / 2.12), 0.06 + top, -0.27, -0.2, look(type === "pub" ? 0x5a3d29 : 0x5d6163, layer.paint, 0.5), { skip: "b" });
       room(b, f, u - 0.06, v + 0.06, y + 0.05, top + 0.12, trade, dice, (x, z) => within(q, x, z) && city.ground(x, z) + 0.1 < y + 0.05, rooms);
       cut(u, v, 0.22);
-      if (type === "pub") { put("shop.noren", d0 + 0.5, y + top - 0.72, 0.0, { sx: 0.62, tint: dice.pick([0x1f2f55, 0x7a1f1c, 0x2c2a28, 0x5a2a52, 0xb9a27a]) }); const lanterns = 2 + dice.int(3); if (!hung) for (let i = 0; i < lanterns; i++) put("shop.lantern", u + 0.4 + i * 0.62, y + top + 0.2, 0.04, { s: 0.9, tint: dice.pick([0xd4281c, 0xe8d9b8, 0xd4281c]) }); if (dice.chance(0.5)) put("prop.crates", side ? v - 0.4 : u + 0.4, paved(side ? v - 0.4 : u + 0.4, 0.3), 0.3, { tint: dice.pick([0xc9a022, 0xa52a20, 0x2f5fa0]) }); }
+      if (type === "pub") { put("shop.noren", d0 + 0.5, y + top - 0.72, 0.0, { sx: 0.62, tint: faded(dice.pick([0x1f2f55, 0x7a1f1c, 0x2c2a28, 0x5a2a52, 0xb9a27a]), dose("flag", f.nz, new Dice(q.id, Math.round(u * 10), 331))) }); const lanterns = 2 + dice.int(3); if (!hung) for (let i = 0; i < lanterns; i++) put("shop.lantern", u + 0.4 + i * 0.62, y + top + 0.2, 0.04, { s: 0.9, tint: dice.pick([0xd4281c, 0xe8d9b8, 0xd4281c]) }); if (dice.chance(0.5)) put("prop.crates", side ? v - 0.4 : u + 0.4, paved(side ? v - 0.4 : u + 0.4, 0.3), 0.3, { tint: dice.pick([0xc9a022, 0xa52a20, 0x2f5fa0]) }); }
       const awning = type === "glass" && dice.chance(0.28);
-      if (awning) { const m = Math.max(1, Math.round((v - u) / 2)), tint = dice.pick([0x2f5a46, 0x8a2f28, 0xd8cdb4, 0x2a3f66, 0x3b3b3c]); if (!hung) for (let i = 0; i < m; i++) put("shop.awning", u + (i + 0.5) * (v - u) / m, y + top - 0.44, 0.01, { sx: (v - u) / m / 2, tint }); }
+      if (awning) { const m = Math.max(1, Math.round((v - u) / 2)), tint = faded(dice.pick([0x2f5a46, 0x8a2f28, 0xd8cdb4, 0x2a3f66, 0x3b3b3c]), dose("canvas", f.nz, new Dice(q.id, Math.round(u * 10), 333))); if (!hung) for (let i = 0; i < m; i++) put("shop.awning", u + (i + 0.5) * (v - u) / m, y + top - 0.44, 0.01, { sx: (v - u) / m / 2, tint }); }
       shopFittings(b, f, base, { left: u, right: v, top, door: d0, width: door, sliding: type === "glass" && w > 3, trade, awning: awning && !hung, frame: dark, busy: s.busy }); if (door) shopSteps(b, city, f, base, d0 + door / 2, door);
       goods(b, city, f, u, v, high ? [0, 0] : [d0, d0 + door], trade, s.busy, dice, put, paved);
       if (dice.chance(0.35)) { const a = u + dice.range(0.4, Math.max(0.41, w - 0.6)), o = dice.range(0.5, 0.9); put(boardOf(type === "pub" ? "pub" : trade, q.x + a), a, paved(a, o), o, {}); } if (dice.chance(0.3)) { const a = d0 + (side ? door + 0.2 : -0.2); put("leaf.mound1", a, paved(a, 0.35) + 0.27, 0.35, { s: dice.range(0.46, 0.62),  tint: dice.pick([0xffffff, 0xe6ecd0, 0xf4e8d8]) }); put("prop.pot", a, paved(a, 0.35), 0.35, { tint: dice.pick([0x8a4a33, 0x4b4a48, 0xb9b2a4]) }); }
