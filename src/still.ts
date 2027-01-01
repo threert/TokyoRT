@@ -34,7 +34,7 @@ function album() {
   if (town.movers) { const { x, z } = camera.position; for (const p of town.movers.crowd.people) if (p.live && Math.hypot(p.x - x, p.z - z) < 6) p.live = false; if (!shots[turn].cars) for (const c of town.movers.traffic.cars) if (c.live && Math.hypot(c.fx - x, c.fz - z) < 7) c.live = false; }
   if (V.freeze > 0 && V.freeze !== true && calm >= wait - V.freeze) town.movers!.traffic.update = () => {};
   /* What moves is taken as at sixty frames a second. */ town.frame(calm < wait - 20 ? 1 / 30 : 1 / 60, 20); since++; calm = town.settled && (town.report.pressure < 1.03 || since > 220) ? calm + 1 : 0; if (calm < wait && since < most) return;
-  const r = town.report; sys.shot(shots[turn].file); console.log(`shot ${shots[turn].file.split("/").at(-1)} ${since} frames, ${((performance.now() - began) / 1000).toFixed(1)} s, near ${r.near} far ${r.far} missing ${r.missing} waiting ${r.waiting} behind ${r.behind} pressure ${r.pressure.toFixed(2)}`); since = 0; if (++turn === shots.length) sys.exit(0);
+  const r = town.report; sys.shot(shots[turn].file); console.log(`shot ${shots[turn].file.split("/").at(-1)} ${since} frames, ${((performance.now() - began) / 1000).toFixed(1)} s, near ${r.near} far ${r.far} missing ${r.missing} waiting ${r.waiting} behind ${r.behind} pressure ${r.pressure.toFixed(2)} level ${clock.level.toFixed(4)}`); since = 0; if (++turn === shots.length) sys.exit(0);
 }
 let f = 0, t0 = performance.now();
 /** Who has the memory: by kind of mesh how many there are, what they would like without anything short, what they are given, and what they have, in MB. */

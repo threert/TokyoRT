@@ -35,6 +35,6 @@ The goal is that at most 60 % of pairs of a rendering and a photograph are told 
 
 Next, in this order:
 
-1. Light against a reference: transport against a path traced picture of the same scene, lamps and materials against real quantities, and one camera for the whole city.
+1. Light against a reference ([LIGHT.md](LIGHT.md)): transport, the camera and the roads are done; lamps of shops and signs are only checked by sample.
 2. Wear that has a cause: rain below sills, dust at the foot of walls, hands and feet, sun on signs. With it, what glass and lacquer reflect.
 3. Curtain walls and trees, then shops and people.

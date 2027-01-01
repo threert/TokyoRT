@@ -6,6 +6,7 @@ import { layer, MARKING } from "../layers.ts";
 import { CELL } from "./data.ts";
 import type { City } from "./data.ts";
 import { placedMesh, type Builder } from "./build.ts";
+import { thresholds } from "./thresholds.ts";
 import { uneven } from "./craft.ts";
 
 /** What moves on, or has no foot, or lies in the ground: it leaves less, or nothing. (Leaves from afar are a few large ones, that reach the ground where the plant does not.) */
@@ -61,8 +62,11 @@ export function soil(b: Builder, city: City, far: Map<string, MeshData>) {
   for (const t of rest) mine.push(t);
   for (let head = 0; head < mine.length; head++) for (let again = true; again;) { again = false; const t = mine[head]; for (let r = 0; r < 3; r++) if (mids.has(edge(idx[t + r], idx[t + (r + 1) % 3]))) { mine.push(halve(t, r)); again = true; break; } }
   const touched = new Set<number>(); for (const t of mine) for (let k = 0; k < 3; k++) touched.add(idx[t + k]);
+  const use = thresholds(b.placed), paved = new Set([layer.paverBlock, layer.paverSlab, layer.stonePave]);
   for (const v of touched) {
     const x = pos[v * 3], z = pos[v * 3 + 2]; let s: number; if (kind[v] === 1) s = at(x, z); else { const n = uneven((x + ox) * 0.45, 0.4, (z + oz) * 0.45, 0.6), t = 1 - Math.max(0, H[v] - 0.13) / (SPLASH * Math.min(1, Math.max(0.35, n * 0.62))); s = t > 0 ? t * t * 0.8 : 0; }
+    // Feet polish the stones before a door and carry off what lies there; under an awning it stays dry, and at its lip it never is.
+    if (kind[v] === 1 && paved.has(surf[v * 4 + 3])) { const { walked, sheltered, drip } = use(x, pos[v * 3 + 1], z); paint[v * 4] = Math.round(paint[v * 4] * (1 - 0.4 * walked)); s = Math.min(1, (s * (1 - 0.54 * sheltered) + 0.35 * drip) * (1 - 0.81 * walked)); }
     if (s < 0.01) continue; paint[v * 4 + 1] = Math.min(255, Math.round(paint[v * 4 + 1] + s * 165)); const dark = 1 - 0.22 * s; for (let k = 0; k < 3; k++) surf[v * 4 + k] = Math.round(surf[v * 4 + k] * dark);
   }
 }

@@ -4,10 +4,10 @@ import * as THREE from "three/webgpu";
 import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, normalViewGeometry, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
-import { asphalt } from "./asphalt.ts";
+import { asphalt, whitePaint } from "./asphalt.ts";
 import { LEAF_METRES, LEAF_TILE, leafCutout } from "./foliage.ts";
 import { mottled, litter, trodden } from "./paving.ts";
-import { weathered, worn } from "./wear.ts";
+import { mosaic, weathered, worn } from "./wear.ts";
 import { FIRMS, PLATES, STRIPE } from "../bake/kit/numbers.ts";
 import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLASS, LAYERS, MARKING, SHOPGLASS, SIGN, STONES, layer, type Habit } from "../bake/layers.ts";
 
@@ -79,10 +79,15 @@ const LAMP_DAY = 0.13, LAMP_NIGHT = 9, ROOM_DAY = 0.14;
  *  faces together, about twice what one does. */
 export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.02, metalness: 1, transparent: true, depthWrite: false, side: THREE.DoubleSide }), n: N = normalize(normalWorldGeometry), way: N = positionWorld.sub(cameraPosition), one: N = (float(1) as N).sub(clamp(abs(dot(normalize(way), n)), 0, 1)).pow(5).mul(0.96).add(0.04), both: N = one.mul(2).div(one.add(1));
-  // What hands, rain and a cloth leave on it: more along the sill, in arcs at the height of a hand, less than one sees unless light falls on it.
-  const p: N = positionWorld, along: N = p.x.mul(n.z).sub(p.z.mul(n.x)).toVar(), wave = (x: N, y: N): N => sin(x).mul(sin(y)).mul(0.5).add(0.5), v: N = (uv() as N).y, seen: N = smoothstep(26, 6, length(way));
-  const film: N = smoothstep(0.16, 0, v).mul(0.05).add(wave(along.mul(3.1).add(sin(p.y.mul(2.3)).mul(1.4)), p.y.mul(2.7).add(sin(along.mul(1.7)).mul(1.9))).pow(3).mul(0.035)).add(smoothstep(0.93, 1, sin(length(vec2(along.mul(1.3).fract().sub(0.5), p.y.sub(world.eye).mul(0.7))).mul(70))).mul(smoothstep(0.45, 0.2, abs(p.y.sub(world.eye).add(0.35)))).mul(0.02)).mul(seen)./* Light finds it as if nothing stood in its way, so that in the shade it would be the brightest thing in the street. */mul(0.1).toVar();
-  m.opacityNode = both.add(film); m.metalnessNode = both.div(both.add(film)); m.colorNode = mix(vec3(0.62, 0.6, 0.56), vec3(1), both.div(both.add(film)));
+  // What hands, rain and a cloth leave on it. Dirt gathers on the sill and in the corners of the frame, a cloth leaves bows, and now and
+  // then there is a palm at the height of a hand, each its own. By height over the pavement: a mark stays where it is when one climbs a slope.
+  const p: N = positionWorld, along: N = p.x.mul(n.z).sub(p.z.mul(n.x)).toVar(), wave = (x: N, y: N): N => sin(x).mul(sin(y)).mul(0.5).add(0.5), u: N = (uv() as N).x, v: N = (uv() as N).y, seen: N = smoothstep(26, 6, length(way)), high: N = p.y.sub(ground(p).x).toVar();
+  const spot: N = along.div(1.3).toVar(), own: N = hash(vec3(floor(spot), 2.3, 5.9)).toVar(), rise: N = high.sub(own.mul(0.43).add(0.97)).toVar(), s: N = spot.fract().sub(fract(own.mul(9.47)).mul(0.5).add(0.25)).mul(1.3).add(rise.mul(own.sub(0.5)).mul(0.61)).add(sin(rise.mul(14)).mul(0.014)).toVar();
+  const hands: N = smoothstep(1, 0.06, length(vec2(s.mul(11), rise.mul(5.9)))).mul(wave(s.mul(154), rise.mul(16).add(1.4)).mul(0.56).add(0.29)).mul(smoothstep(0.45, 0.88, fract(own.mul(27.13))));
+  const grime: N = wave(along.mul(13.17).add(sin(p.y.mul(3.6))), p.y.mul(7.3)).toVar(), grit: N = smoothstep(0.095, 0, v).mul(grime.mul(0.28).add(0.36)).add(smoothstep(0.68, 0.08, high).mul(0.19)).add(smoothstep(0.033, 0, min(u, u.oneMinus())).mul(0.14));
+  const wiped: N = wave(along.mul(4.05).add(sin(p.y.mul(2.37)).mul(1.4)), p.y.mul(3.7).add(sin(along.mul(1.7)).mul(1.9))).mul(grime).mul(0.6), water: N = smoothstep(0.74, 0.98, wave(along.mul(47).add(sin(p.y.mul(4.3)).mul(0.34)), p.y.mul(1.8))).mul(world.wet);
+  const residue: N = clamp(grit.add(hands.mul(0.21)).add(wiped.mul(0.107)).add(water.mul(0.29)), 0, 1).mul(seen).toVar(), film: N = residue./* Light finds it as if nothing stood in its way, so that in the shade it would be the brightest thing in the street. */mul(0.012);
+  m.roughnessNode = residue.mul(0.05).add(0.02); m.opacityNode = both.add(film).min(1); m.metalnessNode = both.div(both.add(film)); m.colorNode = mix(vec3(0.62, 0.6, 0.56), vec3(1), both.div(both.add(film)));
   // Rolled, hardened and hung in a frame: it bulges a little and has waves as wide as the rollers.
   m.normalNode = normalize((cameraViewMatrix as N).mul(vec4(n.add(vec3(n.z, 0, n.x.negate()).mul((uv() as N).x.sub(0.5).mul(0.009).add(sin(along.mul(3.9)).mul(0.0016)))).add(vec3(0, 1, 0).mul(v.sub(0.5).mul(0.008).add(sin(p.y.mul(19)).mul(0.0011)))), 0)).xyz); m.userData.threeRTThinReflection = true;
   // Rays pass; what they are told of the surface need not know the camera.
@@ -397,10 +402,11 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     const grain: N = select(plain, float(0), select(metalLayer, smoothstep(0.2, 0.5, paint.r).mul(select(tex.equal(int(layer.paint)), float(0.45), float(1))), /* Sprayed render is fine-grained: what its scan has of it is lit from the side. */ select(tex.equal(int(layer.lithin)), float(0.35), float(1)))).toVar();
     const base: N = select(plain, tint, tint.mul(mix(vec3(1), a.rgb.mul(a.rgb).mul(4), grain.mul(0.75).add(0.25)))).toVar();
     // Paving has been trodden for years; the scans are of new stones.
-    base.mulAssign(select(flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave)))), vec3(0.43, 0.426, 0.418), vec3(1)));
+    base.mulAssign(select(flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave)))), vec3(0.59, 0.585, 0.573), vec3(1)));
     const rough: N = select(plain, paint.r, select(metalLayer, paint.r.mul(b.b.mul(0.7).add(0.62)), b.b.mul(paint.r.mul(0.5).add(0.55)))).toVar();
     rough.assign(select(flatY.and(tex.equal(int(layer.paverSlab)).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.stonePave)))), rough.max(0.8), rough));
-    if (!instanced) If(tarred, () => { const road = asphalt({ layers, st, gx, gy, tint: select(paintOn, vec3(0.08, 0.0795, 0.0785), tint), paint, step: lateral, slow, vast }); base.assign(road.base); rough.assign(road.rough); b.assign(road.relief); });
+    const aggregate: N = vec4(0.5, 1, 0, 0).toVar();
+    if (!instanced) If(tarred, () => { const road = asphalt({ layers, st, gx, gy, tint: select(paintOn, vec3(0.08, 0.0795, 0.0785), tint), paint, step: lateral, slow, vast }); base.assign(road.base); rough.assign(road.rough); b.assign(road.relief); aggregate.assign(road.aggregate); });
     const metal: N = select(metalLayer.and(plain.not()), paint.a, float(0)).toVar();
     // Dirt settles in cavities and runs down walls; edges are rubbed bright.
     /* On level ground it is the direction of its joints that is kept there. */ const /* Kerbstones say that they are ones: what soils the foot of a house does not stand there, since every rain and every tyre rubs them. */ stone: N = instanced ? bool(false) : flatY.not().and(paint.a.greaterThan(0.997)).and(tex.equal(int(layer.concrete))), clean: N = base.toVar(), drip: N = select(metalLayer.or(plain).or(flatY).or(stone), float(0), paint.a).toVar(), cast: N = instanced ? bool(false) : flatY.and(tex.equal(int(layer.concreteWorn))).and(plain.not()).and(paint.a.greaterThan(0.002));
@@ -415,7 +421,13 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     base.mulAssign(mix(vec3(1), vec3(0.46, 0.42, 0.37), grime.mul(select(plain, float(0), float(0.85)))));
     // On the ground dirt is damp and holds together: it ends in an edge that follows the grain, dark by the wall, thin further out.
     if (!instanced) { const caked: N = smoothstep(0.3, 0.75, cavity.add(a.a.sub(0.5).mul(0.55)).add(thin.sub(0.5).mul(0.3))).mul(select(flatY.and(plain.not()), float(1), float(0.5))); base.mulAssign(mix(vec3(1), vec3(0.5, 0.47, 0.43), caked)); }
-    if (!instanced) { const laid: N = select(tex.equal(int(layer.granite)).or(metalLayer).or(tex.equal(int(layer.concrete))), float(0.2), float(0.05)); base.mulAssign(panel.x.mul(laid).add(1).mul(panel.w.mul(streak).mul(-0.22).add(1))); If(sides.and(plain.not()).and(metalLayer.not()), () => weathered({ layers, st, gx, gy, base, rough })); base.assign(mix(base, base.mul(0.22), joint)); }
+    /** How much water a wall keeps here. */ const damp: N = float(0).toVar();
+    if (!instanced) { const laid: N = select(tex.equal(int(layer.granite)).or(metalLayer).or(tex.equal(int(layer.concrete))), float(0.2), float(0.05)); base.mulAssign(panel.x.mul(laid).add(1).mul(panel.w.mul(streak).mul(-0.22).add(1))); 
+      If(sides.and(plain.not()).and(metalLayer.not()).and(stone.not()), () => {
+        weathered({ layers, st, gx, gy, base, rough, high: positionWorld.y.sub(ground(positionWorld).x), south: nw.z, cavity, lip: panel.w, streak, damp });
+        const square: N = tex.equal(int(layer.tile45)); If(square.or(tex.equal(int(layer.tile45x95))), () => { mosaic({ st, gx, gy, base, rough, damp, streak, panel, hash, square }); });
+      });
+      base.assign(mix(base, base.mul(0.22), joint)); }
     if (!instanced) base.assign(mix(base, clean.mul(slow.mul(0.3).add(0.8)), select(stone, float(0.8), float(0))));
     const indoor: N = id.equal(int(INDOOR)); base.mulAssign(select(indoor, float(1), slow.mul(select(flatY, float(0.07), float(0.26))).add(select(flatY, float(0.95), float(0.87))))); if (!instanced) base.mulAssign(select(indoor, float(1), vast.mul(select(flatY, float(0.24), float(0.36))).add(select(flatY, float(0.85), float(0.82)))));
     // Streets as they are used. An old surface has paled and cracked, a newer one is dark; between them lie metres. Water leaves
@@ -597,7 +609,11 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       base.assign(c.mul(tint).mul(select(firm, float(1), float(0.9)))); rough.assign(0.35); metal.assign(0); ao.assign(1); glow.assign(c.mul(tint).mul(paint.a).mul(world.lamps).mul(mix(float(0.12), float(2.2), world.night)));
     });
     /** How much of road paint there is. */ const painted: N = float(0).toVar();
-    if (!instanced) If(paintOn, () => {
+    if (!instanced) If(paintOn.and(min(tint.r, min(tint.g, tint.b)).greaterThan(0.19)), () => {
+      // White lines are a thin coat with the stones of the road in it. Rubber and coloured lanes keep their own binder, below.
+      const { coverage, reflectance, roughness } = whitePaint({ layers, st, gx, gy, paint, slow }, aggregate);
+      base.assign(mix(base, tint.mul(reflectance), coverage)); rough.assign(mix(rough, roughness, coverage)); metal.assign(0); normal.assign(normalize((mix as N)(normal, nw, coverage.mul(0.43)))); ao.assign(mix(ao, 1, coverage.mul(0.47))); painted.assign(coverage);
+    }).ElseIf(paintOn, () => {
       // Paint lies on the stones of the road and goes from their tops first, `cavity` says how much of it is gone; what is left holds
       // together in flakes, and is grey where wheels have gone over it. Rubber is such a paint, too.
       const grain = (l: number, m: number): N => (texture(layers.a, st.div(m)) as N).depth(int(l)).grad(gx.div(m), gy.div(m)), foot: N = clamp(length(gx).add(length(gy)).mul(7), 0, 1), dark: N = step(dot(tint, vec3(0.33)), 0.04), top: N = dot(grain(layer.asphalt, 3).rgb, vec3(0.33)).toVar();
@@ -617,7 +633,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));
     // Rain darkens what drinks it and stands in the low places of the ground.
     const up: N = smoothstep(0.7, 0.98, nw.y), pool: N = smoothstep(0.5, 0.64, slow.add(a.a.mul(-0.12))).mul(up).mul(/* Road paint lies higher than the stones round it: water runs off it. */ painted.mul(-0.9).add(1));
-    const soaked: N = world.wet.mul(select(plain, float(0), mix(float(0.25), float(1), up)));
+    const soaked: N = world.wet.mul(select(plain, float(0), mix(damp.mul(0.33).add(0.25), float(1), up)));
     base.mulAssign(mix(float(1), mix(float(0.52), float(0.8), metal), soaked));
     rough.assign((mix as N)(rough, (mix as N)(rough.mul(0.5), float(0.03), pool), soaked)); normal.assign(normalize((mix as N)(normal, nw, soaked.mul(pool.mul(0.7).add(0.3)))));
     // Drops make rings in what stands.

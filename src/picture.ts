@@ -5,12 +5,12 @@ import { float, log2, luminance, max, mix, mrt, output, pass, screenSize, smooth
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { createExposureMeter, createMotionResolve, createWhiteBalance } from "@threert/three/hybrid";
 
-/** Fitted to what 65 photographs of Tokyo streets measure - how bright their darkest, middle and brightest parts are, how
- *  strong their colours, how much there is to see at each size - by the same numbers of 24 views of ours that were chosen by chance. */
+/** One camera for the whole city, by day and by night. Key, adaptation, evening out and film are fitted to the lightness of 38 photographs of
+ *  Tokyo streets by day, against 24 views of ours that were chosen by chance (tools/camera.mjs). Nothing in it may be changed for a view. */
 export const CAMERA = {
-  /** What the meter makes of the middle of a picture, and how far it goes there from the exposure for open ground: 0 not at all, 1 all the way. */ key: 0.282, adapt: 0.72,
-  /** How much its parts are evened out against each other. */ local: 0.34, /** And how much more what lies far below the rest, from so many stops on: a camera of today shows the underside of a bridge from the street, not a black hole. */ lift: 0.5, from: 1.2,
-  /** The film: contrast round middle grey, the light that is white on it, how late it bends towards that, and what is black. */ contrast: 1.75, white: 1.95, shoulder: 0.885, black: 0.021,
+  /** What the meter makes of the middle of a picture, and how far it goes there from the exposure for open ground: 0 not at all, 1 all the way. */ key: 0.222, adapt: 0.62,
+  /** How much its parts are evened out against each other. */ local: 0.17,
+  /** The film: contrast round middle grey, the light that is white on it, how late it bends towards that, and what is black. */ contrast: 1.49, white: 1.3, shoulder: 0.955, black: 0.01,
   /** Share of the film that sees the colours one by one: they go deeper in the dark and pale in the light. */ each: 0.58, saturation: 1.04, /** How much deeper it shows weak colours: a wall that is nearly grey is cream or blue on a photograph, and what is red is no redder. */ faint: 1.5, warm: -0.068, tint: 0.036,
   /** Sunlight is yellow and shade is blue, but a camera's picture of them is nearly grey: how much of a weak cast it takes away, and up to which (in stops between blue and red). */ even: 0.08, cast: 0.45, /** The same for what is bluish: shade. */ shade: 0.38,
   /** And in the dark, where a street's shade lies and its sky does not: photographs show asphalt in the shade as grey as in the sun (0.05 stops between red and blue in the middle of 46), and the film deepens what cast is left. The green goes up with it, or grey comes out purple. */ deep: 0.85, reach: 1.25,
@@ -22,14 +22,14 @@ export class Picture {
   /** No two cameras agree on what is white: how much more red, green and blue this one sees. */ readonly own = uniform(new THREE.Vector3(1, 1, 1));
   private readonly pipeline: THREE.RenderPipeline; private readonly view: ReturnType<typeof pass>; private readonly meter: ReturnType<typeof createExposureMeter>; private readonly balance: ReturnType<typeof createWhiteBalance>; private readonly resolve: ReturnType<typeof createMotionResolve>; private readonly level = uniform(1); private readonly bias = uniform(1); private readonly frame = uniform(0, "uint"); /** 1 by day, 0 at night. */ private readonly day = uniform(1); /** The colour of the light, as far as the camera takes it for white. */ private readonly white = uniform(new THREE.Vector3(1, 1, 1));
   constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, options: PictureOptions = {}) {
-    const { key, adapt, local, contrast: a, white: hi, shoulder, black, each, saturation, faint, warm, tint, crisp, glow, grain, blots, even: greyed, cast, shade, deep, reach, balance, lift, from } = { ...CAMERA, ...options };
+    const { key, adapt, local, contrast: a, white: hi, shoulder, black, each, saturation, faint, warm, tint, crisp, glow, grain, blots, even: greyed, cast, shade, deep, reach, balance } = { ...CAMERA, ...options };
     const view = this.view = pass(scene, camera); view.setMRT(mrt({ output, velocity }));
     this.resolve = createMotionResolve(view.getTextureNode(), view.getTextureNode("depth"), view.getTextureNode("velocity"), camera);
     const light = this.resolve.getTextureNode(); this.meter = createExposureMeter(light, { middleGrey: 0.2, minimum: 0.12, maximum: 128, brighten: 0.5, dim: 0.22 }); this.balance = createWhiteBalance(light, { strength: balance, limit: 0.7, settle: 0.8, reference: this.white.z.div(this.white.x) as any });
     // Equal steps for 16 stops, from 2^-10 to 2^6 times the grey of open ground.
     if (options.raw) { this.pipeline = new THREE.RenderPipeline(renderer, vec4(log2(light.rgb.mul(this.level).div(this.white).max(1e-5)).add(10).div(16).clamp(0, 1), 1)); this.pipeline.outputColorTransform = false; return; }
     // `level` is the exposure of open ground at this hour. At night what is dark stays so.
-    const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), evened: any = this.meter.localGain({ strength: Math.max(local, 1e-3), shadows: 3, highlights: 1.4 }).div(this.meter.gain), parts = evened.mul((log2 as any)(evened).div(Math.max(local, 1e-3)).sub(from).clamp(0, 5).mul(this.day.mul(lift)).exp2());
+    const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), parts: any = this.meter.localGain({ strength: local, shadows: 3, highlights: 1.4 }).div(this.meter.gain);
     const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = light.rgb.mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
     // Through (black, 0), middle grey and (white, 1), with a toe and a shoulder: the curve of T. Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016.
     const mid = 0.18, A = hi ** (a * shoulder), M = mid ** (a * shoulder), b = (hi ** a * mid - mid ** a) / ((A - M) * mid), c = (A * mid ** a - hi ** a * M * mid) / ((A - M) * mid), stretch = mid / (mid - black);

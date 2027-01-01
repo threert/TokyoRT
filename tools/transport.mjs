@@ -1,0 +1,10 @@
+// node tools/transport.mjs <ours.png> <reference.png> [out.jpg]: where the light that is worked out in time for a frame differs from the same
+// scene with a path for every pixel (docs/LIGHT.md). Both are raw pictures. In stops: red is where ours is too bright, blue too dark.
+import { createRequire } from "node:module"; import { resolve } from "node:path";
+const sharp = createRequire(resolve("engine/package.json"))("sharp"), [a, b, out] = process.argv.slice(2);
+// Over some pixels: the noise of either is not what is asked for.
+const read = async f => { const { data, info } = await sharp(f).removeAlpha().blur(3).raw().toBuffer({ resolveWithObject: true }); return { ...info, at: Float32Array.from({ length: info.width * info.height }, (_, i) => (0.2126 * data[i * 3] + 0.7152 * data[i * 3 + 1] + 0.0722 * data[i * 3 + 2]) / 255 * 16 - 10) }; };
+const [x, y] = await Promise.all([read(a), read(b)]), { width: W, height: H } = y, d = x.at.map((v, i) => v - y.at[i]), q = (v, p) => [...v].sort((a, b) => a - b)[Math.floor(p * (v.length - 1))] ?? NaN;
+console.log("all".padEnd(22), `error ${(d.reduce((a, v) => a + Math.abs(v), 0) / d.length).toFixed(3)}  middle ${q(d, 0.5).toFixed(2)}  5% ${q(d, 0.05).toFixed(2)}  95% ${q(d, 0.95).toFixed(2)}  beyond a third of a stop ${(100 * d.filter(v => Math.abs(v) > 1 / 3).length / d.length).toFixed(1)} %`);
+for (const [lo, hi] of [[-10, -5], [-5, -4], [-4, -3], [-3, -2], [-2, -1], [-1, 0], [0, 6]]) { const v = d.filter((_, i) => y.at[i] >= lo && y.at[i] < hi); if (v.length > 50) console.log(`stops ${lo} to ${hi}`.padEnd(22), `middle ${q(v, 0.5).toFixed(2)}  5% ${q(v, 0.05).toFixed(2)}  95% ${q(v, 0.95).toFixed(2)}  ${(100 * v.length / d.length).toFixed(1)} % of the picture`); }
+if (out) { const px = Buffer.alloc(W * H * 3); d.forEach((v, i) => { const t = Math.max(-1, Math.min(1, v)), g = 235; px[i * 3] = t < 0 ? g * (1 + t) : g; px[i * 3 + 1] = g * (1 - Math.abs(t)); px[i * 3 + 2] = t > 0 ? g * (1 - t) : g; }); await sharp(px, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 88 }).toFile(out); }
