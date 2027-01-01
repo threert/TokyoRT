@@ -8,6 +8,7 @@ import { look, type Builder, type Frame, type Look, type V3 } from "./build.ts";
 import { Dice, type Building, type City, type Sign } from "./data.ts";
 import type { Facet, Pt } from "./mass.ts";
 import { colours, fontFor, name, poster } from "./signs.ts";
+import { dripEdges } from "./frontage.ts";
 import { cowl } from "./steel.ts";
 import { write } from "./text.ts";
 
@@ -144,7 +145,7 @@ export function fill(b: Builder, F: Front, d: Dress, o: { street: boolean; busy:
   let pictures = 0, words = 0; const plane = (w: number) => ({ o: [f.x + f.nx * w, 0, f.z + f.nz * w] as V3, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz });
   for (const [a, c, y0, y1] of bare(F, seen ? 7 : 6, F.low + 0.25)) {
     const w = c - a, h = y1 - y0, u = (a + c) / 2, y = (y0 + y1) / 2, what = seen ? e.weigh([[w > 1.8 && h > 2.4 && !pictures && !f.curved ? o.busy * 1.3 : 0, "picture"], [f.curved ? 0 : 2, "panels"], [!words && h > 4 && !f.curved ? o.busy * 1.1 : 0, "words"], [o.machines && !o.street ? 2.4 : 0, "machines"], [3, "seams"], [w < 2.6 && h > 5 && !o.street ? 1.2 : 0, "vents"]] as const) : e.weigh([[o.machines ? 4 : 0.6, "machines"], [w > 1.6 && h > 6 && f.gap > 3 && !words ? 0.8 : 0, "words"], [2, "seams"], [h > 5 ? 1.2 : 0, "vents"]] as const);
-    if (what === "seams" && F.decor) continue; if (what === "picture" || what === "words" || what === "panels") F.decor?.push([a + 0.05, c - 0.05, y0 + 0.05, y1 - 0.05]);
+    if (what === "seams" && F.decor) { if (seen) dripEdges(b, f, F.levels, a, c, y0, y1, o.wall); continue; } if (what === "picture" || what === "words" || what === "panels") F.decor?.push([a + 0.05, c - 0.05, y0 + 0.05, y1 - 0.05]);
     if (what === "seams") {
       // The joints of its panels, covered with battens, every storey and every few metres.
       const m = Math.max(1, Math.round(w / e.pick([1.2, 1.8, 2.7]))), n = Math.max(1, Math.round(h / e.pick([0.9, 1.6, 3.2]))), M: Look = { ...o.wall, tint: o.wall.tint.map(v => v * e.pick([0.72, 0.8, 1.14])).map(v => Math.min(245, v)) as [number, number, number] }, O: V3 = [f.x, 0, f.z]; for (let i = 0; i <= m; i++) { const u = a + 0.1 + (w - 0.2) * i / m; b.slab(O, f.tx, f.tz, u - 0.024, u + 0.024, y0 + 0.05, y1 - 0.05, -0.01, 0.022, M, { bevel: 0.004, skip: "b" }); } for (let j = 0; j <= n; j++) { const v = y0 + 0.1 + (h - 0.2) * j / n; b.slab(O, f.tx, f.tz, a + 0.08, c - 0.08, v - 0.024, v + 0.024, -0.01, 0.03, M, { bevel: 0.004, skip: "b" }); }

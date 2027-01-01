@@ -9,6 +9,7 @@ import { bare, fields, type Dress, type Front } from "./dress.ts";
 import { louvres } from "./facade.ts";
 import { hall, type Rooms } from "./interior.ts";
 import { name } from "./signs.ts";
+import { shutterFittings } from "./frontage.ts";
 import { write } from "./text.ts";
 
 type Opening = { u0: number; u1: number; y0: number; y1: number; depth: number; back?: Look };
@@ -45,7 +46,7 @@ export function wayside(b: Builder, F: Front, d: Dress, openings: Opening[], put
       } else if (what === "louvre") {
         const L = l + 0.22, R = l + bay - 0.22, v0 = Math.max(y0 + 0.05, g + 0.35), v1 = r1 - 0.2; if (R - L < 0.8 || v1 - v0 < 0.8 || !F.clear(L, R, v0, v1)) continue; cut(L, R, v0, v1, 0.32, DARK); louvres(b, f, L, R, v0, v1, o.id); b.sweep(rail([[L, v0], [L, v1], [R, v1], [R, v0]], { closed: true }), CASE, frame, { at });
       } else if (what === "shutter") {
-        const W = Math.min(bay - 0.4, 3.6), H = Math.min(2.6, r1 - g - 0.2), m = W > 3 ? 1 : 1; if (H < 2 || !F.clear(u - W / 2, u + W / 2, g + 0.02, g + H)) continue; put("shop.shutter", u, g + 0.01, -0.12, { sx: W / 2.6 / m, sy: H / 2.6, tint: e.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92]) }); cut(u - W / 2, u + W / 2, g + 0.01, g + H, 0.16);
+        const W = Math.min(bay - 0.4, 3.6), H = Math.min(2.6, r1 - g - 0.2); if (H < 2 || !F.clear(u - W / 2, u + W / 2, g + 0.02, g + H)) continue; put("shop.shutter", u, g + 0.01, -0.12, { sx: W / 2.6, sy: H / 2.6, tint: e.pick([0xb9bdbd, 0x9fa6a4, 0xc9c4b4, 0x7d8a92]) }); shutterFittings(b, f, [f.x, 0, f.z], u, g + 0.01, -0.12, W, H); cut(u - W / 2, u + W / 2, g + 0.01, g + H, 0.16);
       }
     }
   }

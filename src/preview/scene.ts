@@ -116,11 +116,11 @@ export async function visit(
     scene.traverse(o => { if (o === scene || (o as THREE.Group).isGroup) o.matrixAutoUpdate = false; });
     const air = airTo(positionWorld) as any;
     (scene as any).fogNode = vec4(mix(output.rgb, air.rgb, air.a), output.a);
-    // One daylight curve across the entire cube. Local lift also depends on each
+    // One daylight curve across the entire cube. Local evening also depends on each
     // face's meter. Without it the live black point clips shaded cars and trees.
     // Leave the live camera and the flat cover on their normal adaptive meter.
     const picture = new Picture(renderer, scene, camera, still?.panorama ? {
-      adapt: 0, local: 0, lift: 0, balance: 0, grain: 0, blots: 0,
+      adapt: 0, local: 0, balance: 0, grain: 0, blots: 0,
       key: 0.57, black: 0, white: 4, contrast: 1.34, saturation: 1.24, crisp: 1.8, glow: 0.015
     } : undefined);
     // Adapt only the shading resolution. All clusters and wheels remain resident.
