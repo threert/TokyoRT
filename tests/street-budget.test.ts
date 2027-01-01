@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canopyDistance, cityBudget, districtReady, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
+import { canopyDistance, cityBudget, districtReady, openingPool, streetFleet, streetPieces, streetWindow, vehicleMinimum } from "../src/street-budget.ts";
 
 test("only known low headroom narrows a city, and never expands the requested pool", () => {
   const MiB = 2 ** 20, limits = { maxBufferSize: 4096 * MiB, maxStorageBufferBindingSize: 2048 * MiB };
@@ -21,13 +21,14 @@ test("only known low headroom narrows a city, and never expands the requested po
   assert.equal(cityBudget(2560, limits, null, 4608 * MiB).poolMiB, 2560);
 });
 
-test("remote Android keeps the nearby window independent of a large geometry pool", () => {
-  assert.deepEqual(streetWindow(2560, {}, "android"), { near: 44, open: [108, 255, 630] });
-  assert.deepEqual(streetWindow(170, {}, "android"), streetWindow(170));
-  assert.deepEqual(streetWindow(2560, {}, "macos"), streetWindow(2560));
-  assert.deepEqual(streetWindow(341, {}, "ios"), streetWindow(341));
+test("a GPU without desktop textures on a line opens a small window, whatever its pool", () => {
+  assert.equal(openingPool(2560, true, false), 341);
+  assert.equal(openingPool(170, true, false), 170);
+  assert.equal(openingPool(2560, true, true), 2560);
+  assert.equal(openingPool(2560, false, false), 2560);
+  assert.deepEqual(streetWindow(openingPool(2560, true, false)), { near: 44, open: [108, 255, 630] });
   const custom = { near: 51, open: [99, 300, 750] as [number, number, number] };
-  assert.deepEqual(streetWindow(2560, custom, "android"), custom);
+  assert.deepEqual(streetWindow(341, custom), custom);
 });
 
 test("a district cannot replace detailed quarters with a flat root during a climb", () => {

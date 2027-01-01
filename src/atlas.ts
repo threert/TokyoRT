@@ -3,9 +3,8 @@ import type { BlockCache } from "@threert/three/content";
 /** Native textures and survey grids can exceed a single response's memory budget. Each
  * part is a separate Brotli response. Only its decoded bytes count here. */
 export type FileParts = { span: number; sizes: Record<string, number> };
-export type AtlasParts = FileParts;
 export const ASTC = "astc-v1.json";
-export type AstcParts = AtlasParts & { source: Record<string, string>; digest: Record<string, string> };
+export type AstcParts = FileParts & { source: Record<string, string>; digest: Record<string, string> };
 export const astcFiles = ["layers-a-astc.bin", "signs-astc.bin"] as const;
 
 /** Older archives need only their existing packed and plain representations.
@@ -97,7 +96,6 @@ async function loadParts(url: string, key: string, span: number, expected: numbe
   return data;
 }
 
-export const readAtlas = readParts;
 
 export function atlasBytes(size: number, layers: number, packed: boolean) {
   if (!packed) return size * size * 4 * layers;

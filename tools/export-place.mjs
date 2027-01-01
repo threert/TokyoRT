@@ -11,6 +11,7 @@ import { City } from "../bake/city/data.ts";
 import { KINDS, Traffic } from "../src/traffic.ts";
 import { Net } from "../src/net.ts";
 import { unpack } from "../bake/bc7.ts";
+import { makeProjection } from "../engine/tools/city/shared/geo.js";
 import { EMISSIVE, GLASS, MARKING, SHOPGLASS, SIGN } from "../bake/layers.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -32,7 +33,12 @@ function part(name, offset, length) {
   }
   return buf;
 }
-const z0 = 3340;
+// The place has its own origin. The city counts metres from Shinjuku station.
+const { latitude, longitude } = out.place.origin;
+const [x0, z0] = makeProjection(139.7005, 35.6896).project(longitude, latitude).map(Math.round);
+if (x0) throw Error("This exporter moves a place north and south only");
+// Traffic starts around the first view.
+const [eyeX, eyeY, eyeZ] = out.place.views[0].eye;
 const data = name => Uint8Array.from(read(name + ".bin")).buffer;
 const network = json("net");
 const net = Net.from(network, data("terrain"), data("walk"), data("tops"), network.grades ? data("grades") : undefined);
@@ -108,7 +114,9 @@ for (const row of read("cells.ndjson").toString().trim().split("\n")) {
     group.positions.push(x+v(0), v(1), z+v(2), v(3), v(4), v(5), v(6), channel(16), channel(8), channel(0));
   }
 }
-if (count !== 20) throw Error("This export needs 20 complete Shibuya cells");
+const span = (a, b) => Math.ceil(b/64) - Math.floor(a/64);
+const whole = span(west,east) * span(north+z0,south+z0);
+if (count !== whole) throw Error(`This export needs ${whole} complete cells, the city has ${count}`);
 for (const [id, group] of byKit) {
   const m = kit.meshes[id];
   if (m.name === "glass.pane") continue;
@@ -172,7 +180,7 @@ const pack = json("movers");
 const kinds = KINDS.filter(k=>["eclass","march","swift"].includes(k.piece));
 const traffic = new Traffic(net,34,91,kinds);
 const step = 1/30, interval=1/6, samples=720;
-for (let i=0;i<57;i++) { traffic.update(10,z0,step,undefined,undefined,16.78); net.time+=step; }
+for (let i=0;i<57;i++) { traffic.update(eyeX,eyeZ+z0,step,undefined,undefined,eyeY); net.time+=step; }
 const tracks = new Map();
 for (const [i,c] of traffic.cars.entries()) {
   const kind = kinds[c.kind] ?? kinds[i%kinds.length];
@@ -192,7 +200,7 @@ for (let sample=0;sample<samples;sample++) {
     const yf=Number.isFinite(c.fy)?c.fy:net.height(c.fx,c.fz), yb=Number.isFinite(c.by)?c.by:net.height(c.bx,c.bz);
     poses.push(x,(yf+yb)/2+0.018,z-z0,Math.atan2(c.bz-c.fz,c.fx-c.bx),Math.max(0,c.gone));
   }
-  for (let j=0;j<5;j++) { traffic.update(10,z0,step,undefined,undefined,16.78); net.time+=step; }
+  for (let j=0;j<5;j++) { traffic.update(eyeX,eyeZ+z0,step,undefined,undefined,eyeY); net.time+=step; }
 }
 let actor=0;
 for (const [name,{indices,tints,poses}] of tracks) {

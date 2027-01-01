@@ -27,11 +27,15 @@ export function cityBudget(requestMiB: number, limits: { maxBufferSize: number; 
   };
 }
 
-export function streetWindow(poolMiB: number, options: Radii = {}, remotePlatform?: string): Radii {
+/** A GPU without desktop texture formats that reads the city over a line can
+ * have a large buffer and still wait long for what fills it. Open no more at
+ * once than a small pool would, and keep the full pool for nearby detail. */
+export function openingPool(poolMiB: number, line: boolean, desktopTextures: boolean) {
+  return line && !desktopTextures ? Math.min(poolMiB, 341) : poolMiB;
+}
+
+export function streetWindow(poolMiB: number, options: Radii = {}): Radii {
   if (!(poolMiB > 0)) throw new RangeError("The street geometry pool must be positive");
-  // An Android device can expose a large GPU buffer over a slow connection.
-  // Limit the simultaneous requests, keeping the full pool for nearby detail.
-  if (remotePlatform === "android") poolMiB = Math.min(poolMiB, 341);
   const last = windows[windows.length - 1];
   if (poolMiB >= last[0]) return { near: options.near, open: options.open };
   const i = windows.findIndex((row, i) => i > 0 && row[0] >= poolMiB);

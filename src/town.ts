@@ -23,7 +23,7 @@ import { rain } from "./rain.ts";
 import { screens } from "./screens.ts";
 import { HOME } from "./site.ts";
 import { startCache, type BlockCache } from "./start-cache.ts";
-import { cityBudget, streetWindow } from "./street-budget.ts";
+import { cityBudget, openingPool, streetWindow } from "./street-budget.ts";
 import { Cascades, RAYS, type Shells } from "./shade.ts";
 import { CityStream, RAY_TRIANGLES } from "./stream.ts";
 
@@ -89,8 +89,7 @@ export class Town {
     await progress?.("city");
     // Nothing that things are grouped in ever moves. A parent that asks for its matrix each frame has those of all below it made anew.
     const add = (g?: THREE.Object3D) => { if (g) { t.scene.add(g); g.traverse(g => { if ((g as THREE.Group).isGroup) g.matrixAutoUpdate = false; }); } }, moving = async () => { t.movers = await Movers.load(t.store, files, net, layers, signs, traced, { ...o.move, poolMiB: t.poolMiB }); add(t.movers.group); }, flow = async () => { t.flow = await Flow.load(base); add(t.flow?.group); };
-    const remotePlatform = t.line ? (globalThis as any).ThreeRT?.capabilities?.platform : undefined;
-    t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { ...streetWindow(t.poolMiB, o, remotePlatform), poolMiB: t.poolMiB, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
+    t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { ...streetWindow(openingPool(t.poolMiB, t.line && !!(globalThis as any).ThreeRT, can.bc7), o), poolMiB: t.poolMiB, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
     t.city.reserve(parking());
     await progress?.("traffic");
     if (o.move) await moving();
