@@ -71,7 +71,7 @@ export class Movers {
     if (any) { this.lenses.instanceMatrix.needsUpdate = true; this.lenses.instanceColor!.needsUpdate = true; }
   }
 
-  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 1000, reach = 120, carReach = 320, poolMiB = Infinity } = {}): Promise<Movers> {
+  static async load(store: VirtualStore, { base, pack: open }: Shelf, net: Net, layers: Layers, signs: THREE.DataArrayTexture, traced: THREE.Material, { cars = 220, people: most = 3000, reach = 120, carReach = 320, poolMiB = Infinity } = {}): Promise<Movers> {
     const fixed = store.delivery === "resident";
     const [kit, pack] = await Promise.all([open("kit"), open("movers")]), info = pack.index.user as Info, /* A city may have been baked without anybody to walk there. */ people = info.people.length ? most : 0, metal = cityMaterial(layers, { instanced: true, signs, lamps: true }), cloth = fixed && !people ? new THREE.MeshBasicMaterial() : await folkMaterial(base, info.size, info.people, info.paint);
     // For all there can be: a draw that runs out of places is made anew in the middle of a frame, and its material compiled again.

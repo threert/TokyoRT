@@ -5,6 +5,7 @@ import { lines } from "./lines.ts";
 import { crossings } from "./city/crossings.ts";
 import { City, ISLAND, ROAD, STEP, WALK } from "./city/data.ts";
 import { highways } from "./city/highway.ts";
+import { lanesHalf, verges } from "./city/verges.ts";
 import { packGrades } from "../src/survey.ts";
 
 const [tiles, out = "city"] = process.argv.slice(2), city = new City(tiles); city.number();
@@ -12,8 +13,9 @@ const r = city.rasterize(), w = r.w >> 1, h = r.h >> 1;
 const { nodes, edges, lit, posts } = crossings(city);
 // 1: pavement, 2: a street that is shared with cars, 3: a crossing, 0: elsewhere.
 const map = new Uint8Array(w * h), cars = new Uint8Array(w * h), cell = (x: number, z: number) => { const i = Math.floor((x - r.x0) / (STEP * 2)), j = Math.floor((z - r.z0) / (STEP * 2)); return i < 0 || j < 0 || i >= w || j >= h ? -1 : j * w + i; };
-for (const e of edges) if (e.wide) for (let i = 0; i + 5 < e.pts.length; i += 3) { const [ax, , az, bx, , bz] = e.pts.slice(i, i + 6), L = Math.hypot(bx - ax, bz - az), half = Math.max(3.2, e.lanes * 1.6) + 1.5; for (let s = 0; s <= L; s += 0.7) for (let o = -half; o <= half; o += 0.7) { const c = cell(ax + (bx - ax) * s / (L || 1) - (bz - az) / (L || 1) * o, az + (bz - az) * s / (L || 1) + (bx - ax) / (L || 1) * o); if (c >= 0) cars[c] = 1; } }
+for (const e of edges) if (e.wide) for (let i = 0; i + 5 < e.pts.length; i += 3) { const [ax, , az, bx, , bz] = e.pts.slice(i, i + 6), L = Math.hypot(bx - ax, bz - az), half = lanesHalf(e); for (let s = 0; s <= L; s += 0.7) for (let o = -half; o <= half; o += 0.7) { const c = cell(ax + (bx - ax) * s / (L || 1) - (bz - az) / (L || 1) * o, az + (bz - az) * s / (L || 1) + (bx - ax) / (L || 1) * o); if (c >= 0) cars[c] = 1; } }
 for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = j * 2 * r.w + i * 2, g = r.ground[k]; if (r.building[k] || r.building[k + 1] || r.building[k + r.w]) continue; map[j * w + i] = g === WALK ? 1 : g === ROAD && !cars[j * w + i] ? 2 : 0; }
+verges(map, { x0: r.x0, z0: r.z0, w, h }, edges, 2);
 // The expressways, with the height of their decks. Their ends meet each other, and the streets where a ramp comes down.
 const motor: { a: number; b: number; one: number; lanes: number; wide: number; speed: number; pts: number[]; up: number }[] = [], ends: number[] = [], street = new Map<string, number[]>(), spot = (x: number, z: number) => `${Math.round(x / 8)},${Math.round(z / 8)}`;
 for (const e of edges) for (const i of [e.a, e.b]) { const k = spot(nodes[i][0], nodes[i][2]), l = street.get(k); if (l) l.push(i); else street.set(k, [i]); }

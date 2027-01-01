@@ -4,7 +4,7 @@ Release 1.1. How to build, bake and check is in [DEVELOPMENT.md](DEVELOPMENT.md)
 
 ## What there is
 
-- The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather and traffic. The 1.1 package has no people.
+- The middle 50 km² of Tokyo as cells that stream, 251 km² from afar, day and night, weather and traffic. The bake puts people on the pavements, up to 3,000 round the viewer; the 1.1 package was made before that and has none.
 - The newest street rules are baked for 400 cells, 1.6 km² from Shibuya to Harajuku. Beyond them the streets are those of the blocks: houses, road markings, trees and lines, but no shops, signs or parts.
 - Four browser walks, cut from the same bake, and a district of Shibuya for [Places](https://github.com/threert/Places).
 
@@ -37,4 +37,4 @@ Next, in this order:
 
 1. Light against a reference ([LIGHT.md](LIGHT.md)): transport, the camera and the roads are done; lamps of shops and signs are only checked by sample.
 2. Wear that has a cause: rain below sills, dust at the foot of walls, hands and feet, sun on signs. With it, what glass and lacquer reflect.
-3. Curtain walls and trees, then shops and people.
+3. Curtain walls and trees, then shops; more kinds of people, and what they carry.

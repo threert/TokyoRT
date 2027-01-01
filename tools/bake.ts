@@ -2,11 +2,13 @@
 // larger part can be baked later on.  <part>: a name (tools/areas.ts), cells x0,z0,x1,z1, or all.
 //   --preview [--only=crossing,bridge]   only the selected near cells, without flight or ray data
 //   --city=<dir>      another directory: one is of one area
-//   --with=<file.glb>  whoever walks there, as often as you like: a skinned model with a walk (README.md)
+//   --people=<0 to 8>  how many sorts of people walk there; 8 if nothing is said, and 0 for a city of cars alone
+//   --with=<file.glb>  somebody of your own, as often as you like: a skinned model with a walk (docs/DEVELOPMENT.md)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { STREETS } from "../src/preview/data.ts";
 import { PARTS, area } from "./areas.ts";
+import { pedestrians } from "./people.ts";
 import { node, root } from "./step.ts";
 const words = process.argv.slice(2), option = (n: string) => words.filter(w => w.startsWith(`--${n}=`)).map(w => w.slice(n.length + 3)), said = words.filter(w => !w.startsWith("--")), name = said[0] ?? "shibuya"; area(name);
 const preview = words.includes("--preview"), only = option("only")[0]?.split(",");
@@ -26,8 +28,8 @@ if (preview) writeFileSync(at("preview-only.json"), JSON.stringify({ version: 1 
 const once = (f: string, what: string, script: string, args: string[], heap?: number) => { if (!has(f)) node(what, script, args, { heap }); };
 once("layers.json", "surfaces", "bake/textures.ts", ["data/scans", city]); once("signs.json", "signs and posters", "bake/signs.ts", [city]);
 node("parts", "bake/kit.ts", [city], { heap: 8000 });
-const own = preview ? [] : ["model-y.glb", "sedan.glb"].map(f => join(root, "models", f)).filter(existsSync), walkers = preview ? [] : option("with").map(f => resolve(f)); for (const f of walkers) if (!existsSync(f)) { console.error(`${f} is not there`); process.exit(1); }
-if (!has("movers.json") || walkers.length) node("cars and people", "bake/movers.ts", [city, ...own, ...walkers], { heap: 8000 });
+const own = preview ? [] : ["model-y.glb", "sedan.glb"].map(f => join(root, "models", f)).filter(existsSync), asked = words.some(w => /^--(people|with)=/.test(w)), moved = has("movers.json") && !asked, walkers = preview || moved ? [] : await pedestrians(words, 8);
+if (!moved) node("cars and people", "bake/movers.ts", [city, ...own, ...walkers], { heap: 8000 });
 once("walk.bin", "lanes and pavements", "bake/net.ts", [tiles, city], 8000); once("ground.bin", "ground lighting and traffic", "bake/flow.ts", [tiles, city, "1"], 8000); once("screens.json", "screens", "bake/screens.ts", [tiles, city, "1"], 8000); if (!preview) once("horizon.bin", "the land to the horizon", "bake/horizon.ts", ["data/horizon", city]);
 if (!preview) node("the area from afar", "bake/afar.ts", [tiles, city, "1"], { heap: 8000 });
 node("cells", "bake/city.ts", [tiles, city], { heap: 8000, env: boxes.length ? { ONLY: boxes.map(b => b.join(",")).join(" ") } : {} });

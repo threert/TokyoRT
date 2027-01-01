@@ -96,6 +96,7 @@ const parts = kept.map((m: any) => { const p = all.subarray(m.offset, m.offset +
 for (const c of without) delete user.cars[c]; if (without.has("crown")) delete user.paint; const picture = !user.paint; if (!picture) throw new Error("the car's picture stays only at the full size");
 writeFileSync(join(out, "movers.bin"), bin); list["movers.bin"] = { bytes: bin.length, stored: bin.length, type: type("movers.bin"), br: false };
 whole("movers.json", { ...movers, meshes: kept, user: { ...user, size } }); for (const f of ["folk-a.bin", "folk-b.bin"]) whole(f, plain ? new Uint8Array(bytes).fill(128) : read(f).subarray(0, bytes));
+if (existsSync(join(city, "people-LICENSE.md"))) whole("people-LICENSE.md", read("people-LICENSE.md"));
 await Promise.all(jobs); writeFileSync(join(out, "list.json"), JSON.stringify(list, null, 1));
 for (const [f, l] of Object.entries(list).sort((a, b) => b[1].stored - a[1].stored)) console.log(`${(l.stored / 1e6).toFixed(2).padStart(8)} of ${(l.bytes / 1e6).toFixed(2).padStart(7)} MB  ${f}`);
 const total = Object.values(list).filter(l => l.br).reduce((s, l) => s + l.stored, 0);

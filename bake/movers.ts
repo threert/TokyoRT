@@ -1,8 +1,8 @@
 // node bake/movers.ts <out> [model-y.glb] [sedan.glb] [walker.glb …]: whatever moves in the streets. Cars without their wheels and
 // wheels that turn; people, each step of whose walk is a virtual mesh of its own, so that a crowd is instances like
 // everything else; what they carry. Without walkers there are cars alone. Writes movers.bin, movers.json, and the people's pictures as arrays: folk-a.bin, folk-b.bin.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { packMeshes } from "../engine/packages/three/src/virtual/pack.ts";
 import { crew } from "./crew.ts";
 import { WHEELS, bodies, wheels } from "./kit/cars.ts";
@@ -12,6 +12,8 @@ import { cloth } from "./people/cloth.ts";
 import { SETS } from "./people/rig.ts";
 import { SEDAN, TESLA, sedanPicture } from "./people/tesla.ts";
 
+/** The licence of the people's models, in a city. */
+const NOTICE = "people-LICENSE.md";
 const [out, ...files] = process.argv.slice(2).filter(a => a !== "--pictures"), t0 = performance.now(), car = files.find(f => /model-y/.test(f)), crown = files.find(f => /sedan/.test(f)), walkers = files.filter(f => f !== car && f !== crown);
 mkdirSync(out, { recursive: true });
 if (!walkers.length) console.log("No walkers were given: the streets will have cars and no people.");
@@ -38,4 +40,6 @@ if (!preview) {
   writeFileSync(join(out, "folk-b.bin"), Buffer.concat([none, ...pictures.map(p => p.b)]));
 }
 writeFileSync(join(out, "movers.json"), JSON.stringify(index));
+// Whoever made the people asks that their notice goes with every copy.
+const notice = walkers.map(f => join(dirname(f), "LICENSE.md")).find(existsSync); rmSync(join(out, NOTICE), { force: true }); if (notice) copyFileSync(notice, join(out, NOTICE));
 console.log(`${built.length} meshes, ${(parts.reduce((s, p) => s + p.length, 0) / 1e6).toFixed(1)} MB, ${((performance.now() - t0) / 1000).toFixed(1)} s`); console.log(people.map(p => `${p.name} ${p.height.toFixed(2)} m ${p.speed.toFixed(2)} m/s ${p.seconds.toFixed(2)} s mean ${p.mean.map((v: number) => v.toFixed(3))}`).join("\n"));

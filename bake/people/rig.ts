@@ -81,9 +81,11 @@ export class Rig {
     if (hold) { hold[1] -= low; hold[2] -= sz; hold = hold.map(v => Math.round(v * 1e4) / 1e4); }
     return { ...p, hold };
   }
+  /** Is a bone the neck, the head, or one that hangs from that: a jaw, an eyelid? From some necks hang the collar bones, and the arms from those. */
+  private ofHead(joint: number): boolean { if (/neck/i.test(this.bones[joint])) return true; for (let i: number | undefined = this.skin[joint]; i !== undefined; i = this.parent.get(i)) if (/head/i.test(this.nodes[i].name)) return true; return false; }
   /** Of each vertex: how far it belongs to the chest and arms, to the legs, to the head and to the feet. */
-  regions(of = (bone: string) => /neck|Head|head/.test(bone) ? 2 : /ToeBase|Foot/.test(bone) ? 3 : /Leg$|Hips/.test(bone) ? 1 : 0): Uint8Array {
-    const part = this.bones.map(of), n = this.position.length / 3, out = new Uint8Array(n * 4);
+  regions(of = (bone: string) => /ToeBase|Foot/.test(bone) ? 3 : /Leg$|Hips/.test(bone) ? 1 : 0): Uint8Array {
+    const part = this.bones.map((b, i) => this.ofHead(i) ? 2 : of(b)), n = this.position.length / 3, out = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) { const s = [0, 0, 0, 0]; for (let k = 0; k < 4; k++) s[part[this.joints[i * 4 + k]]] += this.weights[i * 4 + k]; for (let k = 0; k < 4; k++) out[i * 4 + k] = Math.round(Math.min(1, s[k]) * 255); }
     return out;
   }

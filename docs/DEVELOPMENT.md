@@ -40,10 +40,12 @@ For a custom rectangle, pass inclusive cell coordinates as `x0,z0,x1,z1` in plac
 
 ### Adding pedestrians
 
-The default build includes cars. To add people, supply a skinned GLB with one mesh, one texture and a `walk` animation. The model should face +Z and include the bones `Head`, `neck`, `Spine01`, `Spine02`, `LeftHand`, `RightHand` and `RightForeArm`.
+The bake fetches eight adults from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) at a pinned revision, checks each file and converts them: a download of 530 MB, two minutes, and 195 MB more in the city. `--people=3` takes fewer sorts, `--people=0` none. Giving either option again bakes cars and people anew. Their clothes come in the [colours of each cloth](../src/wardrobe.ts), and [the crowd](../src/crowd.ts) walks on the pavements of the map, waits at the kerb for green and goes all ways where a junction lets it.
+
+For somebody of your own, supply a skinned GLB with one mesh, one texture and a `walk` animation. The model should face +Z and include the bones `Head`, `neck`, `Spine01`, `Spine02`, `LeftHand`, `RightHand` and `RightForeArm`.
 
 ```sh
-npm run bake -- shibuya bridge --with=walker.glb
+npm run bake -- shibuya bridge --people=8 --with=walker.glb
 ```
 
 ## The Tokyo flight
@@ -227,6 +229,7 @@ Compare two launches from the same link after terminating the player between vis
 - Buildings and terrain are derived from [Project PLATEAU](https://www.mlit.go.jp/plateau/) by MLIT and the [Geospatial Information Authority of Japan](https://maps.gsi.go.jp/).
 - Streets, railways, trees and names are derived from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The ODbL also applies to OpenStreetMap data in the baked cells served by the website. The repository excludes the survey downloads, compiled tiles and baked cells.
 - [Poly Haven](https://polyhaven.com/) supplies CC0 relief scans. The [photograph and artwork credits](../bake/photos/README.md) list public-domain and CC0 sources. Fonts carry the SIL Open Font License in the asset archive.
+- People are adults of the [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, under the MIT licence. The bake puts the notice beside them as `people-LICENSE.md`, and a packed city carries it.
 - See [vehicle credits](../models/README.md) for the authors, models and modifications under CC BY 4.0. An earlier film used a [Tesla Model Y by BloxBloger](https://sketchfab.com/3d-models/2026-tesla-model-y-performance-8a0bc252f9da4015a02a7bd99efd4847) under CC BY-NC 4.0. That model is excluded from this repository.
 - The flight uses characters adapted from Microsoft Rocketbox, © 2020 Microsoft ([MIT license](img/ROCKETBOX-LICENSE.md)). The website uses CC0 characters adapted from [Grab3D](https://grab3d.com/license/).
 - ThreeRT's city tile compiler derives from [jeantimex/tokyo](https://github.com/jeantimex/tokyo) under the MIT license.

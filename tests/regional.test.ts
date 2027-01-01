@@ -14,11 +14,13 @@ const raw = {
 const walk = Uint8Array.of(3, 2, 1, 0, 0, 3, 1, 0, 2, 1);
 
 test("walkway packing is lossless across uneven rows, including edits at a scramble", () => {
-  const map = { ...raw, nodes: [[-3, 0, 3338]], signals: [0], walk: { ...raw.walk, x0: -3, z0: 3338 } };
+  // Crossings at the corners: the ground between them becomes one too.
+  const walk = Uint8Array.of(3, 0, 1, 0, 3, 2, 0, 0, 1, 0, 3, 0, 0, 2, 3);
+  const map = { ...raw, nodes: [[-3, 0, 3338]], signals: [0], walk: { ...raw.walk, h: 3, x0: -3, z0: 3338 } };
   const terrain = new ArrayBuffer(16), roofs = new ArrayBuffer(4);
   const full = Net.from(map, terrain, walk.slice().buffer, roofs);
   const compact = Net.from({ ...map, walkBits: 2 }, terrain, packWalk(walk).buffer, roofs);
-  assert.equal(compact.walk.length, 3);
+  assert.equal(compact.walk.length, 4);
   for (let i = 0; i < walk.length; i++) {
     const x = i % 5 - 3, z = 3338 + Math.floor(i / 5);
     assert.equal(compact.kind(x, z), full.kind(x, z));

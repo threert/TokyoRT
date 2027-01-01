@@ -10,6 +10,12 @@ export const LANE = 3.1, WALK = 1, SHARED = 2, CROSSING = 3;
 const CYCLE = 52;
 /** Crossings where all cars wait and people go all ways: Shibuya, Sukiyabashi, Ginza 4-chome, and those before the stations of Ueno, Ikebukuro and Akihabara. */
 const SCRAMBLES = [[-3, 3338], [5745, 1960], [5924, 1948], [6905, -2590], [905, -4390], [6620, -905]];
+/** The ring round a set of points that has no dent, and whether a place is within one. */
+function hull(points: [number, number][]): [number, number][] {
+  const p = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (list: [number, number][]) => { const r: [number, number][] = []; for (const c of list) { while (r.length > 1 && (r[r.length - 1][0] - r[r.length - 2][0]) * (c[1] - r[r.length - 2][1]) <= (r[r.length - 1][1] - r[r.length - 2][1]) * (c[0] - r[r.length - 2][0])) r.pop(); r.push(c); } return r.slice(0, -1); };
+  return [...half(p), ...half([...p].reverse())];
+}
+const within = (ring: [number, number][], x: number, z: number) => ring.length > 2 && ring.every(([a, b], i) => { const [c, d] = ring[(i + 1) % ring.length]; return (c - a) * (z - b) - (d - b) * (x - a) >= 0; });
 
 export class Net {
   /** The same simulation with a bounded survey already in memory. */
@@ -72,7 +78,7 @@ export class Net {
     this.arms = new Uint8Array(raw.nodes.length); for (const e of raw.edges) { this.arms[e.a]++; this.arms[e.b]++; }
     const start = new Map<number, number[]>(); this.lanes.forEach((l, i) => { const a = start.get(l.from); if (a) a.push(i); else start.set(l.from, [i]); });
     for (const l of this.lanes) l.next = (start.get(l.to) ?? []).filter(i => this.lanes[i].edge !== l.edge);
-    for (const [x, z] of SCRAMBLES) { const j = this.junctionAt(x, z, 60); if (j >= 0) this.scramble(j); }
+    for (const [x, z] of SCRAMBLES) { const j = this.junctionAt(x, z, 60); if (j >= 0) this.scramble(j, x, z); }
     // One pass over the lanes instead of rescanning every lane for every light.
     const best = new Float64Array(this.junctions.length);
     for (const l of this.lanes) if (l.light >= 0) {
@@ -104,19 +110,17 @@ export class Net {
   }
 
   private readonly grid = new Map<number, number[]>(); private place3(x: number, z: number) { return (Math.floor(x / 64) + 500) * 1000 + Math.floor(z / 64) + 500; }
-  /** The open ground of a crossing becomes a way for people. */
-  private scramble(j: number) {
-    const c = this.junctions[j], w = this.raw.walk, R = 17;
-    c.all = true;
-    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) {
-      const i = Math.floor(c.x + x - w.x0), k = Math.floor(c.z + z - w.z0);
-      if (x * x + z * z >= R * R || i < 0 || k < 0 || i >= w.w || k >= w.h) continue;
-      const at = k * w.w + i;
-      if (this.pavement(at) || this.top(c.x + x, c.z + z)) continue;
-      if (this.raw.walkBits === 2) this.walk[at >> 2] |= CROSSING << ((at & 3) * 2);
-      else this.walk[at] = CROSSING;
+  /** Where people go all ways at once, the whole of the junction is a way for them: the ground between its crossings. */
+  private scramble(j: number, x: number, z: number) {
+    const w = this.raw.walk, R = 40, marks: [number, number][] = [], at = (x: number, z: number) => (Math.floor(z - w.z0)) * w.w + Math.floor(x - w.x0);
+    this.junctions[j].all = true;
+    for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (a * a + b * b < R * R && this.kind(x + a, z + b) === CROSSING) marks.push([x + a, z + b]);
+    const ring = hull(marks);
+    for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (this.inside(x + a, z + b) && within(ring, x + a, z + b) && !this.kind(x + a, z + b) && !this.top(x + a, z + b)) {
+      const k = at(x + a, z + b); if (this.raw.walkBits === 2) this.walk[k >> 2] |= CROSSING << ((k & 3) * 2); else this.walk[k] = CROSSING;
     }
   }
+  private inside(x: number, z: number) { const w = this.raw.walk; return x >= w.x0 && z >= w.z0 && x < w.x0 + w.w && z < w.z0 + w.h; }
   private pavement(at: number) {
     return this.raw.walkBits === 2 ? (this.walk[at >> 2] >> ((at & 3) * 2)) & 3 : this.walk[at];
   }
