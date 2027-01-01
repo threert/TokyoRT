@@ -30,6 +30,8 @@ const GLOSSY = 3, /** And spokes and rims are thin and round: an error as wide a
 const strip = (s: Suit) => { s.body.hide(); for (const q of s.wheels) q.hide(); };
 const colours = new Map<number, readonly [number, number, number]>();
 const linear = (hex: number): readonly [number, number, number] => { let c = colours.get(hex); if (!c) colours.set(hex, c = hex < 0 ? [-1, -1, -1] : [hex >> 16 & 255, hex >> 8 & 255, hex & 255].map(v => (v / 255) ** 2.2) as [number, number, number]); return c; };
+/** Rays meet a walker in the nearest of so many poses of the step. Where the body drawn lies inside of that one it would stand in its own shadow: rays from it look a little further on. */
+const GAITS = 8, PAST = 0.05;
 /** The poses of a gesture of one person. */
 type Poses = { near: number; shapes: Shape[]; seconds: number; holds?: number[][] };
 type Dress = { fleet: Record<string, Poses>; walks: Shades[]; stands: Shades };
@@ -46,7 +48,7 @@ export class Movers {
   /** Lit lenses of the traffic lights: where each stands and whom it is for. */
   private readonly lenses: THREE.InstancedMesh; private lights: { at: THREE.Vector3; right: THREE.Vector3; out: THREE.Vector3; junction: number; heading: number; foot: boolean; shown: number }[] = []; private loaded = -1;
   private constructor(net: Net, walkers: (Folk & { share: number })[], metal: THREE.Material, cloth: THREE.Material, cars: number, people: number, reach: number, kinds: typeof KINDS, range?: number) {
-    this.net = net; this.traffic = new Traffic(net, cars, range, kinds); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false } }); this.group.add(this.metal, this.folk);
+    this.net = net; this.traffic = new Traffic(net, cars, range, kinds); this.crowd = new Crowd(net, walkers, people, reach); this.trains = new Trains(net); /* Rays meet a simpler body, which stands out over the real one by up to a hand's breadth: from there on they look. */ this.metal = new VirtualBatch(metal, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: 0.35 }, sizes: [1024, 8192] }); this.folk = new VirtualBatch(cloth, { instanced: { piece: 4, lamps: 4 }, userData: { threeRTTraced: false, threeRTRayStart: PAST } }); this.group.add(this.metal, this.folk);
     const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = (attribute("instanceColor", "vec3") as N).mul(world.lamps).mul(mix(float(6), float(9), world.night)); void vec3; this.lenses = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 20), m, 512); this.lenses.instanceMatrix.array.fill(0); this.lenses.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(512 * 3), 3); (this.lenses.geometry as any).setAttribute("instanceColor", this.lenses.instanceColor); this.lenses.frustumCulled = false; this.lenses.castShadow = false; this.lenses.userData.threeRTTraced = false; this.lenses.matrixAutoUpdate = false; this.group.add(this.lenses);
   }
   private spaces?: StreetObjects["spaces"];
@@ -99,7 +101,7 @@ export class Movers {
     ...(fixed ? [] : WAGONS).map(async (k, i) => { const [s, g] = await Promise.all([shape(kit, k), plain(kit, k, 0.35)]); me.wagons[i] = { shape: s, shade: shade(g, 80) }; }),
     ...info.people.map(async (p, i) => {
       const fleet: Dress["fleet"] = {}; await Promise.all(info.sets.map(async s => { const poses: Poses = fleet[s.name] = { near: Infinity, shapes: [], seconds: s.seconds || p.seconds, holds: p.holds[s.name] }; await Promise.all(Array.from({ length: s.count }, async (_, k) => { poses.shapes[k] = await shape(pack, `${p.name}.${s.name}.${k}`, () => poses.near, EXACT); })); }));
-      const [stand, ...walks] = await Promise.all([plain(pack, `${p.name}.stand.0`, 0.022, true), ...[0, 6, 12, 18].map(k => plain(pack, `${p.name}.walk.${k}`, 0.022, true))]); me.dresses[i] = { fleet, stands: shade(stand, 64), walks: walks.map(g => shade(g, 48)) };
+      const [stand, ...walks] = await Promise.all([plain(pack, `${p.name}.stand.0`, 0.022, true), ...Array.from({ length: GAITS }, (_, g) => plain(pack, `${p.name}.walk.${g * 24 / GAITS}`, 0.022, true))]); me.dresses[i] = { fleet, stands: shade(stand, 64), walks: walks.map(g => shade(g, 48)) };
     })]);
     if (fixed && !people) {
       me.lamp = await shape(pack, "cab.lamp");
@@ -117,6 +119,8 @@ export class Movers {
   private readonly ahead = new THREE.Vector3(); private edge = -1; private turn = 0;
   /** Whether something may be in the picture. What is not is put in its place in every fourth frame, but to rays always. */
   private seen(x: number, y: number, z: number, D: number) { const a = this.ahead; return D < 12 || x * a.x + y * a.y + z * a.z > D * this.edge; }
+  /** So many seconds of the street in one go round a place, so that it is found as it is and not as it fills. Nothing is drawn. */
+  live(x: number, z: number, seconds: number) { const { net, traffic, crowd } = this; for (let k = 0; k < seconds * 10; k++) { traffic.update(x, z, 0.1, crowd.near, i => [crowd.people[i].x, crowd.people[i].z]); crowd.update(x, z, 0.1, traffic); net.time += 0.1; } }
   /** Moves everything on by `dt` seconds round the camera. Before `store.update`. `rain`: 0 none, 1 a shower. `about`: people walk round there. */
   update(camera: THREE.PerspectiveCamera, dt: number, city?: StreetObjects, rain = 0, about = camera.position) {
     const eye = camera.position, lens = camera.projectionMatrix.elements; camera.getWorldDirection(this.ahead); this.edge = Math.cos(Math.min(3.1, Math.atan(hypot(1 / lens[0], 1 / lens[5])) + 0.12)); this.turn++;
@@ -199,7 +203,7 @@ export class Movers {
         // Between the pose before and this one, as far as the time says; and so much of the way it has come since the last frame.
         const went = fresh || tint.did !== name ? 0 : (phase - tint.at + n) % n; tint.did = name; tint.at = phase; four[0] = left; four[1] = left + Math.min(went, 3); four[2] = four[3] = 0; own.value("lamps", four);
       }
-      if (D < SEEN[0]) (p.still ? e.stands : e.walks[Math.floor(k / 6) % 4]).add(m, p.tint < 0 ? undefined : [0.7 + tint.rgb[0] * 0.6, 0.7 + tint.rgb[1] * 0.6, 0.7 + tint.rgb[2] * 0.6]);
+      if (D < SEEN[0]) (p.still ? e.stands : e.walks[Math.round(phase / n * GAITS) % GAITS]).add(m, p.tint < 0 ? undefined : [0.7 + tint.rgb[0] * 0.6, 0.7 + tint.rgb[1] * 0.6, 0.7 + tint.rgb[2] * 0.6]);
       if (rest && !up) return;
       const to = poses.holds?.[k], phone = name === "phone"; if (!to || D > (phone ? 25 : 300)) { good.hide(); return; } const hold = to.map((v, a) => v + (poses.holds![(k + n - 1) % n][a] - v) * left);
       // From the body's axes to the world's: its left is (s, -c), its front (c, s).
