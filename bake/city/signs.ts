@@ -7,7 +7,8 @@ import { CELL, Dice, type City, type Sign } from "./data.ts";
 import { advert } from "./adverts.ts";
 import { stand, steelOf, walk } from "./steel.ts";
 import { FONTS, write, type Plane } from "./text.ts";
-import { aged, lettering } from "./lettering.ts";
+import { lettering } from "./lettering.ts";
+import { dose, faded } from "../fade.ts";
 import { cut, photo } from "../photos.ts";
 import { fascia } from "../fascia-of.ts";
 
@@ -41,7 +42,7 @@ function shown(b: Builder, p: Plane, text: string, u0: number, v0: number, u1: n
 }
 /** A sign on a wall with a name on its face. `t` is the reader's right. */
 export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: number, depth: number, text: string, [ground, ink]: [number, number], font: number, vertical = false, form: Form = "box") {
-  ground = aged(ground, new Dice(p.o[0] + u, v, p.o[2], 261)); const at = frameOf(p), glows = bright(ground), g: Look = { ...glows ? lit(ground, 0.42) : paint(ground), cavity: soot(p.o[0] + u, v, p.o[2]) }, ink_ = (c: number): Look => ({ ...glows ? paint(c) : lit(c, 0.6), cavity: g.cavity }), o: V3 = p.o, on = (d: number): Plane => ({ ...p, o: [o[0] + p.nx * d, o[1], o[2] + p.nz * d] });
+  const years = dose("board", p.nz, new Dice(p.o[0] + u, v, p.o[2], 261)); ground = faded(ground, years); ink = faded(ink, years); const at = frameOf(p), glows = bright(ground), g: Look = { ...glows ? lit(ground, 0.42) : paint(ground), cavity: soot(p.o[0] + u, v, p.o[2]) }, ink_ = (c: number): Look => ({ ...glows ? paint(c) : lit(c, 0.6), cavity: g.cavity }), o: V3 = p.o, on = (d: number): Plane => ({ ...p, o: [o[0] + p.nx * d, o[1], o[2] + p.nz * d] });
   if (form === "letters") {
     // Letters that stand by themselves before a plain ground.
     b.plate(at, u, v, w, h, 0, 0.035, 0.03, 0.008, { ...paint(glows ? 0x2e3033 : ground), cavity: g.cavity }); if (text) write(b, on(0.055), text, u, v, w * 0.82, h * 0.74, { font, look: lit(glows ? ground : ink, 0.75), raise: Math.min(0.045, h * 0.05), side: soot(p.o[0] + u, v + 1, p.o[2]) > 90 ? STEEL : SIDE, vertical });
@@ -56,7 +57,7 @@ export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: 
   b.sweep(line, RIM(0, depth), CASE, { at }); b.face(at, line, -0.02, depth, g);
   // Half of those who sell something have had the whole of it printed.
   const film = !!text && !vertical && form === "box" && h > 0.42 && new Dice(p.o[0] + u, v, p.o[2], 347).chance(0.62) ? fascia(text, (w - 0.05) / (h - 0.05)) : undefined;
-  if (film) { const G = (a: number, c: number): V3 => [o[0] + p.tx * a + p.nx * (depth + 0.0015), o[1] + c, o[2] + p.tz * a + p.nz * (depth + 0.0015)], W = w / 2 - 0.025, H = h / 2 - 0.025; b.quad(G(u - W, v - H), G(u + W, v - H), G(u + W, v + H), G(u - W, v + H), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: film.sheet }, film.sheet, film.uv); return; }
+  if (film) { const G = (a: number, c: number): V3 => [o[0] + p.tx * a + p.nx * (depth + 0.0015), o[1] + c, o[2] + p.tz * a + p.nz * (depth + 0.0015)], W = w / 2 - 0.025, H = h / 2 - 0.025; b.quad(G(u - W, v - H), G(u + W, v - H), G(u + W, v + H), G(u - W, v + H), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: film.sheet, edge: Math.round(255 * Math.min(1, dose("print", p.nz, new Dice(p.o[0] + u, v, p.o[2], 263)))) }, film.sheet, film.uv); return; }
   // Some show at one end what they sell.
   const dice = new Dice(p.o[0] + u, v, p.o[2], 291), wide = Math.min(w * 0.3, h * dice.range(1.1, 1.7)), left = dice.chance(0.5), end = left ? u - w / 2 + 0.035 : u + w / 2 - 0.035 - wide;
   const pic = !!text && !vertical && form !== "pill" && w > h * 2.6 && dice.chance(0.45) && shown(b, on(0), text, end, v - h / 2 + 0.035, end + wide, v + h / 2 - 0.035, depth + 0.002, dice), away = pic ? wide + 0.03 : 0;
@@ -66,7 +67,7 @@ export function board(b: Builder, p: Plane, u: number, v: number, w: number, h: 
 export function blade(b: Builder, x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, text: string, [ground, ink]: [number, number], font: number, vertical = h > w * 1.3, { gap = 0.14, thick = 0.2, arms = true, round = 0.05 }: { gap?: number; thick?: number; arms?: boolean; round?: number } = {}) {
   // Two that come from different lists may be for the same place: nobody hangs his name behind another.
   if (b.blades.some(o => Math.hypot(o.x - x, o.z - z) < Math.max(w, o.w) + 0.35 && y - h / 2 < o.y1 - 0.02 && y + h / 2 > o.y0 + 0.02)) return; b.blades.push({ x, z, w: gap + w, y0: y - h / 2, y1: y + h / 2 });
-  ground = aged(ground, new Dice(x, y, z, 261)); const c = gap + w / 2, cx = x + nx * c, cz = z + nz * c, glows = bright(ground), g: Look = { ...glows ? lit(ground, 0.42) : paint(ground), cavity: soot(x, y, z) }, r = Math.min(round, Math.min(w, h) * 0.499), t = thick / 2;
+  /* Its faces look along the wall: one of them has the sun for half a day. */ const years = dose("board", Math.abs(nx) * 0.5, new Dice(x, y, z, 261)); ground = faded(ground, years); ink = faded(ink, years); const c = gap + w / 2, cx = x + nx * c, cz = z + nz * c, glows = bright(ground), g: Look = { ...glows ? lit(ground, 0.42) : paint(ground), cavity: soot(x, y, z) }, r = Math.min(round, Math.min(w, h) * 0.499), t = thick / 2;
   // One case with two faces; the axis along the street is (nz, -nx).
   const side = (s: number): Plane => ({ o: [cx, 0, cz], tx: -nx * s, tz: -nz * s, nx: nz * s, nz: -nx * s }), P = side(1), at = frameOf(P), line = outlineOf(0, y, w, h, r);
   b.sweep(line, rail([[-0.026, t - 0.004], [-0.018, t + 0.012], [0, t + 0.012], [0, -t - 0.012], [-0.018, -t - 0.012], [-0.026, -t + 0.004]], { radius: i => i === 2 || i === 3 ? 0.012 : 0.003, tolerance: 0.0008 }), CASE, { at });
@@ -107,7 +108,7 @@ export function poster(b: Builder, p: Plane, s: Sign, d: Dice, { roof = false, a
   const across = s.w > s.h, n = Math.max(1, Math.round(Math.max(s.w / s.h, s.h / s.w) * 0.85)), calm = roof || s.w * s.h > 12, any = () => calm ? CALM + d.int(POSTERS - CALM) : d.int(POSTERS), same = roof || d.chance(0.3) ? any() : -1, e = 0.05, seed = d.int(1 << 20), /* Great boards are drawn for their place, small ones are prints. */ drawn = roof || s.w * s.h > 9 || d.chance(0.35);
   for (let i = 0; i < n; i++) {
     const [a0, a1, c0, c1] = across ? [-w + e + (s.w - 2 * e) * i / n, -w + e + (s.w - 2 * e) * (i + 1) / n, -h + e, h - e] : [-w + e, w - e, -h + e + (s.h - 2 * e) * i / n, -h + e + (s.h - 2 * e) * (i + 1) / n], k = same < 0 ? any() : same, r = (a1 - a0) / (c1 - c0), cu = r < 1 ? (1 - r) / 2 : 0, cv = r > 1 ? (1 - 1 / r) / 2 : 0;
-    if (drawn) advert(b, { ...p, o: G(0, 0, deep) }, a0, a1, c0, c1, same < 0 ? d : new Dice(seed, 5)); else b.quad(G(a0, c0, deep), G(a1, c0, deep), G(a1, c1, deep), G(a0, c1, deep), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: k }, k, [cu, cv, 1 - cu, 1 - cv]);
+    if (drawn) advert(b, { ...p, o: G(0, 0, deep) }, a0, a1, c0, c1, same < 0 ? d : new Dice(seed, 5)); else b.quad(G(a0, c0, deep), G(a1, c0, deep), G(a1, c1, deep), G(a0, c1, deep), { ...look(0xffffff, SIGN, 0.4), extra: 90, cavity: k, edge: /* Bills are changed. */ Math.round(128 * Math.min(1, dose("print", p.nz, new Dice(s.x, s.y, s.z, 263 + i)))) }, k, [cu, cv, 1 - cu, 1 - cv]);
     if (roof || s.style === 6) b.quad(G(a1, c0, deep - 0.06), G(a0, c0, deep - 0.06), G(a0, c1, deep - 0.06), G(a1, c1, deep - 0.06), BACK);
     if (i) b.bar(across ? [G(a0, -h, deep), G(a0, h, deep)] : [G(-w, c0, deep), G(w, c0, deep)], 0.022, CASE, 6);
   }

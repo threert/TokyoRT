@@ -49,5 +49,3 @@ export function lettering(b: Builder, p: Plane, text: string, u: number, v: numb
   else if (how === "side") { const M = u - w * 0.17; name(M, v, w * 0.54, h * 0.66); const X = u + w * 0.3, sw = w * 0.3; say(small(d, text), X, v + h * 0.17, sw, h * 0.2, tone); say(phone(d), X, v - h * 0.17, sw, h * 0.2); }
   else name(u, v, W * 0.96, h * 0.7);
 }
-/** Years in the sun: some boards are paler than they were. */
-export const aged = (hex: number, d: Dice): number => { if (!d.chance(0.45)) return hex; const t = d.range(0.05, 0.3), to = [0xb8, 0xb4, 0xa8]; return [16, 8, 0].reduce((o, s, i) => o | Math.round((hex >> s & 255) * (1 - t) + to[i] * t) << s, 0); };

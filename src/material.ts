@@ -14,6 +14,7 @@ import { BEAM, CABIN, FLOOD, HABITS, INDOOR, STREET, TUFT, EMISSIVE, FACADE, GLA
 import { atlasBytes, atlasFormat, planParts, type AstcParts, type FileParts } from "./atlas.ts";
 import type { BlockCache } from "@threert/three/content";
 import { cabin, lacquer, ownFrame } from "./cabin.ts";
+import { faded } from "./fade.ts";
 import { facade, packed as wallOf, stuff, type Pane } from "./facade.ts";
 
 type N = any;
@@ -557,11 +558,11 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const make: N = instanced ? select(shop, float(0), fract(dot(piece.rgb, vec3(173.1, 91.7, 57.3)))) : select(loose, float(0.7), walls ? select(known, pane!.make, paint.b) : paint.b), coated: N = smoothstep(0.52, 0.56, make).toVar(), hued: N = fract(make.mul(23.7));
       const sheen: N = mix(select(shop, vec3(0.085, 0.09, 0.09), mix(vec3(0.15, 0.158, 0.158), vec3(0.135, 0.17, 0.162), step(0.3, make))), select(hued.lessThan(0.4), vec3(0.27, 0.3, 0.33), select(hued.lessThan(0.75), vec3(0.23, 0.3, 0.34), vec3(0.33, 0.27, 0.2))), coated);
       const through: N = mix(vec3(0.92, 0.97, 0.95), select(hued.lessThan(0.75), vec3(0.3, 0.35, 0.37), vec3(0.4, 0.31, 0.22)), coated);
-      // Rain runs down it and dries, dust lies along the sill: a thin grey over what it shows, where the sky or the sun falls on it.
-      const film: N = clamp(thin.sub(0.42).mul(0.5).max(0).add(slow.sub(0.3).max(0).mul(0.05)).add(select(loose.or(grand), float(0), smoothstep(0.22, 0, on.y).mul(0.06))), 0, 0.16).mul(select(shop, float(0.5), float(1))).toVar(), open: N = max(dot(nw, world.toSun), 0).mul(world.sunlight.div(max(world.toSun.y, 0.08))).mul(0.25).add((world.skylight as N).mul(0.3));
-      glow.assign(room.mul(through).mul(film.oneMinus()).add(open.mul(vec3(0.3, 0.29, 0.27)).mul(film).div(Math.PI))); 
+      // Rain runs down it and dries, dust lies along the sill: a thin grey over what it shows. It is a surface like others, in the shade when its wall is.
+      const film: N = clamp(thin.sub(0.42).mul(0.5).max(0).add(slow.sub(0.3).max(0).mul(0.05)).add(select(loose.or(grand), float(0), smoothstep(0.22, 0, on.y).mul(0.06))), 0, 0.16).mul(select(shop, float(0.5), float(1))).toVar();
+      glow.assign(room.mul(through).mul(film.oneMinus())); 
       // Both at once: a mirror, and behind it cloth that the light reaches through the glass and leaves again through it.
-      const mirror: N = sheen.mul(film.mul(2).oneMinus()), bounced: N = cloth.mul(through).mul(through).mul(seen).mul(0.74); base.assign(mirror.add(bounced)); metal.assign(clamp(dot(mirror, vec3(1)).div(dot(mirror.add(bounced), vec3(1))), 0, 1)); rough.assign(slow.mul(0.012).add(0.008).add(film.mul(0.1))); ao.assign(1);
+      const mirror: N = sheen.mul(film.mul(2).oneMinus()), bounced: N = cloth.mul(through).mul(through).mul(seen).mul(0.74).mul(film.oneMinus()).add(vec3(0.3, 0.29, 0.27).mul(film)); base.assign(mirror.add(bounced)); metal.assign(clamp(dot(mirror, vec3(1)).div(dot(mirror.add(bounced), vec3(1))), 0, 1)); rough.assign(slow.mul(0.012).add(0.008).add(film.mul(0.1))); ao.assign(1);
       // No pane hangs quite straight nor is quite flat: what it mirrors breaks from one to the next. Two panes with air between them bulge
       // or hollow with the weather, hardened ones have waves as wide as the rollers that carried them.
       const lens: N = s3.sub(0.45).mul(0.022), roller: N = step(0.7, make).mul(0.0011).add(0.0004);
@@ -605,7 +606,9 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const sheet: N = int(paint.g.mul(255).add(0.5)).toVar(), at: N = uv().toVar(), firm: N = sheet.equal(int(FIRMS));
       // Every vehicle has a number of its own, and picks its plates and its firm from the sheet by it.
       if (instanced) { const own: N = fract(piece.w.mul(97.31)), /* Who takes passengers for money has green ones, whatever the car. */ hired: N = piece.w.greaterThanEqual(1), rows: N = select(at.y.greaterThan(0.5).and(hired.not()), float(4), float(2)), kin: N = select(hired, select(at.y.greaterThan(0.5), float(-0.75), select(at.y.greaterThan(0.25), float(-0.25), float(0))), float(0)), n: N = floor(own.mul(rows).mul(4)); at.addAssign(select(sheet.equal(int(PLATES)), vec2(n.mod(4).div(4), floor(n.div(4)).div(-8).add(kin)), select(firm, vec2(0, floor(own.mul(STRIPE.count)).div(-STRIPE.count)), vec2(0)))); }
-      const g: N = (texture(signs, at) as N).depth(sheet).toVar(), c: N = g.rgb.pow(2.2);
+      const g: N = (texture(signs, at) as N).depth(sheet).toVar(), c: N = g.rgb.pow(2.2).toVar();
+      // A print on a wall has had its years of sun, and the soot of as many runs down it.
+      if (!instanced) { c.assign(faded(c, paint.b)); c.mulAssign(mix(vec3(1), vec3(0.52, 0.48, 0.41), paint.b.mul(streak.mul(0.9).add(slow.mul(0.4))).clamp(0, 0.7))); }
       base.assign(c.mul(tint).mul(select(firm, float(1), float(0.9)))); rough.assign(0.35); metal.assign(0); ao.assign(1); glow.assign(c.mul(tint).mul(paint.a).mul(world.lamps).mul(mix(float(0.12), float(2.2), world.night)));
     });
     /** How much of road paint there is. */ const painted: N = float(0).toVar();

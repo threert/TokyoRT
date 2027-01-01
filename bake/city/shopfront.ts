@@ -3,6 +3,7 @@
 import { rail } from "@threert/sculpt";
 import { EMISSIVE, layer } from "../layers.ts";
 import { look, raise, type Builder, type Look, type V3 } from "./build.ts";
+import { dose, faded } from "../fade.ts";
 import { Dice, ISLAND, ROAD, type Building, type City } from "./data.ts";
 import { tones, trading, type Rooms, type Trade } from "./interior.ts";
 import { within, type Facet, type Pt } from "./mass.ts";
@@ -68,6 +69,6 @@ export function goods(b: Builder, city: City, f: Facet, u0: number, u1: number, 
   if (trade === "goods") { for (let i = 0; i < 3; i++) if (d.chance(0.6 * much)) { const cage = d.chance(0.35); set(0.64, 0.36, (u, y) => { if (reaches(u, 0.95)) lie(d.pick(cage ? ["in.wagon", "in.wagon2"] : ["in.stand", "in.stand2", "in.stand3"]), u, y, cage ? 0.36 : 0.05, cage ? 0.09 : 0.03); }); } for (let i = 0; i < 2; i++) if (d.chance(0.45)) { const what = d.pick(["prop.cartons", "prop.crates", "prop.trolley", "foot.umbrellas"]); set(0.35, 0.3, (u, y) => lie(what, u, y, what === "prop.trolley" ? 0.03 : 0.3, 0.16, { tint: d.pick([0xc9a022, 0xa52a20, 0x2f5fa0, 0xd8d8d4]) })); } }
   if (trade === "books" && d.chance(0.6)) set(0.64, 0.35, (u, y) => lie("in.covers", u, y, 0.35, 0.05)); if (trade === "food" && d.chance(0.35)) set(0.35, 0.3, (u, y) => { const what = d.pick(["prop.crates", "foot.umbrellas", "prop.ash", "prop.pails"]); lie(what, u, y, what === "prop.crates" ? 0.3 : 0.05, 0.12, { tint: d.pick([0xc9a022, 0xa52a20, 0x2f5fa0]) }); });
   if (trade === "food" && d.chance(0.5 * much)) set(0.56, 0.24, (u, y) => put("shop.case", u, y, 0.24));
-  if (d.chance(0.42 * much)) { const cloth = d.pick(CLOTHS), say = d.pick(SAYS[trade]), ink = look(bright(cloth) ? d.pick([0xc8241c, 0x22242a]) : 0xf6f3ea, layer.plaster, 0.9), m = 1 + d.int(3), font = fontFor(say, d); for (let i = 0; i < m; i++) set(0.36, 0.5, (u, y) => {
-    put("prop.nobori", u - 0.3, y, 0.5, { tint: cloth }); for (const s of [1, -1]) { const [x, z] = at(u + 0.01, 0.5 + s * 0.036); write(b, { o: [x, 0, z], tx: f.tx * s, tz: f.tz * s, nx: f.nx * s, nz: f.nz * s }, say, 0, y + 1.62, 0.46, 1.55, { font, look: ink, vertical: true, raise: 0.002 }); } }); }
+  if (d.chance(0.42 * much)) { const cloth = d.pick(CLOTHS), say = d.pick(SAYS[trade]), ink = look(bright(cloth) ? d.pick([0xc8241c, 0x22242a]) : 0xf6f3ea, layer.plaster, 0.9), m = 1 + d.int(3), font = fontFor(say, d), old = faded(cloth, dose("flag", f.nz, new Dice(f.x, f.z, Math.round(u0 * 10), 337))); for (let i = 0; i < m; i++) set(0.36, 0.5, (u, y) => {
+    put("prop.nobori", u - 0.3, y, 0.5, { tint: old }); for (const s of [1, -1]) { const [x, z] = at(u + 0.01, 0.5 + s * 0.036); write(b, { o: [x, 0, z], tx: f.tx * s, tz: f.tz * s, nx: f.nx * s, nz: f.nz * s }, say, 0, y + 1.62, 0.46, 1.55, { font, look: ink, vertical: true, raise: 0.002 }); } }); }
 }
