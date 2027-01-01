@@ -1,12 +1,12 @@
-// One shot of the film: rolls until everything is there and the streets are full, then runs it at 60 pictures a second.
+// One shot of a film: rolls until everything is there and the streets are full, then runs it at 60 pictures a second.
 // VIEW = { shot: name, ... }. Writes "roll <frame>" when the shot begins and "cut <frame>" when it is over.
 import * as THREE from "three/webgpu";
-import { SHOTS } from "../film/shots.ts";
+import { shotOf } from "../film/shots.ts";
 import { WEATHER } from "./clock.ts";
 import { Path } from "./path.ts";
 import { Town } from "./town.ts";
 
-const V = { shot: "dawn", base: "/city", pixels: 0.8, near: undefined as number | undefined, memoryMiB: 2560, hybrid: {}, /** For a look at a shot: only these shares of it, for 45 frames each. */ hold: undefined as number[] | undefined, ...(globalThis as any).VIEW }, shot = SHOTS.find(s => s.name === V.shot)!, length = shot.bars * 128, PRE = 200, END = 60;
+const V = { shot: "dawn", base: "/city", pixels: 0.8, near: undefined as number | undefined, memoryMiB: 2560, hybrid: {}, /** For a look at a shot: only these shares of it, for 45 frames each. */ hold: undefined as number[] | undefined, ...(globalThis as any).VIEW }, shot = shotOf(V.shot), length = Math.round(shot.bars * 128), /** Seconds of street before the first picture; long steps with the camera in its place, for the light and all that has to load; steps of the shot itself. */ LIVED = 60, PRE = 120, END = 60;
 const town = await Town.load({ ...V, hour: shot.hour[0], ...shot.weather, wet: shot.wet ?? 0, exposure: shot.exposure ?? 1, near: shot.near ?? V.near, move: { people: shot.people ?? 1000, cars: shot.cars ?? 260, reach: shot.reach ?? 110 }, hybrid: { renderScale: 0.67, upscaler: "auto", ...V.hybrid } }), { camera, clock, net } = town;
 (globalThis as any).TOWN = town;
 const path = new Path(shot, (x, z) => net.height(x, z)), { keys } = shot;
@@ -22,13 +22,19 @@ function place(t: number, dt: number) {
   if (shot.car && f >= PRE - 20) follow(t, dt); else { path.at(t); if (shot.walk) eye.y = net.height(eye.x, eye.z) + (net.kind(eye.x, eye.z) === 1 ? 0.15 : 0) + keys[0][2]; }
   camera.fov = shot.car ? keys[0][6] ?? 50 : path.fov; camera.updateProjectionMatrix(); camera.position.copy(eye); camera.lookAt(look); camera.updateMatrixWorld();
 }
-if (shot.signal !== undefined) { const j = net.junctionAt(keys[0][3], keys[0][4], 90); if (j >= 0) { const at = net.junctions[j]; net.time = (((shot.signal - PRE * 0.1 - END / 60 - at.shift) % 52) + 104) % 52; console.log(`lights of the crossing at ${at.x.toFixed(0)}, ${at.z.toFixed(0)}`); } }
+if (shot.signal !== undefined) { const j = net.junctionAt(keys[0][3], keys[0][4], 90); if (j >= 0) { const at = net.junctions[j]; net.rewind(j, shot.signal - LIVED - PRE * 0.1 - END / 60); console.log(`lights of the crossing at ${at.x.toFixed(0)}, ${at.z.toFixed(0)}`); } }
 clock.goal = { ...WEATHER[0], ...shot.weather, name: "" };
-place(0, 0);
+/** The sky at a share of the shot, by its keys. */
+function sky(t: number) {
+  const { sky: l } = shot; if (!l) return; let i = 0; while (i < l.length - 2 && t > l[i + 1][0]) i++;
+  const [a, from] = l[i], [b, to] = l[i + 1], s = Math.min(1, Math.max(0, (t - a) / (b - a))), q = s * s * (3 - 2 * s), at = (k: "cover" | "rain" | "mist" | "wet") => from[k] + (to[k] - from[k]) * q;
+  clock.goal = { name: "", cover: clock.cover = at("cover"), rain: clock.rain = at("rain"), mist: clock.mist = at("mist") }; clock.wet = at("wet");
+}
+place(0, 0); sky(0); town.movers?.live(eye.x, eye.z, LIVED);
 town.renderer.setAnimationLoop(() => {
   // Before the shot: a quarter of a minute of the street's life in long steps, then a second at the shot's own.
   const waits = begun < 0 && f >= PRE + END; if (begun < 0 && f >= PRE + END && (town.settled && town.report.triangles > 0 || f > PRE + END + 400)) { begun = f; console.log(`roll ${f}${town.settled ? "" : " unsettled"}`); }
-  const n = begun < 0 ? 0 : V.hold ? Math.round(V.hold[Math.min(V.hold.length - 1, Math.floor((f - begun) / 45))] * length) : f - begun, t = Math.min(1, n / length), dt = begun >= 0 || f >= PRE && !waits ? 1 / 60 : f < PRE ? 0.1 : 1e-4; clock.pace = 0; clock.hour = path.hour(t); if (shot.turn && begun >= 0 && n >= shot.turn[0] * 128) clock.turn({ ...clock.goal, ...shot.turn[1] });
+  const n = begun < 0 ? 0 : V.hold ? Math.round(V.hold[Math.min(V.hold.length - 1, Math.floor((f - begun) / 45))] * length) : f - begun, t = Math.min(1, n / length), dt = begun >= 0 || f >= PRE && !waits ? 1 / 60 : f < PRE ? 0.1 : 1e-4; clock.pace = 0; clock.hour = path.hour(t); sky(t); if (shot.turn && begun >= 0 && n >= shot.turn[0] * 128) clock.turn({ ...clock.goal, ...shot.turn[1] });
   place(t, dt); town.frame(dt, 60); f++; const now = performance.now(), ms = now - t0; t0 = now; if (begun >= 0 && n < length) { sum += ms; worst = Math.max(worst, ms); }
   if (begun >= 0 && n === length) { const r = town.report; console.log(`cut ${f - 1}  mean ${(sum / length).toFixed(1)} ms, worst ${worst.toFixed(0)}, missing ${r.missing}, detail ${r.pressure.toFixed(2)}, memory ${(r.memory * 100).toFixed(0)}%`); }
 });

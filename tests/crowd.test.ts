@@ -32,6 +32,16 @@ test("people stand at the kerb while it is red and get over when it is green", (
   assert.ok(jay <= went * 0.1, `${jay} of ${went} set out at red`);
 });
 
+test("where everybody walks at once, the cars are gone before and nobody is left on the road after", () => {
+  const net = street(), far = 38 / 1.1; net.junctions[0].all = true; let last = -9, begun = NaN, ends = NaN;
+  for (let t = 0; t < 104; t += 0.25) {
+    net.rewind(0, t); const drives = Math.max(net.state(0, 0), net.state(0, Math.PI / 2)), walks = net.walks(0, 0.7);
+    assert.ok(!(drives && walks), `cars and people at ${t} s`); if (drives) last = t; if (walks && Number.isNaN(begun)) begun = t; if (walks) ends = t;
+    if (walks === 2) assert.ok(t + far < 104 + 12, `whoever sets out at ${t} s meets cars`);
+  }
+  assert.ok(begun - last > 3.5, `${begun - last} s for the cars to get away`); assert.ok(104 - ends >= 5);
+});
+
 test("neighbours in the same clothes are dyed apart, each cloth in its own colours", () => {
   const wool = cloth("suit_m"); assert.deepEqual(cloth("suit_f"), wool); assert.notDeepEqual(cloth("denim_m"), wool); assert.ok(cloth("track_m").length);
   for (const c of wool) assert.ok(Math.max(c >> 16, c >> 8 & 255, c & 255) < 0x60, "an office suit is dark");

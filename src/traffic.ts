@@ -115,11 +115,13 @@ export class Traffic {
   private enter(c: Car, x: number, z: number, from: number, to: number): boolean {
     const { lanes } = this.net;
     // Lanes that are in reach, the wide roads' first: looked up again when the eye has moved.
-    if (hypot(x - this.hx, z - this.hz) > 40) { this.hx = x; this.hz = z; this.pool = []; this.sum = 0; lanes.forEach((l, i) => { const p = l.line, n = p.length; if (l.length < 8 || Math.min(hypot(p[0] - x, p[1] - z), hypot(p[n - 3] - x, p[n - 2] - z)) > to) return; this.sum += l.length * l.lanes * (l.wide ? 8 : 0.5); this.pool.push([i, this.sum]); }); }
+    if (hypot(x - this.hx, z - this.hz) > 40) { this.hx = x; this.hz = z; this.pool = []; this.sum = 0; lanes.forEach((l, i) => { const p = l.line, n = p.length; if (l.length < 8 || /* Who begins in a blind alley stands at its end for good. */ !l.next.length || Math.min(hypot(p[0] - x, p[1] - z), hypot(p[n - 3] - x, p[n - 2] - z)) > to) return; this.sum += l.length * l.lanes * (l.wide ? 8 : 0.5); this.pool.push([i, this.sum]); }); }
     for (let k = 0; k < 16 && this.pool.length; k++) {
       const t0 = this.rnd() * this.sum; let a0 = 0, b0 = this.pool.length - 1; while (a0 < b0) { const m = a0 + b0 >> 1; if (this.pool[m][1] < t0) a0 = m + 1; else b0 = m; }
       const i = this.pool[a0][0], l = lanes[i];
       const s = this.rnd() * l.length, side = this.parking.side(l, Math.floor(this.rnd() * l.lanes)), a = this.at; this.net.place(l, s, side, a); const e = hypot(a[0] - x, a[1] - z); if (e < from || e > to) continue;
+      // Nobody begins in the middle of a crossing, where others come the other way round.
+      if (s < 12 && this.net.arms[l.from] > 2 || l.inner) continue;
       // Whoever comes into the picture from afar mostly comes this way: the others would only thin it out.
       if (from > 0 && a[2] * (x - a[0]) + a[3] * (z - a[1]) < e * 0.2 && this.rnd() < 0.75) continue;
       let clear = true; this.near.each(a[0], a[1], 12, o => { const q = this.cars[o]; if (q.live && hypot(q.fx - a[0], q.fz - a[1]) < 11 && !(Math.abs(q.fy - a[4]) > 3) && Number.isNaN(q.fy) === Number.isNaN(a[4])) clear = false; }); if (!clear) continue;
@@ -141,7 +143,7 @@ export class Traffic {
   /** Moves everything on. `walkers` says who stands on the road, `y` how high the viewer is. */
   update(x: number, z: number, dt: number, walkers?: Near, person?: (id: number) => [number, number], y = 1e6) {
     const { eye } = this; if (dt > 0) { eye.vx = (x - eye.x) / dt; eye.vz = (z - eye.z) / dt; eye.vy = (y - eye.y) / dt; } eye.x = x; eye.y = y; eye.z = z; eye.ground = y < 1e5 ? this.net.height(x, z) : 0;
-    const { net, cars, near, queue, at, ways, reachable } = this, first = net.time === 0; near.clear(); queue.clear();
+    const { net, cars, near, queue, at, ways, reachable } = this, first = net.time === 0; near.clear(); queue.clear(); net.taken.clear();
     // A queue waiting for the viewer must not evaporate in front of them.
     cars.forEach((c, i) => {
       if (!c.live) return;
@@ -151,6 +153,7 @@ export class Traffic {
         c.live = false; c.stuck = 0; return;
       }
       near.add(i, c.fx, c.fz);
+      net.takes((c.fx + c.bx) / 2, (c.fz + c.bz) / 2);
       const k = c.lane * 8 + c.side, l = queue.get(k);
       if (l) l.push(i); else queue.set(k, [i]);
     });
@@ -166,7 +169,7 @@ export class Traffic {
       const arms = net.arms[l.to]; let light = 2; c.line = arms > 2 && left < 30 ? left - (l.light >= 0 ? l.wide ? 9 : 6 : 4.5) : -1;
       if (l.light >= 0) { const n = l.line.length, stop = left - (l.wide ? 9 : 6); light = net.state(l.light, Math.atan2(l.line[n - 2] - l.line[n - 5], l.line[n - 3] - l.line[n - 6])); if (light < 2 && stop > -1.5 && (light === 0 || stop > c.v * c.v / 5) && stop < c.gap) { c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "red"; c.who = -1; } }
       // Nobody drives onto a crossing that they cannot leave: behind it there must be room for the whole car.
-      if (c.line > -1 && left < 24 && c.route.length) { const stop = c.line; { let d = 0, q = 0; const over = (n: Lane) => n.wide ? 9 : 6; for (; q < c.route.length; q++) { const n = net.lanes[c.route[q]], f = queue.get(c.route[q] * 8 + c.sides[q]); if (f) { const o = cars[f[0]]; if (o.v < 1.5 && d + o.s - this.kinds[o.kind].length < g.length + over(n)) { if (stop < c.gap) { c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "full"; c.who = f[0]; } } break; } d += n.length; if (d > g.length + over(n)) break; } } }
+      if (c.line > -1 && left < 24 && c.route.length) { const stop = c.line; { let d = 0, q = 0, before = 0; const over = (n: Lane) => n.wide ? 9 : 6; for (; q < c.route.length; q++) { const n = net.lanes[c.route[q]], f = queue.get(c.route[q] * 8 + c.sides[q]); /* Whoever is between the lights already needs room there first. */ if (n.inner) { f?.forEach(i => { before += this.kinds[cars[i].kind].length + 2; }); continue; } if (f) { const o = cars[f[0]]; if (o.v < (before ? 4 : 1.5) && d + o.s - this.kinds[o.kind].length < g.length + over(n) + before) { if (stop < c.gap) { c.gap = Math.max(0.05, stop); c.lead = 0; c.why = "full"; c.who = f[0]; } } break; } d += n.length; if (d > g.length + over(n)) break; } } }
       // On the crossing already, waiting for long, on the main road, straight on: in this order they go first.
       const on = c.s < 12 && net.arms[l.from] > 2 || arms > 2 && left < 3, way = c.route.length ? this.turn(l, net.lanes[c.route[0]]) : 0, turns = Math.abs(way) > 0.65; c.turns = left < 45 && turns ? way > 0 ? 1 : -1 : c.s < 10 ? c.turns : 0; c.rank = (on ? 8 : 0) + (c.stuck > 10 ? 4 : 0) + (l.wide ? 2 : 0) + (turns ? 0 : 1) + i * 1e-4;
       // The way ahead, as far as it gets.
@@ -259,7 +262,8 @@ export class Traffic {
     if (!blocked && advance > 0) this.near.each(fx, fz, 11, i => {
       const car = this.cars[i];
       if (blocked || car === c || !car.live || Number.isNaN(car.fy) !== Number.isNaN(y) || Math.abs(car.fy - y) > 3) return;
-      blocked = touches(x, z, hx, hz, g.length, car, this.kinds[car.kind].length);
+      // Two corners that have caught each other would hold up the whole crossing for good: after a while who goes first scrapes by.
+      blocked = !(c.stuck > 12 && c.rank > car.rank) && touches(x, z, hx, hz, g.length, car, this.kinds[car.kind].length);
     });
     if (blocked) {
       c.v = 0;
